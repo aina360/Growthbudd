@@ -14,7 +14,7 @@ import { createNotification } from "@/lib/notifications/create";
 import { createOpportunity } from "@/lib/opportunities/journey";
 import { formatDate } from "@/lib/format";
 import { addDays, istToday, productForType, quoteDueFor, renewalDetails, RENEWABLE_TYPES, RENEWAL_DAY_CHOICES } from "./renewal-core";
-import { insurerEmails, nextNo } from "./service";
+import { emailFor, insurerEmails, nextNo } from "./service";
 
 const fail = (message: string, status = 400, extra: Record<string, unknown> = {}) => Object.assign(new Error(message), { status, ...extra });
 /** A run stops here; the rest go in the next one, soonest expiry first. */
@@ -95,7 +95,7 @@ export async function raiseRenewalRfq(tx: Tx, tenantId: string, policyId: string
   const rfqNo = await nextNo(tx, tenantId);
   const [rfq] = await tx.insert(insuranceRfqs).values({
     tenantId, opportunityId: opportunity.id, rfqNo, policyType: p.policyType, nature: "renewal", sumInsured: p.sumAssured,
-    details: renewalDetails({
+    ...renewalDetails({
       policyType: p.policyType, policyNumber: p.policyNumber, insurer: p.insurer, sumAssured: p.sumAssured == null ? null : Number(p.sumAssured), dueOn,
       details: (p.details ?? {}) as Record<string, unknown>,
     }, claims.map((c) => ({ on: c.on, status: c.status, amount: c.amount == null ? null : Number(c.amount) }))),
@@ -103,7 +103,7 @@ export async function raiseRenewalRfq(tx: Tx, tenantId: string, policyId: string
   }).returning({ id: insuranceRfqs.id });
   // The present insurer is asked first; the others are added on the request.
   if (p.insurer.trim()) {
-    await tx.insert(insuranceRfqQuotes).values({ tenantId, rfqId: rfq.id, insurer: p.insurer.trim(), email: (await insurerEmails(tx, tenantId))[p.insurer.trim().toLowerCase()] ?? null });
+    await tx.insert(insuranceRfqQuotes).values({ tenantId, rfqId: rfq.id, insurer: p.insurer.trim(), email: emailFor(await insurerEmails(tx, tenantId), p.insurer, p.policyType) });
   }
   await recordAudit(tx, {
     tenantId, actorUserId: by, action: "insurance_rfq.create", entityType: "opportunity", entityId: opportunity.id,

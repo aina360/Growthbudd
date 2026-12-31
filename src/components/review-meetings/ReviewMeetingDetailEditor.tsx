@@ -23,6 +23,7 @@
 import { useTeamsLinks } from "./useTeamsLinks";
 import { notify } from "@/components/ui/Toast";
 import { MeetingAttachments, type MeetingAttachment } from "./MeetingAttachments";
+import { FormActions } from "@/components/ui/FormActions";
 import { useId, useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -582,6 +583,20 @@ export function ReviewMeetingDetailEditor({
           </p>
         </div>
       )}
+
+      {/* Save again at the bottom, pinned there, with the outcome beside it: the
+          banners at the top are out of sight from here. */}
+      <FormActions
+        className="card-surface rounded-xl"
+        status={
+          err ? <span role="alert" className="text-destructive">{err}</span> : ok ? <span role="status" className="text-success">{ok}</span> : null
+        }
+      >
+        <button onClick={() => save()} disabled={busy} className="btn-primary text-xs">
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+          Save
+        </button>
+      </FormActions>
     </div>
   );
 }

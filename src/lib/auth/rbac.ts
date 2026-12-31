@@ -685,7 +685,7 @@ export function requirePlatform(userRoles: string[] | undefined, cap: PlatformCa
 export function primaryRoleLabel(roles: string[]): string {
   if (roles.includes("platform_admin")) return ROLE_LABELS.platform_admin;
   if (roles.includes("platform_support")) return ROLE_LABELS.platform_support;
-  for (const r of ["owner", "compliance", "marketing", "back_office", "ops", "rm", "branch_head", "insurance_team", "service_team", "team_member"]) {
+  for (const r of ["owner", "branch_head", "compliance", "marketing", "back_office", "ops", "rm", "insurance_team", "service_team", "team_member"]) {
     if (roles.includes(r)) return ROLE_LABELS[r] ?? r;
   }
   return roles[0] ?? "User";

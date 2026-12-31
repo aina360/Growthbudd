@@ -1529,11 +1529,16 @@ Entry and Due on a task, and **Request received** on a service request, are date
 ## Task times from now, typed times, no Follow-up Meeting (We Care, 2026-12-31)
 
 Two firm switches, on for ARN-249212 by migration 0448. `taskTimesFromNow` (`lib/tasks/task-times.ts`): New task opens with Entry
-at the current minute and Due 15 minutes later, the same day; both follow the clock until the person sets them, and the Entry /
+at the current minute and Due 15 minutes later, the same day; both follow the clock until the person sets them (a person changing the Entry TIME never moves Due; a new Entry date takes an
+unset Due to that date), and the Entry /
 Due time boxes (New task and the task page) can be typed into as well as picked from (`DateTimeField typeableTime`,
 `parseTypedTime`). The app's New task sets the same due (`features/tasks/task-times.ts`). `noFollowUpMeeting`
 (`lib/review-meetings/type-choices.ts`): New meeting offers New Meeting and Review Meeting only; a screen that asks for a
 follow-up (a lead's journey) starts on New Meeting; saved follow-ups, the list filters and the import keep the type.
+
+**"Assign To" and the title's place** (We Care, 2026-12-31): firm switch `taskAssignToLayout` (`lib/tasks/form-layout.ts`; on for
+ARN-249212 by migration 0454). New task and the task page say **Assign To** (not Assignee), as does the app's filter, and New task
+(web and app) asks What needs doing after the type of task and its request table.
 
 ## Tasks — entry date and closed date
 
@@ -2008,6 +2013,9 @@ client, lead or family — with the name typed (`review_meetings.with_name`; exa
 It raises no `review_meeting.scheduled` event, its tasks are `internal` ones (`meetingTaskSubject`), and it has no prep
 pack, portfolio review or next review date. The form moves the meeting type to New Meeting (Review meetings count toward
 review targets). A new query that names a meeting reads `COALESCE(i.name, l.name, m.with_name)`.
+**No Family choice** (2026-12-31, every firm): New meeting offers Client · Lead · Other, on the web and in the app. The
+family page's "Schedule family review" still opens it (`?familyId=`) with the head picked as the client and sends
+`familyId`, so it stays a family review. The API still takes `familyId` (that button, and older app builds).
 
 **Statuses a person can pick** (2026-12-02, `lib/review-meetings/status-choices.ts`): the meeting's Status box and
 the list's "Set status" offer Scheduled · Completed · Cancelled, and so does New meeting's Initial status. A meeting

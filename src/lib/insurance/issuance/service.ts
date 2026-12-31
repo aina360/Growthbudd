@@ -29,7 +29,7 @@ import { deleteObject, getObjectBytes, putObject, vaultKey } from "@/lib/storage
 import { emailList } from "../claim-process/core";
 import { policyFileKey, policyFileType, whyNotFile } from "../policy-care/files";
 import { received, type RfqView, startingType } from "../rfq/core";
-import { insurerEmails, loadRfq } from "../rfq/service";
+import { emailFor, insurerEmails, loadRfq } from "../rfq/service";
 import {
   type Action, applyAction, currentVersion, declinedBefore, type Facts, type FileRef, filesOf, fresh, ISSUANCE_FLAG, IssuanceError, isPaid, type MedicalStatus, type Next, nextOf, type PayMode,
   type Process, readProcess, type StepView, stepsOf, type Trip, tripOf, type UwStatus, VALID_DAYS, type VersionRow, withLog,
@@ -559,8 +559,10 @@ export type IssuanceView = {
 
 /** The form that fits what was bought. */
 export function suggestedForm(o: Open): string {
-  const d = o.rfq?.details ?? {}, m = String(d.members ?? ""), members = Number(/[0-9]+/.exec(m)?.[0] ?? 0) || m.split(/[,\n]+/).filter((x) => x.trim()).length;
-  return suggestForm({ policyType: o.policyType, product: o.opp.product, plan: [o.chosen?.plan, d.plan_type].filter(Boolean).join(" "), members, vehicle: String(d.vehicle_class ?? "") });
+  const d = o.rfq?.details ?? {}, m = String(d.members ?? "");
+  const members = o.rfq?.schedules?.health_members?.length || Number(/[0-9]+/.exec(m)?.[0] ?? 0) || m.split(/[,\n]+/).filter((x) => x.trim()).length;
+  const kind = [o.chosen?.plan, d.plan_type, d.line, ...(o.policyType === "fire" ? [d.cover_type, d.occupancy] : [])].filter(Boolean).join(" ");
+  return suggestForm({ policyType: o.policyType, product: o.opp.product, plan: kind, members, vehicle: d.vehicle_class });
 }
 
 export async function viewOf(tx: Tx, s: SessionUser, o: Open): Promise<IssuanceView> {
@@ -573,7 +575,7 @@ export async function viewOf(tx: Tx, s: SessionUser, o: Open): Promise<IssuanceV
     : [];
   return {
     open: o.facts.open, approved: o.approved, journey: o.journey, policyType: o.policyType, client: { name: who.client, email: who.email, phone: who.phone },
-    insurerEmail: insurer ? o.rfq?.quotes.find((q) => q.insurer.toLowerCase() === insurer.toLowerCase())?.email || (await insurerEmails(tx, s.tenantId))[insurer.toLowerCase()] || "" : "",
+    insurerEmail: insurer ? o.rfq?.quotes.find((q) => q.insurer.toLowerCase() === insurer.toLowerCase())?.email || emailFor(await insurerEmails(tx, s.tenantId), insurer, o.policyType) || "" : "",
     chosen: o.chosen && { insurer: o.chosen.insurer, plan: o.chosen.plan, premium: o.chosen.premium, sumInsured: o.chosen.sumInsured },
     others: o.quotes.filter((q) => Number(q.premium) > 0 && q.insurer.toLowerCase() !== insurer.toLowerCase() && !declinedBefore(o.process, q.insurer)).map((q) => q.insurer),
     process: o.process, next: o.approved ? nextOf(o.process, o.facts) : { step: "", on: "", since: null, text: "" }, steps: o.approved ? stepsOf(o.process, o.facts) : [], files: filesOf(o.process),

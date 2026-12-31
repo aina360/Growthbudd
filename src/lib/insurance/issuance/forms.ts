@@ -1093,7 +1093,7 @@ export function suggestForm(q: { policyType: string; product?: string | null; pl
     case "home":
       return "home";
     case "fire":
-      return "property";
+      return has(/griha|dwelling/) ? "home" : "property";
     case "marine":
       return "marine";
     case "burglary":

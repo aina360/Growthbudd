@@ -22,12 +22,13 @@ import { insuranceJourneyFor, journeyOf } from "@/lib/opportunities/stages";
 import { runStepAction, type StepResult } from "@/lib/opportunities/steps";
 import { createNotification } from "@/lib/notifications/create";
 import { getObjectBytes } from "@/lib/storage/s3";
-import { cleanDetails, clientMail, comparison, insurerMail, premiumOf, received, RFQ_FLAG, requestLines, type RfqNature, type RfqView, typeLabel, typesFor } from "./core";
+import { clientMail, comparison, insurerMail, premiumOf, received, RFQ_FLAG, requestGroups, requestLines, type RfqNature, type RfqView, typeLabel, typesFor } from "./core";
+import { cleanDetails, cleanSchedules, cleanTerms, type Priority, type Schedules } from "./form";
 
-const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
+export const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const num = (v: string | null) => (v == null ? null : Number(v));
 const iso = (v: Date | null) => (v ? v.toISOString() : null);
-const scope = (s: SessionUser) => ({ userId: s.userId, branchId: s.branchId ?? undefined, roles: s.roles });
+export const scope = (s: SessionUser) => ({ userId: s.userId, branchId: s.branchId ?? undefined, roles: s.roles });
 /** Mail boxes refuse more than this together. */
 export const FILES_MAX_BYTES = 15 * 1024 * 1024;
 
@@ -52,7 +53,8 @@ export async function quotableOpportunity(tx: Tx, s: SessionUser, id: string, ch
 const quoteView = (q: InsuranceRfqQuote): RfqView["quotes"][number] => ({
   id: q.id, insurer: q.insurer, email: q.email, status: q.status, askedAt: iso(q.askedAt), askedByMail: q.askedByMail, repliedAt: iso(q.repliedAt),
   plan: q.plan, sumInsured: num(q.sumInsured), netPremium: num(q.netPremium), gst: num(q.gst), premium: num(q.premium),
-  covers: q.covers, notes: q.notes, declineReason: q.declineReason, recommended: q.recommended,
+  covers: q.covers, notes: q.notes, declineReason: q.declineReason, recommended: q.recommended, terms: q.terms,
+  document: q.documentId ? { id: q.documentId, name: q.documentName ?? "Quotation" } : null,
 });
 
 export async function loadRfq(tx: Tx, tenantId: string, opportunityId: string): Promise<RfqView | null> {
@@ -68,19 +70,30 @@ export async function loadRfq(tx: Tx, tenantId: string, opportunityId: string): 
     quoteDueOn: r.quoteDueOn, validTill: r.validTill, renews: old ? { ...old, dueOn: r.renewalDueOn } : null,
     id: r.id, rfqNo: r.rfqNo, policyType: r.policyType, nature: r.nature, sumInsured: num(r.sumInsured), details: r.details, covers: r.covers,
     notes: r.notes, replyBy: r.replyBy, sharedAt: iso(r.sharedAt), quotes: quotes.map(quoteView),
+    schedules: r.schedules, priority: r.priority, internalNotes: r.internalNotes, files: r.files, listInsurers: r.listInsurers, paymentLink: r.paymentLink,
   };
 }
 
-/** Where each insurer was last asked, then the address Company Master holds. */
-export async function insurerEmails(tx: Tx, tenantId: string): Promise<Record<string, string>> {
+/** Each insurer's address for motor and for everything else: where it was last asked, then the one Company Master holds. */
+export type InsurerEmails = Record<string, { motor?: string; other?: string }>;
+export async function insurerEmails(tx: Tx, tenantId: string): Promise<InsurerEmails> {
   const rows = (await tx.execute(sql`
-    SELECT DISTINCT ON (lower(name)) lower(name) AS name, email FROM (
-      SELECT insurer AS name, email, 0 AS rank, updated_at FROM insurance_rfq_quotes WHERE tenant_id = ${tenantId}::uuid AND email <> ''
+    SELECT DISTINCT ON (lower(name), desk) lower(name) AS name, desk, email FROM (
+      SELECT q.insurer AS name, CASE WHEN r.policy_type = 'motor' THEN 'motor' ELSE 'other' END AS desk, q.email, 0 AS rank, q.updated_at
+        FROM insurance_rfq_quotes q JOIN insurance_rfqs r ON r.id = q.rfq_id AND r.tenant_id = q.tenant_id WHERE q.tenant_id = ${tenantId}::uuid AND q.email <> ''
       UNION ALL
-      SELECT name, email, 1, updated_at FROM company_master WHERE tenant_id = ${tenantId}::uuid AND company_type = 'insurance' AND deleted_at IS NULL AND email <> ''
-    ) x ORDER BY lower(name), rank, updated_at DESC`)).rows as Array<{ name: string; email: string }>;
-  return Object.fromEntries(rows.map((r) => [r.name, r.email]));
+      SELECT c.name, d.desk, c.email, 1, c.updated_at FROM company_master c CROSS JOIN (VALUES ('motor'), ('other')) d(desk)
+       WHERE c.tenant_id = ${tenantId}::uuid AND c.company_type = 'insurance' AND c.deleted_at IS NULL AND c.email <> ''
+    ) x ORDER BY lower(name), desk, rank, updated_at DESC`)).rows as Array<{ name: string; desk: "motor" | "other"; email: string }>;
+  const out: InsurerEmails = {};
+  for (const r of rows) (out[r.name] ??= {})[r.desk] = r.email;
+  return out;
 }
+/** The desk's own address, else the other desk's. */
+export const emailFor = (emails: InsurerEmails, insurer: string, policyType: string): string | null => {
+  const e = emails[insurer.trim().toLowerCase()];
+  return (policyType === "motor" ? e?.motor ?? e?.other : e?.other ?? e?.motor) ?? null;
+};
 
 /** RFQ-2627-0001: the financial year, then a running number. */
 export async function nextNo(tx: Tx, tenantId: string): Promise<string> {
@@ -96,6 +109,9 @@ export async function nextNo(tx: Tx, tenantId: string): Promise<string> {
 export type RfqInput = {
   policyType: string; nature: RfqNature; sumInsured?: number | null; details?: Record<string, unknown>; covers?: string[]; notes?: string | null;
   replyBy?: string | null; quoteDueOn?: string | null; validTill?: string | null; insurers: Array<{ insurer: string; email?: string | null }>;
+  schedules?: Schedules; priority?: Priority; internalNotes?: string | null; listInsurers?: boolean; paymentLink?: string | null;
+  /** The client's policy this renews. */
+  renewalOf?: string | null;
 };
 
 /** Saves the request. An insurer that has answered stays even when it is left out of the list. */
@@ -106,11 +122,14 @@ export async function saveRfq(tx: Tx, s: SessionUser, opp: ClientOpportunity, in
     const insurer = x.insurer.trim();
     if (insurer && !wanted.has(insurer.toLowerCase())) wanted.set(insurer.toLowerCase(), { insurer, email: x.email?.trim() || null });
   }
-  if (!wanted.size) throw fail("Add at least one insurer.");
   const values = {
     policyType: input.policyType, nature: input.nature, sumInsured: input.sumInsured ? String(input.sumInsured) : null,
     details: cleanDetails(input.policyType, input.details ?? {}), covers: [...new Set((input.covers ?? []).map((c) => c.trim()).filter(Boolean))],
     notes: input.notes?.trim() || null, replyBy: input.replyBy || null, quoteDueOn: input.quoteDueOn || null, validTill: input.validTill || null, updatedAt: new Date(),
+    ...(input.schedules ? { schedules: cleanSchedules(input.policyType, input.schedules) } : {}), ...(input.priority ? { priority: input.priority } : {}),
+    ...(input.internalNotes === undefined ? {} : { internalNotes: input.internalNotes?.trim() || null }), ...(input.listInsurers === undefined ? {} : { listInsurers: input.listInsurers }),
+    ...(input.paymentLink === undefined ? {} : { paymentLink: input.paymentLink?.trim() || null }),
+    ...(input.renewalOf && input.nature === "renewal" ? await renewalLink(tx, s.tenantId, opp, input.renewalOf) : {}),
   };
   const before = await loadRfq(tx, s.tenantId, opp.id);
   let id = before?.id;
@@ -129,10 +148,21 @@ export async function saveRfq(tx: Tx, s: SessionUser, opp: ClientOpportunity, in
   await audit(tx, s, opp.id, before ? "insurance_rfq.update" : "insurance_rfq.create", { policyType: input.policyType });
 }
 
-const audit = (tx: Tx, s: SessionUser, opportunityId: string, action: string, after: Record<string, unknown>) =>
+/** Ties the request to the policy it renews, unless another request already renews it this year. */
+async function renewalLink(tx: Tx, tenantId: string, opp: ClientOpportunity, policyId: string): Promise<{ renewalOf?: string; renewalDueOn?: string }> {
+  const [p] = await tx.select({ id: insurancePolicies.id, dueOn: insurancePolicies.nextPremiumDueDate }).from(insurancePolicies)
+    .where(and(eq(insurancePolicies.tenantId, tenantId), eq(insurancePolicies.id, policyId), eq(insurancePolicies.investorId, opp.investorId))).limit(1);
+  if (!p?.dueOn) return {};
+  const [other] = await tx.select({ rfqNo: insuranceRfqs.rfqNo }).from(insuranceRfqs)
+    .where(and(eq(insuranceRfqs.tenantId, tenantId), eq(insuranceRfqs.renewalOf, p.id), eq(insuranceRfqs.renewalDueOn, p.dueOn), sql`${insuranceRfqs.opportunityId} <> ${opp.id}::uuid`)).limit(1);
+  if (other) throw fail(`${other.rfqNo} is already raised for this renewal.`, 409);
+  return { renewalOf: p.id, renewalDueOn: p.dueOn };
+}
+
+export const audit = (tx: Tx, s: SessionUser, opportunityId: string, action: string, after: Record<string, unknown>) =>
   recordAudit(tx, { tenantId: s.tenantId, actorUserId: s.userId, action, entityType: "opportunity", entityId: opportunityId, after });
 
-async function need(tx: Tx, s: SessionUser, opp: ClientOpportunity): Promise<RfqView> {
+export async function need(tx: Tx, s: SessionUser, opp: ClientOpportunity): Promise<RfqView> {
   const r = await loadRfq(tx, s.tenantId, opp.id);
   if (!r) throw fail("Not found", 404);
   return r;
@@ -140,7 +170,7 @@ async function need(tx: Tx, s: SessionUser, opp: ClientOpportunity): Promise<Rfq
 
 export type QuoteInput = {
   status: "quoted" | "declined" | "awaited"; plan?: string | null; sumInsured?: number | null; netPremium?: number | null; gst?: number | null; premium?: number | null;
-  covers?: string[]; notes?: string | null; declineReason?: string | null;
+  covers?: string[]; notes?: string | null; declineReason?: string | null; terms?: Record<string, string>;
 };
 
 /** An insurer's reply. The first reply sets the time; correcting it later does not move it. */
@@ -157,7 +187,7 @@ export async function recordQuote(tx: Tx, s: SessionUser, opp: ClientOpportunity
     repliedAt: input.status === "awaited" ? null : q.repliedAt ? new Date(q.repliedAt) : now,
     plan: quoted ? input.plan?.trim() || null : null, sumInsured: quoted && input.sumInsured ? String(input.sumInsured) : null,
     netPremium: quoted ? text(money.netPremium) : null, gst: quoted ? text(money.gst) : null, premium: quoted ? text(money.premium) : null,
-    covers: quoted ? [...new Set(input.covers ?? [])] : [], notes: input.notes?.trim() || null,
+    covers: quoted ? [...new Set(input.covers ?? [])] : [], ...(input.terms || !quoted ? { terms: quoted ? cleanTerms(r.policyType, input.terms) : {} } : {}), notes: input.notes?.trim() || null,
     declineReason: input.status === "declined" ? input.declineReason!.trim() : null,
     ...(quoted ? {} : { recommended: false }), updatedAt: now,
   }).where(and(eq(insuranceRfqQuotes.id, quoteId), eq(insuranceRfqQuotes.tenantId, s.tenantId)));
@@ -181,6 +211,20 @@ export async function markAsked(tx: Tx, s: SessionUser, opp: ClientOpportunity, 
   await audit(tx, s, opp.id, "insurance_rfq.asked", { insurer: q.insurer });
 }
 
+/** Everyone on the request has been asked (the board: Draft → Sent). */
+export async function markAllAsked(tx: Tx, s: SessionUser, opp: ClientOpportunity): Promise<void> {
+  const r = await need(tx, s, opp), left = r.quotes.filter((q) => !q.askedAt);
+  if (!r.quotes.length) throw fail("Add the insurers first.", 409);
+  for (const q of left) await markAsked(tx, s, opp, q.id);
+}
+
+/** Removes the request and its quotes. The opportunity, its history and the client's documents stay. */
+export async function deleteRfq(tx: Tx, s: SessionUser, opp: ClientOpportunity): Promise<void> {
+  const r = await need(tx, s, opp);
+  await tx.delete(insuranceRfqs).where(and(eq(insuranceRfqs.id, r.id), eq(insuranceRfqs.tenantId, s.tenantId)));
+  await audit(tx, s, opp.id, "insurance_rfq.delete", { rfqNo: r.rfqNo, quotes: received(r.quotes).length });
+}
+
 /** Our suggestion to the client: one quote at most. */
 export async function suggestQuote(tx: Tx, s: SessionUser, opp: ClientOpportunity, quoteId: string): Promise<void> {
   const r = await need(tx, s, opp);
@@ -189,18 +233,18 @@ export async function suggestQuote(tx: Tx, s: SessionUser, opp: ClientOpportunit
     .where(and(eq(insuranceRfqQuotes.rfqId, r.id), eq(insuranceRfqQuotes.tenantId, s.tenantId)));
 }
 
-const people = async (tx: Tx, s: SessionUser, investorId: string) => (await tx.execute(sql`
+export const people = async (tx: Tx, s: SessionUser, investorId: string) => (await tx.execute(sql`
   SELECT i.name AS client, i.email AS client_email, u.name AS sender, u.email AS sender_email FROM investors i, users u
    WHERE i.id = ${investorId}::uuid AND i.tenant_id = ${s.tenantId}::uuid AND u.id = ${s.userId}::uuid AND u.tenant_id = ${s.tenantId}::uuid`)).rows[0] as
   { client: string; client_email: string | null; sender: string; sender_email: string | null };
-const firmName = (b: { displayName: string | null; legalName: string | null }) => b.displayName || b.legalName || "";
+export const firmName = (b: { displayName: string | null; legalName: string | null }) => b.displayName || b.legalName || "";
 const NO_MAILBOX = "No mailbox is connected. Connect one in Settings, or ask them another way and press Mark asked.";
 
 /** One mail per insurer, so none sees who else was asked. Says who it reached and who it did not. */
 export async function sendToInsurers(s: SessionUser, opportunityId: string, quoteIds: string[], fileIds: string[]): Promise<{ sent: string[]; failed: Array<{ insurer: string; why: string }> }> {
-  if (fileIds.length && !can(s.roles, "document.view", s.permissions)) throw fail("You can't open this client's documents.", 403);
   const plan = await withTenant(s.tenantId, async (tx) => {
     const opp = await quotableOpportunity(tx, s, opportunityId), rfq = await need(tx, s, opp);
+    if (fileIds.some((id) => !rfq.files?.some((x) => x.documentId === id)) && !can(s.roles, "document.view", s.permissions)) throw fail("You can't open this client's documents.", 403);
     const targets = rfq.quotes.filter((q) => quoteIds.includes(q.id) && q.email);
     if (!targets.length) throw fail("Add the insurer's email first.");
     const sender = await resolveEmailSender(tx, s.tenantId, s.userId);
@@ -210,18 +254,23 @@ export async function sendToInsurers(s: SessionUser, opportunityId: string, quot
         eq(complianceDocuments.tenantId, s.tenantId), eq(complianceDocuments.relatedEntityType, "investor"), eq(complianceDocuments.relatedEntityId, opp.investorId),
         isNull(complianceDocuments.supersededById), inArray(complianceDocuments.id, fileIds)))
       : [];
+    const brand = await loadPdfBrand(tx, s.tenantId);
     if (docs.length !== new Set(fileIds).size) throw fail("A chosen document is no longer on this client.", 404);
-    return { rfq, targets, sender, docs, who: await people(tx, s, opp.investorId), firm: firmName(await loadPdfBrand(tx, s.tenantId)) };
+    return { rfq, targets, sender, docs, who: await people(tx, s, opp.investorId), brand, firm: firmName(brand) };
   }, scope(s));
 
   const files = await Promise.all(plan.docs.map(async (d) => ({ filename: d.name, content: await getObjectBytes(d.key) })));
   if (files.reduce((n, x) => n + x.content.length, 0) > FILES_MAX_BYTES) throw fail("The documents are over 15 MB together.");
+  const request = await requestPdf(plan.rfq, plan.who.client, plan.brand, false);
+  files.unshift({ filename: `${plan.rfq.rfqNo}.pdf`, content: request });
   const mail = insurerMail({ rfq: plan.rfq, client: plan.who.client, firm: plan.firm, sender: plan.who.sender, files: files.map((x) => x.filename) });
   const sent: string[] = [], failed: Array<{ insurer: string; why: string }> = [];
   for (const q of plan.targets) {
     try {
+      // A desk can have several addresses: the first gets it, the others are copied.
+      const [to, ...cc] = q.email!.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
       await emailAdapter.send({
-        tenantId: s.tenantId, recipient: q.email!, category: "transactional", tokens: {}, rendered: { ...mail, tokens: {} },
+        tenantId: s.tenantId, recipient: to, ...(cc.length ? { cc } : {}), category: "transactional", tokens: {}, rendered: { ...mail, tokens: {} },
         apiKey: plan.sender.apiKey, smtp: plan.sender.smtp, fromOverride: plan.sender.fromEmail ?? plan.sender.smtp?.user, fromNameOverride: plan.sender.fromName,
         replyTo: plan.sender.replyTo ?? plan.who.sender_email ?? undefined, ...(files.length ? { attachments: files } : {}),
       });
@@ -240,6 +289,32 @@ export async function sendToInsurers(s: SessionUser, opportunityId: string, quot
   return { sent, failed };
 }
 
+type Brand = Awaited<ReturnType<typeof loadPdfBrand>>;
+const letterhead = (b: Brand) => ({ name: firmName(b), arn: null, logoUrl: b.logoUrl, primaryColor: b.primaryColor, secondaryColor: b.secondaryColor });
+const dated = () => new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
+
+/** The request on the firm's letterhead. Who else was asked is printed only on the team's own copy, and only when they want it. */
+export async function requestPdf(rfq: RfqView, client: string, brand: Brand, own: boolean): Promise<Buffer> {
+  return renderExportPdf({
+    title: "Request for quotation", firm: letterhead(brand), subtitles: [client, `${typeLabel(rfq.policyType)} insurance`, `${rfq.rfqNo}, ${dated()}`],
+    filters: rfq.replyBy ? [rfq.replyBy.split("-").reverse().join("-")] : [], filtersLabel: "Reply needed by",
+    columns: [{ label: "Section" }, { label: "Item" }, { label: "Details" }],
+    rows: [
+      ...requestGroups(rfq).flatMap((g) => g.lines.map(([k, v], i) => [i ? "" : g.title, k, v])),
+      ...(own && rfq.listInsurers ? rfq.quotes.map((q, i) => [i ? "" : "Insurers asked", String(i + 1), q.insurer]) : []),
+    ],
+  });
+}
+
+/** The team's own copy of the request. */
+export async function ownRequestPdf(s: SessionUser, opportunityId: string): Promise<{ pdf: Buffer; name: string }> {
+  const d = await withTenant(s.tenantId, async (tx) => {
+    const opp = await quotableOpportunity(tx, s, opportunityId, false);
+    return { rfq: await need(tx, s, opp), brand: await loadPdfBrand(tx, s.tenantId), who: await people(tx, s, opp.investorId) };
+  }, scope(s));
+  return { pdf: await requestPdf(d.rfq, d.who.client, d.brand, true), name: `${d.rfq.rfqNo}.pdf` };
+}
+
 export async function comparisonPdf(s: SessionUser, opportunityId: string): Promise<{ pdf: Buffer; name: string; rfq: RfqView; investorId: string }> {
   const d = await withTenant(s.tenantId, async (tx) => {
     const opp = await quotableOpportunity(tx, s, opportunityId, false), rfq = await need(tx, s, opp);
@@ -249,8 +324,8 @@ export async function comparisonPdf(s: SessionUser, opportunityId: string): Prom
   const table = comparison(d.rfq);
   const pdf = await renderExportPdf({
     title: "Quotation comparison",
-    firm: { name: firmName(d.brand), arn: null, logoUrl: d.brand.logoUrl, primaryColor: d.brand.primaryColor, secondaryColor: d.brand.secondaryColor },
-    subtitles: [d.who.client, `${typeLabel(d.rfq.policyType)} insurance`, `${d.rfq.rfqNo}, ${new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}`],
+    firm: letterhead(d.brand),
+    subtitles: [d.who.client, `${typeLabel(d.rfq.policyType)} insurance`, `${d.rfq.rfqNo}, ${dated()}`],
     filtersLabel: "Quoted for",
     filters: [
       ...requestLines(d.rfq).filter(([k]) => !["Policy", "Covers wanted", "Notes"].includes(k)).map(([k, v]) => `${k}: ${v.replace(/\s+/g, " ")}`),

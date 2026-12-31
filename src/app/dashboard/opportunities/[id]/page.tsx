@@ -38,7 +38,7 @@ export const dynamic = "force-dynamic";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cleanName = (n: string | null | undefined) => (n ?? "").replace(/\s*\([^)]*\)\s*$/, "") || null;
 
-export default async function OpportunityPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ask?: string }> }) {
+export default async function OpportunityPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ send?: string }> }) {
   const { id } = await params;
   if (!UUID.test(id)) redirect("/dashboard/opportunities");
   const session = await requireSession();
@@ -110,7 +110,7 @@ export default async function OpportunityPage({ params, searchParams }: { params
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="min-w-0 space-y-5 lg:col-span-2">
           <OpportunityJourney o={o} canWork={canWork} staff={staff} />
-          {asksInsurers && <RfqPanel opportunityId={id} product={o.product} journey={o.journey} stage={o.current.key} canWork={canWork && o.status === "open"} askNow={(await searchParams).ask === "1"} />}
+          {asksInsurers && <RfqPanel opportunityId={id} stage={o.current.key} canWork={canWork && o.status === "open"} sendNow={(await searchParams).send === "1"} />}
           {issues && <IssuancePanel opportunityId={id} stage={o.current.key} canWork={canWork} />}
 
           <section className="card-surface p-5">

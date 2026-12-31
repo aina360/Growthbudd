@@ -48,7 +48,8 @@ import { SelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { addMinutesInput, fromIstInput, istDayInput, istMinuteInput, istNowInput } from "@/lib/dates/ist-input";
-import { DUE_AFTER_MINUTES, TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
+import { DUE_AFTER_MINUTES, dueAfterEntryPick, TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
+import { TASK_ASSIGN_TO_FLAG } from "@/lib/tasks/form-layout";
 import { TaskFilePicker } from "@/components/tasks/TaskFilePicker";
 import { TASK_ATTACHMENTS_FLAG, uploadTaskFiles } from "@/lib/tasks/upload-attachments";
 import { RequestTable } from "@/components/tasks/RequestTable";
@@ -93,6 +94,8 @@ export default function NewTaskPage() {
   const router = useRouter();
   /** The firm's `taskTimesFromNow` flag: entry this minute, due 15 minutes later, times can be typed. */
   const fromNow = useFirmFlag(TASK_TIMES_FLAG);
+  /** The firm's `taskAssignToLayout` flag: "Assign To", and the title after the type of task. */
+  const assignToLayout = useFirmFlag(TASK_ASSIGN_TO_FLAG);
   // The entry moment the form opens on. Left alone, the server stamps the real "now".
   const [entryDefault] = useState(() => (fromNow ? istMinuteInput() : istNowInput()));
   const [form, setForm] = useState({
@@ -355,7 +358,7 @@ export default function NewTaskPage() {
   }
 
   // From now: until the person sets them, the entry moment keeps up with the clock and the due time
-  // follows the entry, so what is on screen is what gets saved.
+  // with it, so what is on screen is what gets saved. A person changing the Entry time does not move Due.
   const entryTouched = useRef(false);
   const dueTouched = useRef(false);
   useEffect(() => {
@@ -374,7 +377,7 @@ export default function NewTaskPage() {
   }, [fromNow]);
   function pickEntry(v: string) {
     entryTouched.current = true;
-    setForm((s) => ({ ...s, entryDate: v, dueDate: fromNow && !dueTouched.current && v ? addMinutesInput(v, DUE_AFTER_MINUTES) : s.dueDate }));
+    setForm((s) => ({ ...s, entryDate: v, dueDate: fromNow && !dueTouched.current ? dueAfterEntryPick(v, s.entryDate, s.dueDate) : s.dueDate }));
   }
   function pickDue(v: string) {
     dueTouched.current = true;
@@ -609,6 +612,23 @@ export default function NewTaskPage() {
     checklist.length > 0;
   const showMore = moreOpen || advancedTouched;
 
+  const titleField = (
+    <label className="block">
+      <div className="text-xs font-medium mb-1">
+        What needs doing <span className="text-rose-600">*</span>
+      </div>
+      <input
+        value={form.title}
+        onChange={(e) => {
+          setTitleTouched(true);
+          set("title", e.target.value);
+        }}
+        placeholder="e.g. Call Ramesh about the SIP top-up"
+        className="input-base text-base py-2.5"
+      />
+    </label>
+  );
+
   const DUE_CHIPS: [string, number][] = [
     ["Today", 0],
     ["Tomorrow", 1],
@@ -749,20 +769,7 @@ export default function NewTaskPage() {
           />
         )}
 
-        <label className="block">
-          <div className="text-xs font-medium mb-1">
-            What needs doing <span className="text-rose-600">*</span>
-          </div>
-          <input
-            value={form.title}
-            onChange={(e) => {
-              setTitleTouched(true);
-              set("title", e.target.value);
-            }}
-            placeholder="e.g. Call Ramesh about the SIP top-up"
-            className="input-base text-base py-2.5"
-          />
-        </label>
+        {!assignToLayout && titleField}
 
         <div className="space-y-3">
           <TaskTypeChips category={category} onCategory={changeCategory} generalOnly={forKind === "lead"} />
@@ -785,6 +792,8 @@ export default function NewTaskPage() {
             />
           )}
         </div>
+
+        {assignToLayout && titleField}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="block">
@@ -844,7 +853,7 @@ export default function NewTaskPage() {
 
           <label className="block">
             <div className="text-xs font-medium mb-1">
-              {ownerOn ? "Assignee" : "Assign to"} <span className="ml-1 text-2xs text-muted-foreground font-normal">· leave blank for yourself</span>
+              {assignToLayout ? "Assign To" : ownerOn ? "Assignee" : "Assign to"} <span className="ml-1 text-2xs text-muted-foreground font-normal">· leave blank for yourself</span>
             </div>
             <RmSelector
               value={form.assigneeId || null}

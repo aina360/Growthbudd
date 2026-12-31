@@ -99,6 +99,7 @@ import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
 import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
+import { TASK_ASSIGN_TO_FLAG } from "@/lib/tasks/form-layout";
 import { NO_FOLLOW_UP_MEETING_FLAG } from "@/lib/review-meetings/type-choices";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
 import { SeesAmountsProvider } from "@/components/common/SeesAmounts";
@@ -866,6 +867,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [PROPOSAL_PORTFOLIO_FLAG]: license.featureFlags?.[PROPOSAL_PORTFOLIO_FLAG] === true,
       [TASK_CLIENT_COLUMN_FIRST_FLAG]: license.featureFlags?.[TASK_CLIENT_COLUMN_FIRST_FLAG] === true,
       [TASK_TIMES_FLAG]: license.featureFlags?.[TASK_TIMES_FLAG] === true,
+      [TASK_ASSIGN_TO_FLAG]: license.featureFlags?.[TASK_ASSIGN_TO_FLAG] === true,
       [NO_FOLLOW_UP_MEETING_FLAG]: license.featureFlags?.[NO_FOLLOW_UP_MEETING_FLAG] === true,
     }}>
       {/* Per-tenant theme override — re-declares the brand CSS variables on

@@ -2,10 +2,11 @@
  * /api/opportunities/[id]/rfq — quotes from insurers on an insurance
  * opportunity (lib/insurance/rfq; flag "insuranceRfq").
  *
- *   GET   the request, the insurers' answers, known insurer emails and the
- *         client's documents that may be attached
- *   PUT   save what is asked and of whom
- *   POST  send | asked | reply | suggest | share | shared | carry
+ *   GET     the request, the insurers' answers and the client's documents that
+ *           may be attached
+ *   PUT     save what is asked and of whom
+ *   POST    send | asked | askedAll | reply | suggest | share | shared | carry
+ *   DELETE  remove the request; the opportunity stays
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -16,7 +17,8 @@ import { complianceDocuments } from "@/db/schema";
 import { handleApiError } from "@/lib/api/error-handler";
 import { can } from "@/lib/auth/rbac";
 import { requireSession, type SessionUser } from "@/lib/auth/session";
-import { carryQuotes, insurerEmails, loadRfq, markAsked, markShared, quotableOpportunity, recordQuote, rfqEnabled, saveRfq, sendToInsurers, shareWithClient, suggestQuote } from "@/lib/insurance/rfq/service";
+import { RfqSave, rfqInputError } from "@/lib/insurance/rfq/input";
+import { carryQuotes, deleteRfq, loadRfq, markAllAsked, markAsked, markShared, quotableOpportunity, recordQuote, rfqEnabled, saveRfq, sendToInsurers, shareWithClient, suggestQuote } from "@/lib/insurance/rfq/service";
 import { requireWorkOpportunities } from "@/lib/opportunities/access";
 
 export const dynamic = "force-dynamic";
@@ -24,24 +26,17 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ id: string }> };
 const uuid = z.string().uuid();
 const money = z.coerce.number().nonnegative().max(1e13).nullish();
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish();
 const line = (max: number) => z.string().trim().max(max);
 
-const Save = z.object({
-  policyType: line(40), nature: z.enum(["new", "renewal", "port"]), sumInsured: money,
-  details: z.record(z.string().max(40), z.string().max(2000)).default({}),
-  covers: z.array(line(80)).max(40).default([]), notes: line(4000).nullish(),
-  replyBy: isoDay, quoteDueOn: isoDay, validTill: isoDay,
-  insurers: z.array(z.object({ insurer: line(200), email: z.union([z.literal(""), z.string().trim().email().max(200)]).nullish() })).max(20),
-});
 const Act = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("send"), quoteIds: z.array(uuid).min(1).max(20), documentIds: z.array(uuid).max(10).default([]) }),
+  z.object({ do: z.literal("send"), quoteIds: z.array(uuid).min(1).max(20), documentIds: z.array(uuid).max(20).default([]) }),
   z.object({ do: z.literal("asked"), quoteId: uuid }),
   z.object({ do: z.literal("suggest"), quoteId: uuid }),
   z.object({
     do: z.literal("reply"), quoteId: uuid, status: z.enum(["quoted", "declined", "awaited"]), plan: line(300).nullish(), sumInsured: money, netPremium: money, gst: money, premium: money,
-    covers: z.array(line(80)).max(60).default([]), notes: line(2000).nullish(), declineReason: line(200).nullish(),
+    covers: z.array(line(80)).max(60).default([]), terms: z.record(z.string().max(40), z.string().max(200)).optional(), notes: line(2000).nullish(), declineReason: line(200).nullish(),
   }),
+  z.object({ do: z.literal("askedAll") }),
   z.object({ do: z.literal("share") }),
   z.object({ do: z.literal("shared") }),
   z.object({ do: z.literal("carry") }),
@@ -67,7 +62,7 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
           eq(complianceDocuments.tenantId, session.tenantId), eq(complianceDocuments.relatedEntityType, "investor"),
           eq(complianceDocuments.relatedEntityId, opp.investorId), isNull(complianceDocuments.supersededById))).orderBy(desc(complianceDocuments.createdAt)).limit(60)
         : [];
-      return { rfq: await loadRfq(tx, session.tenantId, id), emails: await insurerEmails(tx, session.tenantId), documents };
+      return { rfq: await loadRfq(tx, session.tenantId, id), documents };
     }, scope(session));
     return NextResponse.json(out);
   } catch (err) {
@@ -80,11 +75,8 @@ export async function PUT(req: NextRequest, { params }: Ctx) {
     const at = await open(params);
     if (!at) return NOT_FOUND();
     requireWorkOpportunities(at.session);
-    const parsed = Save.safeParse(await req.json().catch(() => ({})));
-    if (!parsed.success) {
-      const email = parsed.error.issues.some((i) => i.path.includes("email"));
-      return NextResponse.json({ error: email ? "Check the insurer's email." : "Invalid request" }, { status: 400 });
-    }
+    const parsed = RfqSave.safeParse(await req.json().catch(() => ({})));
+    if (!parsed.success) return NextResponse.json({ error: rfqInputError(parsed.error.issues) }, { status: 400 });
     const rfq = await withTenant(at.session.tenantId, async (tx) => {
       await saveRfq(tx, at.session, await quotableOpportunity(tx, at.session, at.id), parsed.data);
       return loadRfq(tx, at.session.tenantId, at.id);
@@ -111,6 +103,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       if (act.do !== "send" && act.do !== "share") {
         const opp = await quotableOpportunity(tx, session, id);
         if (act.do === "asked") await markAsked(tx, session, opp, act.quoteId);
+        else if (act.do === "askedAll") await markAllAsked(tx, session, opp);
         else if (act.do === "suggest") await suggestQuote(tx, session, opp, act.quoteId);
         else if (act.do === "shared") await markShared(tx, session, opp);
         else if (act.do === "reply") await recordQuote(tx, session, opp, act.quoteId, act);
@@ -122,6 +115,18 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       return loadRfq(tx, session.tenantId, id);
     }, scope(session));
     return NextResponse.json({ rfq, ...extra });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
+export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  try {
+    const at = await open(params);
+    if (!at) return NOT_FOUND();
+    requireWorkOpportunities(at.session);
+    await withTenant(at.session.tenantId, async (tx) => deleteRfq(tx, at.session, await quotableOpportunity(tx, at.session, at.id)), scope(at.session));
+    return NextResponse.json({ ok: true });
   } catch (err) {
     return handleApiError(err);
   }

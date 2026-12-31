@@ -535,7 +535,7 @@ function StageRail({ stages }: { stages: OpportunityView["stages"] }) {
 
 /* ─────────────────────────────── dialogs ─────────────────────────────── */
 
-export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName: fixedInvestorName, initialProduct, fromEnquiry, openProducts: fixedOpen, staff: fixedStaff, assignees: fixedAssignees, forQuotes, onClose, onCreated }: {
+export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName: fixedInvestorName, initialProduct, fromEnquiry, openProducts: fixedOpen, staff: fixedStaff, assignees: fixedAssignees, onClose, onCreated }: {
   /** The client — omitted in the Opportunities module, where the dialog picks one. */
   investorId?: string; investorName?: string;
   initialProduct: string;
@@ -543,8 +543,6 @@ export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName
   fromEnquiry?: boolean; openProducts?: Set<string>; staff?: Staff[];
   /** Who it may be assigned to (GET …/opportunities `assignees`), and the viewer — the default. */
   assignees?: { list: Staff[]; me: string | null };
-  /** Opened from the RFQ or Quotations page, whose title this is: insurance only, and the insurers come next. */
-  forQuotes?: string;
   onClose: () => void; onCreated: (opportunity?: OpportunityView) => void;
 }) {
   const [client, setClient] = useState<{ id: string; name: string } | null>(
@@ -630,8 +628,8 @@ export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{forQuotes ? forQuotes : fixedInvestorId ? `New opportunity for ${fixedInvestorName}` : "New opportunity"}</DialogTitle>
-          <DialogDescription>{forQuotes ? "The insurers and what the client needs come next." : "An existing client wants another product. Steps already on file (KYC, UCC, mandate) will be skipped."}</DialogDescription>
+          <DialogTitle>{fixedInvestorId ? `New opportunity for ${fixedInvestorName}` : "New opportunity"}</DialogTitle>
+          <DialogDescription>An existing client wants another product. Steps already on file (KYC, UCC, mandate) will be skipped.</DialogDescription>
         </DialogHeader>
         <div className="mt-4 space-y-3">
           {!fixedInvestorId && (
@@ -652,7 +650,7 @@ export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName
             {(id, d) => (
             <SelectField id={id} aria-describedby={d} value={product} onChange={(e) => setProduct(e.target.value)} className="w-full">
               <option value="">Select a product…</option>
-              {OPPORTUNITY_PRODUCTS.filter((p) => !forQuotes || productPipeline(p.key) === "insurance").map((p) => (
+              {OPPORTUNITY_PRODUCTS.map((p) => (
                 <option key={p.key} value={p.key}>
                   {p.label}{openProducts.has(p.key) ? " — one already open" : ""}
                 </option>
@@ -700,13 +698,13 @@ export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName
               </Field>
             )}
           </div>
-          {!forQuotes && <div className="space-y-2">
+          <div className="space-y-2">
             <div className="text-sm font-medium text-foreground">When does the client want to go ahead?</div>
             <nav className="dash-seg" aria-label="When">
               <button type="button" aria-pressed={when === "now"} onClick={() => setWhen("now")}>Now</button>
               <button type="button" aria-pressed={when === "later"} onClick={() => setWhen("later")}>Later</button>
             </nav>
-          </div>}
+          </div>
           {when === "now" ? (
             <Field label="Follow-up date" hint="The owner gets a follow-up task due that day.">
               {(id, d) => (
@@ -726,7 +724,7 @@ export function NewOpportunityDialog({ investorId: fixedInvestorId, investorName
         </div>
         <DialogFooter>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={busy} onClick={save}>{forQuotes ? "Next" : when === "later" ? "Save for later" : "Start opportunity"}</Button>
+          <Button variant="primary" loading={busy} onClick={save}>{when === "later" ? "Save for later" : "Start opportunity"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

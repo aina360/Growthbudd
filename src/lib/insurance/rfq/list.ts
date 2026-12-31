@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
+import { riskOf } from "./form";
 import type { RfqRow } from "./list-core";
 
 export const LIST_MAX = 3000;
@@ -12,7 +13,7 @@ const num = (v: unknown) => (v == null ? null : Number(v));
 export async function loadRfqRows(tx: Tx, s: SessionUser): Promise<RfqRow[]> {
   const scope = await investorScopeSql(tx, s, "i");
   const rows = (await tx.execute(sql`
-    SELECT r.opportunity_id, r.rfq_no, i.name AS client, r.policy_type, r.nature, r.sum_insured, o.status, o.lost_reason, o.owner_id, u.name AS owner_name,
+    SELECT r.opportunity_id, r.rfq_no, i.name AS client, r.policy_type, r.nature, r.sum_insured, r.priority, r.details, COALESCE(r.renewed_policy_id, r.renewal_of) AS policy_id, o.status, o.lost_reason, o.owner_id, u.name AS owner_name,
            COALESCE(bi.current_stage_key, 'identified') AS stage, (r.created_at AT TIME ZONE 'Asia/Kolkata')::date::text AS created_on,
            r.reply_by::text AS reply_by, r.quote_due_on::text AS quote_due_on, r.valid_till::text AS valid_till,
            (r.shared_at AT TIME ZONE 'Asia/Kolkata')::date::text AS shared_on, o.parked_at IS NOT NULL AS later,
@@ -34,6 +35,7 @@ export async function loadRfqRows(tx: Tx, s: SessionUser): Promise<RfqRow[]> {
     opportunityId: r.opportunity_id, rfqNo: r.rfq_no, client: r.client, policyType: r.policy_type, nature: r.nature, sumInsured: num(r.sum_insured),
     status: r.status, lostReason: r.lost_reason, stage: r.stage, ownerId: r.owner_id, ownerName: r.owner_name?.replace(/\s*\([^)]*\)\s*$/, "") || null,
     createdOn: r.created_on, replyBy: r.reply_by, quoteDueOn: r.quote_due_on, validTill: r.valid_till, sharedOn: r.shared_on, later: r.later === true,
+    risk: riskOf(r.policy_type, r.details ?? {}), wanted: num(r.details?.idv && Number.isFinite(Number(r.details.idv)) ? r.details.idv : r.sum_insured), priority: r.priority, policyId: r.policy_id,
     renewalDueOn: r.renewal_due_on, oldPolicyNumber: r.old_no, chosen: r.chosen,
     quotes: (r.quotes as Array<Record<string, any>>).map((q) => ({ insurer: q.insurer, status: q.status, asked: q.asked === true, premium: num(q.premium), recommended: q.recommended === true, days: num(q.days) })),
   }));

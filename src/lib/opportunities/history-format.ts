@@ -222,6 +222,8 @@ export function describeRfqEvent(action: string, after: Record<string, unknown> 
   switch (action.slice("insurance_rfq.".length)) {
     case "create": return line(a.renewalOf ? "Renewal RFQ raised" : "RFQ raised");
     case "update": return line("RFQ edited");
+    case "file": return line("RFQ file added", a.name as string);
+    case "delete": return line("RFQ deleted", a.rfqNo as string);
     case "asked": return line("Quote asked", names);
     case "reply": return a.status === "quoted" ? line("Quote received", `${who}, ${money(a.premium) ?? ""}`)
       : a.status === "declined" ? line("Insurer declined", who) : line("Insurer's reply removed", who);

@@ -134,7 +134,7 @@ describe("the forms", () => {
   });
   it("fits the form to what was bought", () => {
     const at = (policyType: string, o = {}) => suggestForm({ policyType, ...o });
-    expect([at("health"), at("health", { members: 3 }), at("motor", { vehicle: "Two wheeler" }), at("term"), at("travel"), at("unheard_of")]).toEqual(["health-individual", "health-floater", "motor-twowheeler", "term-life", "travel", "generic"]);
+    expect([at("health"), at("health", { members: 3 }), at("motor", { vehicle: "Two Wheeler" }), at("motor", { vehicle: "GCV" }), at("fire", { plan: "Standard Fire Factory" }), at("fire", { plan: "Bharat Griha Raksha" }), at("general_other", { plan: "Engineering" }), at("general_other", { plan: "Liability" }), at("life_other", { plan: "Group Term Life" }), at("term"), at("travel"), at("unheard_of")]).toEqual(["health-individual", "health-floater", "motor-twowheeler", "motor-goods", "property", "home", "engineering", "liability", "group-term", "term-life", "travel", "generic"]);
     for (const t of ["health", "motor", "term", "fire", "marine", "group_health", "life_other", "x"]) expect(FORMS[at(t)]).toBeTruthy();
   });
   it("never keeps a full Aadhaar number, wherever it was typed", () => {
