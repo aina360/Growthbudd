@@ -7,7 +7,7 @@ import { requireSession } from "@/lib/auth/session";
 import { startingType } from "@/lib/insurance/rfq/core";
 import { insurerEmails, loadRfq, mayRaiseRfq, people, quotableOpportunity, scope } from "@/lib/insurance/rfq/service";
 import { insuranceJourneyFor, journeyOf } from "@/lib/opportunities/stages";
-import { RFQ_HREF } from "@/lib/nav/short-menu";
+import { QUOTATIONS_HREF, RFQ_HREF } from "@/lib/nav/short-menu";
 import { RfqForm } from "@/components/insurance/rfq/RfqForm";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 
@@ -21,6 +21,7 @@ export default async function EditRfqPage({ params }: { params: Promise<{ id: st
     return { opp, rfq: await loadRfq(tx, session.tenantId, id), emails: await insurerEmails(tx, session.tenantId), who: await people(tx, session, opp.investorId) };
   }, scope(session));
   if (d.opp.status !== "open") redirect(`/dashboard/opportunities/${id}`);
+  if (d.rfq?.direct) redirect(`${QUOTATIONS_HREF}/${id}`);
   const title = d.rfq ? `Edit ${d.rfq.rfqNo}` : "Ask insurers for quotes";
   return (
     <div className="max-w-6xl space-y-4">

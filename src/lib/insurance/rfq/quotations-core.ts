@@ -8,6 +8,8 @@ export type QuotationRow = {
   opportunityId: string;
   /** The RFQ it came from; null when the quotes were entered on the opportunity's Quotation step. */
   rfqNo: string | null;
+  /** Typed in as a quotation, with no RFQ. */
+  direct?: boolean;
   client: string; policy: string; nature: RfqNature | null; sumInsured: number | null;
   status: "open" | "won" | "lost"; stage: string; stageName: string; lostReason: string | null; later: boolean;
   ownerId: string | null; ownerName: string | null;

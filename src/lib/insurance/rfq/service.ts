@@ -40,7 +40,7 @@ export async function rfqEnabled(s: Pick<SessionUser, "tenantId" | "roles">): Pr
 export const mayRaiseRfq = async (s: SessionUser): Promise<boolean> =>
   can(s.roles, "insurance.quotes.write", s.permissions) && canWorkOpportunities(s) && (await rfqEnabled(s));
 
-const sideOf = (opp: ClientOpportunity) => journeyOf(opp) ?? insuranceJourneyFor(opp.product);
+export const sideOf = (opp: ClientOpportunity) => journeyOf(opp) ?? insuranceJourneyFor(opp.product);
 
 /** The opportunity, when it takes quotes: an insurance one the person may see, still open if it is to change. */
 export async function quotableOpportunity(tx: Tx, s: SessionUser, id: string, change = true): Promise<ClientOpportunity> {
@@ -54,7 +54,7 @@ const quoteView = (q: InsuranceRfqQuote): RfqView["quotes"][number] => ({
   id: q.id, insurer: q.insurer, email: q.email, status: q.status, askedAt: iso(q.askedAt), askedByMail: q.askedByMail, repliedAt: iso(q.repliedAt),
   plan: q.plan, sumInsured: num(q.sumInsured), netPremium: num(q.netPremium), gst: num(q.gst), premium: num(q.premium),
   covers: q.covers, notes: q.notes, declineReason: q.declineReason, recommended: q.recommended, terms: q.terms,
-  document: q.documentId ? { id: q.documentId, name: q.documentName ?? "Quotation" } : null,
+  document: q.documentId ? { id: q.documentId, name: q.documentName ?? "Quotation" } : null, offered: q.offered,
 });
 
 export async function loadRfq(tx: Tx, tenantId: string, opportunityId: string): Promise<RfqView | null> {
@@ -71,6 +71,7 @@ export async function loadRfq(tx: Tx, tenantId: string, opportunityId: string): 
     id: r.id, rfqNo: r.rfqNo, policyType: r.policyType, nature: r.nature, sumInsured: num(r.sumInsured), details: r.details, covers: r.covers,
     notes: r.notes, replyBy: r.replyBy, sharedAt: iso(r.sharedAt), quotes: quotes.map(quoteView),
     schedules: r.schedules, priority: r.priority, internalNotes: r.internalNotes, files: r.files, listInsurers: r.listInsurers, paymentLink: r.paymentLink,
+    direct: r.direct, plan: r.plan, clientNote: r.clientNote,
   };
 }
 
@@ -95,11 +96,11 @@ export const emailFor = (emails: InsurerEmails, insurer: string, policyType: str
   return (policyType === "motor" ? e?.motor ?? e?.other : e?.other ?? e?.motor) ?? null;
 };
 
-/** RFQ-2627-0001: the financial year, then a running number. */
-export async function nextNo(tx: Tx, tenantId: string): Promise<string> {
+/** RFQ-2627-0001 (QT- for a direct quotation): the financial year, then a running number. */
+export async function nextNo(tx: Tx, tenantId: string, series: "RFQ" | "QT" = "RFQ"): Promise<string> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`rfq:${tenantId}`}, 0))`);
   const now = new Date(Date.now() + 330 * 60_000), y = now.getUTCFullYear() - (now.getUTCMonth() < 3 ? 1 : 0);
-  const prefix = `RFQ-${String(y % 100).padStart(2, "0")}${String((y + 1) % 100).padStart(2, "0")}-`;
+  const prefix = `${series}-${String(y % 100).padStart(2, "0")}${String((y + 1) % 100).padStart(2, "0")}-`;
   const last = (await tx.execute(sql`
     SELECT COALESCE(MAX(substring(rfq_no FROM ${prefix.length + 1}::int)::int), 0) AS n FROM insurance_rfqs
      WHERE tenant_id = ${tenantId}::uuid AND rfq_no ~ ${`^${prefix}[0-9]+$`}`)).rows[0] as { n: number };
@@ -149,7 +150,7 @@ export async function saveRfq(tx: Tx, s: SessionUser, opp: ClientOpportunity, in
 }
 
 /** Ties the request to the policy it renews, unless another request already renews it this year. */
-async function renewalLink(tx: Tx, tenantId: string, opp: ClientOpportunity, policyId: string): Promise<{ renewalOf?: string; renewalDueOn?: string }> {
+export async function renewalLink(tx: Tx, tenantId: string, opp: ClientOpportunity, policyId: string): Promise<{ renewalOf?: string; renewalDueOn?: string }> {
   const [p] = await tx.select({ id: insurancePolicies.id, dueOn: insurancePolicies.nextPremiumDueDate }).from(insurancePolicies)
     .where(and(eq(insurancePolicies.tenantId, tenantId), eq(insurancePolicies.id, policyId), eq(insurancePolicies.investorId, opp.investorId))).limit(1);
   if (!p?.dueOn) return {};
@@ -228,8 +229,9 @@ export async function deleteRfq(tx: Tx, s: SessionUser, opp: ClientOpportunity):
 /** Our suggestion to the client: one quote at most. */
 export async function suggestQuote(tx: Tx, s: SessionUser, opp: ClientOpportunity, quoteId: string): Promise<void> {
   const r = await need(tx, s, opp);
-  if (!received(r.quotes).some((q) => q.id === quoteId)) throw fail("Enter the premium first.");
-  await tx.update(insuranceRfqQuotes).set({ recommended: sql`${insuranceRfqQuotes.id} = ${quoteId}::uuid`, updatedAt: new Date() })
+  // Suggesting a quote that was left out puts it back in.
+  if (!received(r.quotes.map((q) => ({ ...q, offered: true }))).some((q) => q.id === quoteId)) throw fail("Enter the premium first.");
+  await tx.update(insuranceRfqQuotes).set({ recommended: sql`${insuranceRfqQuotes.id} = ${quoteId}::uuid`, offered: sql`${insuranceRfqQuotes.offered} OR ${insuranceRfqQuotes.id} = ${quoteId}::uuid`, updatedAt: new Date() })
     .where(and(eq(insuranceRfqQuotes.rfqId, r.id), eq(insuranceRfqQuotes.tenantId, s.tenantId)));
 }
 
@@ -325,11 +327,12 @@ export async function comparisonPdf(s: SessionUser, opportunityId: string): Prom
   const pdf = await renderExportPdf({
     title: "Quotation comparison",
     firm: letterhead(d.brand),
-    subtitles: [d.who.client, `${typeLabel(d.rfq.policyType)} insurance`, `${d.rfq.rfqNo}, ${dated()}`],
+    subtitles: [d.who.client, `${typeLabel(d.rfq.policyType)} insurance${d.rfq.plan ? `, ${d.rfq.plan}` : ""}`, `${d.rfq.rfqNo}, ${dated()}`],
     filtersLabel: "Quoted for",
     filters: [
-      ...requestLines(d.rfq).filter(([k]) => !["Policy", "Covers wanted", "Notes"].includes(k)).map(([k, v]) => `${k}: ${v.replace(/\s+/g, " ")}`),
+      ...requestLines(d.rfq).filter(([k]) => !["Policy", "Covers wanted", "Notes", ...(d.rfq.direct ? ["Requested IDV"] : [])].includes(k)).map(([k, v]) => `${k}: ${v.replace(/\s+/g, " ")}`),
       ...(d.rfq.validTill ? [`Valid until: ${d.rfq.validTill.split("-").reverse().join("-")}`] : []),
+      ...(d.rfq.clientNote ? [`Note: ${d.rfq.clientNote.replace(/\s+/g, " ")}`] : []),
     ],
     columns: table.columns.map((label) => ({ label })), rows: table.rows,
   });

@@ -1,4 +1,4 @@
-/** Quotes asked from insurers on an insurance opportunity (migrations 0443, 0444, 0452; lib/insurance/rfq). */
+/** Quotes asked from insurers on an insurance opportunity (migrations 0443, 0444, 0452, 0468; lib/insurance/rfq). */
 
 import { sql } from "drizzle-orm";
 import { boolean, date, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
@@ -41,6 +41,11 @@ export const insuranceRfqs = pgTable("insurance_rfqs", {
   paymentLink: text("payment_link"),
   /** Where an imported request came from ("wca:95"). */
   sourceRef: text("source_ref"),
+  /** Typed in as a quotation (QT-…), with no request to the insurers: not on the RFQ page. */
+  direct: boolean("direct").notNull().default(false),
+  /** What is quoted, on a direct quotation; and what we tell the client with the comparison. */
+  plan: text("plan"),
+  clientNote: text("client_note"),
   ...timestamps,
 });
 
@@ -72,6 +77,8 @@ export const insuranceRfqQuotes = pgTable("insurance_rfq_quotes", {
   notes: text("notes"),
   declineReason: text("decline_reason"),
   recommended: boolean("recommended").notNull().default(false),
+  /** Goes to the client. Off for a reply left out of the quotation. */
+  offered: boolean("offered").notNull().default(true),
   /** IDV, own damage, room rent and the like (form.ts QUOTE_TERMS). */
   terms: jsonb("terms").$type<Record<string, string>>().notNull().default({}),
   /** The insurer's own quotation. */

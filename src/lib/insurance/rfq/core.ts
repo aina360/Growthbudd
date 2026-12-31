@@ -26,6 +26,8 @@ export type QuoteView = {
   covers: string[]; notes: string | null; declineReason: string | null; recommended: boolean;
   /** IDV, own damage, room rent and the like (form.ts QUOTE_TERMS), and the insurer's own PDF. */
   terms?: Answers; document?: { id: string; name: string } | null;
+  /** False: left out of what the client gets. */
+  offered?: boolean;
 };
 export type RfqFile = { slot: string; documentId: string; name: string };
 export type RfqView = {
@@ -36,11 +38,13 @@ export type RfqView = {
   quoteDueOn?: string | null; validTill?: string | null;
   /** The policy this request renews. */
   renews?: { id: string; policyNumber: string | null; insurer: string; dueOn: string | null } | null;
+  /** A quotation typed in without asking insurers; what is quoted; our note to the client. */
+  direct?: boolean; plan?: string | null; clientNote?: string | null;
 };
 
-/** Quotes with a premium, cheapest first. */
-export const received = <Q extends { status: string; premium: number | null }>(quotes: readonly Q[]): Q[] =>
-  quotes.filter((q) => q.status === "quoted" && Number(q.premium) > 0).sort((a, b) => Number(a.premium) - Number(b.premium));
+/** Quotes with a premium, cheapest first; not those left out of the quotation. */
+export const received = <Q extends { status: string; premium: number | null; offered?: boolean }>(quotes: readonly Q[]): Q[] =>
+  quotes.filter((q) => q.status === "quoted" && Number(q.premium) > 0 && q.offered !== false).sort((a, b) => Number(a.premium) - Number(b.premium));
 
 export type RfqStage = "draft" | "sent" | "replies" | "shared";
 export const STAGE_LABEL: Record<RfqStage, string> = { draft: "Draft", sent: "Sent", replies: "Quotes received", shared: "Sent to client" };
@@ -115,6 +119,7 @@ export function clientMail(v: { rfq: RfqView; client: string; firm: string; send
       `We have received ${quotes.length} quote${quotes.length === 1 ? "" : "s"} for your ${label} insurance. The comparison is attached.`,
       ...(v.rfq.validTill ? [`These quotes are valid until ${day(v.rfq.validTill)}.`] : []),
       ...(pick ? ["", `We suggest ${pick.insurer}${pick.plan ? ` (${pick.plan})` : ""} at ${inr(Number(pick.premium))}.`] : []),
+      ...(v.rfq.clientNote ? ["", v.rfq.clientNote] : []),
       "", "Please tell us which one you would like to take, or call us with any question.", "", "Regards,", v.sender, v.firm,
     ].join("\n"),
   };

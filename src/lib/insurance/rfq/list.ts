@@ -27,7 +27,7 @@ export async function loadRfqRows(tx: Tx, s: SessionUser): Promise<RfqRow[]> {
       LEFT JOIN users u ON u.id = o.owner_id
       LEFT JOIN insurance_policies p ON p.id = r.renewal_of AND p.tenant_id = r.tenant_id
       LEFT JOIN blueprint_instances bi ON bi.tenant_id = o.tenant_id AND bi.subject_type = 'opportunity' AND bi.subject_id = o.id
-     WHERE r.tenant_id = ${s.tenantId}::uuid AND i.deleted_at IS NULL AND ${scope}
+     WHERE r.tenant_id = ${s.tenantId}::uuid AND NOT r.direct AND i.deleted_at IS NULL AND ${scope}
        AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, r.created_at) > now() - interval '1 year')
      ORDER BY (o.status = 'open') DESC, COALESCE(r.quote_due_on, r.renewal_due_on, r.reply_by) ASC NULLS LAST, r.created_at DESC
      LIMIT ${LIST_MAX}::int`)).rows as Array<Record<string, any>>;

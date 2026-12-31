@@ -29,14 +29,14 @@ function optionsOf(rfq: unknown, step: unknown): QuotationOption[] {
 export async function loadQuotationRows(tx: Tx, s: SessionUser, issuance = false): Promise<QuotationRow[]> {
   const scope = await investorScopeSql(tx, s, "i");
   const rows = (await tx.execute(sql`
-    SELECT o.id AS opportunity_id, r.rfq_no, i.name AS client, r.policy_type, o.product, r.nature, r.sum_insured, o.status, o.lost_reason, o.owner_id, u.name AS owner_name,
+    SELECT o.id AS opportunity_id, r.rfq_no, COALESCE(r.direct, FALSE) AS direct, i.name AS client, r.policy_type, o.product, r.nature, r.sum_insured, o.status, o.lost_reason, o.owner_id, u.name AS owner_name,
            COALESCE(bi.current_stage_key, 'identified') AS stage, o.parked_at IS NOT NULL AS later, r.valid_till::text AS valid_till,
            (r.shared_at AT TIME ZONE 'Asia/Kolkata')::date::text AS shared_on, (COALESCE(o.won_at, o.lost_at) AT TIME ZONE 'Asia/Kolkata')::date::text AS closed_on,
            pol.policy_number, COALESCE(o.step_details->'gi_review'->'chosen', o.step_details->'li_quotation'->'chosen') AS chosen,
            COALESCE(o.step_details->'gi_quotation'->'quotes', o.step_details->'li_quotation'->'quotes') AS step_quotes,
            o.step_details->'_journey' AS journey, s.process, (s.opportunity_id IS NOT NULL) AS started, v.versions,
            (SELECT jsonb_agg(jsonb_build_object('insurer', q.insurer, 'plan', q.plan, 'premium', q.premium, 'recommended', q.recommended) ORDER BY q.premium, q.insurer)
-              FROM insurance_rfq_quotes q WHERE q.tenant_id = r.tenant_id AND q.rfq_id = r.id AND q.status = 'quoted' AND q.premium > 0) AS rfq_quotes
+              FROM insurance_rfq_quotes q WHERE q.tenant_id = r.tenant_id AND q.rfq_id = r.id AND q.status = 'quoted' AND q.offered AND q.premium > 0) AS rfq_quotes
       FROM client_opportunities o
       JOIN investors i ON i.id = o.investor_id AND i.tenant_id = o.tenant_id
       LEFT JOIN insurance_rfqs r ON r.opportunity_id = o.id AND r.tenant_id = o.tenant_id
@@ -51,7 +51,7 @@ export async function loadQuotationRows(tx: Tx, s: SessionUser, issuance = false
          ORDER BY p.created_at DESC LIMIT 1) pol ON TRUE
      WHERE o.tenant_id = ${s.tenantId}::uuid AND o.pipeline = 'insurance' AND i.deleted_at IS NULL AND ${scope}
        AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, o.created_at) > now() - interval '1 year')
-       AND (EXISTS (SELECT 1 FROM insurance_rfq_quotes q WHERE q.tenant_id = r.tenant_id AND q.rfq_id = r.id AND q.status = 'quoted' AND q.premium > 0)
+       AND (EXISTS (SELECT 1 FROM insurance_rfq_quotes q WHERE q.tenant_id = r.tenant_id AND q.rfq_id = r.id AND q.status = 'quoted' AND q.offered AND q.premium > 0)
             OR o.step_details->'gi_quotation'->'quotes' IS NOT NULL OR o.step_details->'li_quotation'->'quotes' IS NOT NULL)
      ORDER BY (o.status = 'open') DESC, r.valid_till ASC NULLS LAST, COALESCE(r.shared_at, o.updated_at) DESC
      LIMIT ${LIST_MAX}::int`)).rows as Array<Record<string, any>>;
@@ -60,7 +60,7 @@ export async function loadQuotationRows(tx: Tx, s: SessionUser, issuance = false
     const now = journey && standing(journey, r.status, r.stage, true, r.started), type = r.policy_type ?? startingType(r.product);
     const next = now?.approved ? nextOf(processFor(r.process, insurer!, type, true, new Date().toISOString()), now.facts) : null;
     return {
-      opportunityId: r.opportunity_id, rfqNo: r.rfq_no, client: r.client, policy: r.policy_type ? typeLabel(r.policy_type) : productLabel(r.product),
+      opportunityId: r.opportunity_id, rfqNo: r.rfq_no, direct: r.direct === true, client: r.client, policy: r.policy_type ? typeLabel(r.policy_type) : productLabel(r.product),
       nature: r.nature, sumInsured: num(r.sum_insured), status: r.status, stage: r.stage, stageName: STAGE_NAME.get(r.stage) ?? r.stage, lostReason: r.lost_reason, later: r.later === true,
       ownerId: r.owner_id, ownerName: r.owner_name?.replace(/\s*\([^)]*\)\s*$/, "") || null, sharedOn: r.shared_on, validTill: r.valid_till, closedOn: r.closed_on,
       policyNumber: r.policy_number, options: optionsOf(r.rfq_quotes, r.step_quotes), chosen: insurer ? { insurer, premium: num(r.chosen.premium) } : null,
