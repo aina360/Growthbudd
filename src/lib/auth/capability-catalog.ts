@@ -168,6 +168,7 @@ export const CAPABILITY_CATALOG: Record<Capability, CapabilityMeta> = {
   "attendance.report.download": { group: "Reports & Dashboards", label: "Download daily attendance report", hint: "Owner / Admin logins only" },
   "reports.commission": { group: "Reports & Dashboards", label: "Commission reports" },
   "reports.insurance": { group: "Reports & Dashboards", label: "Insurance reports", hint: "Policies, renewals, commission and claims" },
+  "equity.desk": { group: "Reports & Dashboards", label: "Equity desk", hint: "See and enter daily brokerage and DMAT accounts" },
   "reports.manage": { group: "Reports & Dashboards", label: "Build & manage reports" },
   "finances.view": { group: "Reports & Dashboards", label: "View firm finances" },
   "dashboard.view.owner": { group: "Reports & Dashboards", label: "Owner dashboard", hint: "Firm-wide figures" },

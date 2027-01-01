@@ -284,7 +284,7 @@ const NAV: NavSection[] = [
       { href: "/dashboard/nse-orders", label: "NSE Orders", icon: Shuffle, caps: ["nse.transact"] },
       // Daily brokerage + DMAT accounts — We Care's Zoho "Equity" module (2026-11-20).
       { href: "/dashboard/equity", label: "Equity desk", icon: LineChart, flag: "zohoImport",
-        caps: ["reports.business", "reports.manage"] },
+        caps: ["equity.desk", "reports.business", "reports.manage"] },
       { href: "/dashboard/expected-inflows", label: "Expected Inflows", icon: IndianRupee,
         roles: ["owner", "branch_head", "rm", "back_office", "ops"] },
     ],

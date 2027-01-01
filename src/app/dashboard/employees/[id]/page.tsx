@@ -345,6 +345,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           customLeaveEntitlements: (emp as any).customLeaveEntitlements as Record<string, number> | null,
         }}
         hiddenCapabilities={[
+          ...(license.featureFlags?.zohoImport === true ? [] : ["equity.desk"]),
           ...(license.featureFlags?.[DAILY_TASK_REPORT_FLAG] === true ? [] : [DAILY_TASK_REPORT_CAP]),
           ...(license.featureFlags?.[DAILY_ATTENDANCE_REPORT_FLAG] === true ? [] : [DAILY_ATTENDANCE_REPORT_CAP]),
         ]}

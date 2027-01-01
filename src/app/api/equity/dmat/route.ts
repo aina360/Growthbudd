@@ -37,7 +37,7 @@ const CreateBody = z.object({
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    requireAny(session.roles, ["reports.business", "reports.manage"], session.permissions);
+    requireAny(session.roles, ["equity.desk", "reports.business", "reports.manage"], session.permissions);
     const parsed = CreateBody.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json({ error: "invalid input", issues: parsed.error.issues }, { status: 400 });
     const row = await withTenant(session.tenantId, async (tx) => createDmat(tx, session.tenantId, parsed.data, session.userId));
