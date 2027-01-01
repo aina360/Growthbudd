@@ -29,7 +29,7 @@ import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/ta
 import { asksMode, lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { ENTRY_ON_STATUS_FLAG, offersEntryStatus } from "@/lib/business/entry-on-status";
-import { INSURANCE_TYPE_GROUPS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, txnStatusShown, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
+import { INSURANCE_TYPE_GROUPS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, txnStatusShown, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS, type TxnStatus } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
 type LineColumn = ReturnType<typeof lineColumns> extends Set<infer C> ? C : never;
@@ -62,6 +62,7 @@ export function RequestTable({
   transactionModes = false,
   noFinancialMode = false,
   serviceStatus = false,
+  unmarked = "pending",
   forLead = false,
 }: {
   /** The firm's moreServiceTypes flag. */
@@ -100,6 +101,8 @@ export function RequestTable({
   noFinancialMode?: boolean;
   /** The firm's `taskServiceRowStatus` flag: a Non-financial row has a status too. */
   serviceStatus?: boolean;
+  /** What a row with no status marked reads: the saved task's own, where they follow each other. */
+  unmarked?: TxnStatus;
   /** The rows are for a lead: no member, and every scheme is searched (a lead holds none here). */
   forLead?: boolean;
 }) {
@@ -502,9 +505,9 @@ export function RequestTable({
                   {show.status && <td className="px-2 py-1.5">
                     {hasTxnStatus(l.requestKey, category, serviceStatus) ? (
                       <ThemeSelect
-                        value={txnStatusShown(rowStatuses, l.txnStatus || "pending")}
+                        value={txnStatusShown(rowStatuses, l.txnStatus || unmarked)}
                         onChange={(v) => setLine(i, { ...(l.booked === false ? { booked: undefined } : {}), txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}
-                        options={txnStatusChoices(rowStatuses, l.txnStatus || "pending", entryStatus && offersEntryStatus(l.requestKey, forLead))}
+                        options={txnStatusChoices(rowStatuses, l.txnStatus || unmarked, entryStatus && offersEntryStatus(l.requestKey, forLead))}
                         className={CELL}
                         aria-label={`Row ${i + 1} transaction status`}
                       />

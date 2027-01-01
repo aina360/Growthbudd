@@ -11,7 +11,7 @@ import { sql, type SQL } from "drizzle-orm";
 import type { withTenant } from "@/db/client";
 import { primaryRoleLabel, rolesHolding } from "@/lib/auth/rbac";
 import {
-  MAX_GROUP, directKey,
+  MAX_GROUP, directKey, previewText,
   type ChatFile, type ChatMessage, type ChatPerson, type ChatRoomDetail, type ChatRoomRow, type RoomChange,
 } from "./rules";
 
@@ -300,6 +300,34 @@ export async function markRead(tx: Tx, me: Me, roomId: string, seq: number): Pro
   await tx.execute(sql`
     UPDATE chat_members m SET last_read_seq = LEAST(${seq}, r.last_seq) FROM chat_rooms r
     WHERE r.id = m.room_id AND m.room_id = ${roomId}::uuid AND m.user_id = ${me.userId}::uuid AND m.last_read_seq < LEAST(${seq}, r.last_seq)`);
+}
+
+export type ChatNews = { title: string; body: string; people: string[] };
+
+/**
+ * What a phone should be told about a message, and whose: people in the chat who
+ * have not read it, have not muted it, and did not write it. Null = nothing to say.
+ * Without `seq`, the line I just wrote by starting a group or adding people: only
+ * the people it brought in are told.
+ */
+export async function newsFor(tx: Tx, me: Me, roomId: string, seq?: number): Promise<ChatNews | null> {
+  const [x] = await rows(tx, sql`
+    SELECT r.kind AS room_kind, r.name AS room, x.kind, left(x.body, 300) AS body, u.name AS sender,
+           (SELECT count(*)::int FROM chat_files f WHERE f.message_id = x.id) AS files,
+           (SELECT f.file_name FROM chat_files f WHERE f.message_id = x.id ORDER BY f.created_at, f.id LIMIT 1) AS file,
+           (SELECT json_agg(m.user_id) FROM chat_members m JOIN users p ON p.id = m.user_id
+             WHERE m.room_id = r.id AND m.left_at IS NULL AND NOT m.muted AND m.user_id <> ${me.userId}::uuid
+               AND m.last_read_seq < x.seq AND (x.kind = 'text' OR m.joined_seq = x.seq) AND ${teamMember("p")}) AS people
+    FROM chat_rooms r
+    JOIN chat_messages x ON x.room_id = r.id AND x.sender_id = ${me.userId}::uuid AND x.deleted_at IS NULL
+     AND x.seq = ${seq ?? sql`(SELECT max(s.seq) FROM chat_messages s WHERE s.room_id = r.id AND s.kind = 'system' AND s.sender_id = ${me.userId}::uuid)`}
+    LEFT JOIN users u ON u.id = x.sender_id
+    WHERE r.id = ${roomId}::uuid AND r.tenant_id = ${me.tenantId}::uuid`);
+  const people = (x?.people as string[] | null) ?? [];
+  if (!x || !people.length) return null;
+  const kind = x.room_kind as "direct" | "group";
+  const last = { kind: x.kind as "text" | "system", mine: false, sender: str(x.sender), body: str(x.body), deleted: false, files: Number(x.files), fileName: str(x.file) };
+  return { title: kind === "group" ? str(x.room) ?? "Group" : last.sender ?? "New message", body: previewText(last, kind), people };
 }
 
 /** May I write here? Asked before files are stored, and again as the message is saved. */

@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { withTenant } from "@/db/client";
+import { withTenant, type Tx } from "@/db/client";
 import { formatDate } from "@/lib/format";
 import { DEFAULT_REMINDER, REMINDER_LATE_MINUTES, START_LATE_MINUTES, reminderText } from "@/lib/review-meetings/reminders";
 import { createNotification } from "./create";
-import { sendPushToUsers } from "@/lib/push/expo";
+import { sendPush } from "@/lib/push/expo";
+import { boundUuidArray } from "@/lib/sql/bound-array";
 
 /**
  * A meeting's reminders (lib/review-meetings/reminders), each once per meeting time,
@@ -43,43 +44,64 @@ export async function createMeetingReminders(tenantId: string) {
   });
 }
 
-type Pending = { id: string; user_id: string; title: string; body: string | null; link_url: string | null };
+type Pending = { id: string; user_id: string; kind: string; title: string; body: string | null; link_url: string | null };
+
+/** More than this many at once for one person become one line, not a string of buzzes. */
+const MAX_SINGLE = 3;
+/** Their time was chosen by a person, so they sound at any hour. */
+const TIMED = new Set(["task.reminder", "meeting.reminder"]);
+
+/** 10 pm to 7 am, India: what the night's jobs raise is shown, without a sound. Pure. */
+export function isNight(at: Date): boolean {
+  const hour = new Date(at.getTime() + 330 * 60_000).getUTCHours();
+  return hour >= 22 || hour < 7;
+}
 
 /**
- * Staff alerts only. Claim before sending: a worker retry must not double-send.
+ * Every bell notification goes to the phone too, whatever its kind and wherever
+ * it was raised (the firm's ask of 2027-01-01; before, a list of twelve kinds).
+ * Staff only. Claim before sending: a worker retry must not double-send.
  * Delivery is best-effort/at-most-once. A crash after claim may miss the push;
- * the durable in-app notification remains available. No catch-up flood for
- * devices registered more than a day after an alert was created.
+ * the durable in-app notification remains available. Nothing older than an hour:
+ * no catch-up flood after an outage or on a phone that has just signed in.
  */
-export async function deliverMobileAlerts(tenantId: string): Promise<number> {
+export async function deliverMobileAlerts(tenantId: string, now = new Date()): Promise<number> {
   const pending = await withTenant(tenantId, async tx => {
-    const rows = (await tx.execute(sql`SELECT n.id, n.user_id, n.title, n.body, n.link_url
-      FROM notifications n JOIN users u ON u.id = n.user_id AND u.tenant_id = n.tenant_id
-      WHERE n.tenant_id = ${tenantId}::uuid AND u.status = 'active'
-        AND n.read_at IS NULL AND n.archived_at IS NULL
-        AND n.created_at > now() - interval '1 day' AND n.meta->'mobilePush'->>'status' = 'pending'
-        AND EXISTS (SELECT 1 FROM devices d WHERE d.tenant_id = n.tenant_id AND d.user_id = n.user_id AND d.disabled_at IS NULL)
-      ORDER BY n.created_at LIMIT 50 FOR UPDATE OF n SKIP LOCKED`)).rows as Pending[];
-    for (const row of rows) await tx.execute(sql`UPDATE notifications SET
-      meta = jsonb_set(COALESCE(meta,'{}'::jsonb), '{mobilePush}', ${JSON.stringify({ status: "claimed", at: new Date().toISOString() })}::jsonb), updated_at = now()
-      WHERE tenant_id = ${tenantId}::uuid AND id = ${row.id}::uuid`);
+    const rows = (await tx.execute(sql`SELECT n.id, n.user_id, n.kind, n.title, n.body, n.link_url
+      FROM (SELECT DISTINCT user_id FROM devices WHERE tenant_id = ${tenantId}::uuid AND disabled_at IS NULL) d
+      JOIN users u ON u.id = d.user_id AND u.tenant_id = ${tenantId}::uuid AND u.status = 'active'
+      JOIN notifications n ON n.user_id = u.id AND n.tenant_id = ${tenantId}::uuid
+      WHERE n.read_at IS NULL AND n.archived_at IS NULL AND n.created_at > now() - interval '1 hour'
+        AND COALESCE(n.meta->'mobilePush'->>'status', 'pending') = 'pending'
+      ORDER BY n.created_at LIMIT 500 FOR UPDATE OF n SKIP LOCKED`)).rows as Pending[];
+    if (rows.length) await stamp(tx, tenantId, rows, { status: "claimed" });
     return rows;
   });
-  for (const row of pending) {
-    try {
-      await withTenant(tenantId, async tx => {
-        const result = await sendPushToUsers(tx, tenantId, [row.user_id], {
-          title: row.title, body: row.body ?? undefined,
-          data: { notificationId: row.id, ...(row.link_url ? { url: row.link_url } : {}) },
+  const byUser = new Map<string, Pending[]>();
+  for (const row of pending) byUser.set(row.user_id, [...(byUser.get(row.user_id) ?? []), row]);
+  for (const [userId, rows] of byUser) {
+    for (const group of rows.length > MAX_SINGLE ? [rows] : rows.map((r) => [r])) {
+      const last = group[group.length - 1];
+      const many = group.length > 1;
+      try {
+        const result = await sendPush(tenantId, [userId], {
+          title: many ? `${group.length} new notifications` : last.title,
+          body: many ? `Latest: ${last.title}` : last.body ?? undefined,
+          data: many ? { url: "/dashboard/notifications" } : { notificationId: last.id, ...(last.link_url ? { url: last.link_url } : {}) },
+          quiet: isNight(now) && !group.some((r) => TIMED.has(r.kind)),
         });
-        await tx.execute(sql`UPDATE notifications SET
-          meta = jsonb_set(COALESCE(meta,'{}'::jsonb), '{mobilePush}', ${JSON.stringify({ status: result.sent ? "accepted" : "failed", ...result, at: new Date().toISOString() })}::jsonb), updated_at = now()
-          WHERE tenant_id = ${tenantId}::uuid AND id = ${row.id}::uuid`);
-      });
-    } catch (e) {
-      // Leave claimed on an uncertain result; retrying can duplicate delivery.
-      console.error("[mobile-alerts] delivery failed", row.id, (e as Error).message);
+        await withTenant(tenantId, (tx) => stamp(tx, tenantId, group, { status: result.sent ? "accepted" : "failed", ...result }));
+      } catch (e) {
+        // Leave claimed on an uncertain result; retrying can duplicate delivery.
+        console.error("[mobile-alerts] delivery failed", last.id, (e as Error).message);
+      }
     }
   }
   return pending.length;
+}
+
+async function stamp(tx: Tx, tenantId: string, rows: Pending[], state: Record<string, unknown>) {
+  await tx.execute(sql`UPDATE notifications SET updated_at = now(),
+    meta = (CASE WHEN jsonb_typeof(meta) = 'object' THEN meta ELSE '{}'::jsonb END) || ${JSON.stringify({ mobilePush: { ...state, at: new Date().toISOString() } })}::jsonb
+    WHERE tenant_id = ${tenantId}::uuid AND id = ANY(${boundUuidArray(rows.map((r) => r.id))})`);
 }

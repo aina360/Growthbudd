@@ -76,7 +76,7 @@ function TxnCell({ row, stored, control, requestKey }: { row: number; stored: Tx
   );
 }
 
-export function TaskRequestSummary({ type, meta, status, platformLabel = "Platform", serviceStatus = false }: { type: string | null | undefined; meta: unknown; status?: RowStatusControl; platformLabel?: string; /** The firm's `taskServiceRowStatus` flag. */ serviceStatus?: boolean }) {
+export function TaskRequestSummary({ type, meta, status, read, platformLabel = "Platform", serviceStatus = false }: { /** What each row's status reads, where it follows the task's (lib/tasks/row-status-sync). */ read?: (TxnStatus | null)[]; type: string | null | undefined; meta: unknown; status?: RowStatusControl; platformLabel?: string; /** The firm's `taskServiceRowStatus` flag. */ serviceStatus?: boolean }) {
   const category = categoryOfType(type);
   if (category === "general") return null;
   const m = (meta && typeof meta === "object" ? meta : {}) as Record<string, any>;
@@ -91,7 +91,7 @@ export function TaskRequestSummary({ type, meta, status, platformLabel = "Platfo
     const entryIds = [
       ...new Set([...(Array.isArray(m.businessEntryIds) ? m.businessEntryIds : []), ...(entryId ? [entryId] : [])].filter((x): x is string => typeof x === "string")),
     ];
-    return <LinesSummary category={category} lines={lines} amount={amount} entryIds={entryIds} label={req?.label ?? "Several requests"} status={status} platformLabel={platformLabel} serviceStatus={serviceStatus} />;
+    return <LinesSummary category={category} lines={lines} amount={amount} entryIds={entryIds} label={req?.label ?? "Several requests"} status={status} read={read} platformLabel={platformLabel} serviceStatus={serviceStatus} />;
   }
 
   const legacy = !r.rows?.length ? legacyRow(r, amount) : null;
@@ -140,7 +140,7 @@ export function TaskRequestSummary({ type, meta, status, platformLabel = "Platfo
                 <tr key={i} className="border-t border-border/60">
                   {hasStatus && (
                     <td className="py-1.5 pr-3">
-                      <TxnCell row={i} stored={txnStatusOf((r.rows?.length ? x : r) as { txnStatus?: unknown })} control={status} requestKey={type} />
+                      <TxnCell row={i} stored={read?.[i] ?? txnStatusOf((r.rows?.length ? x : r) as { txnStatus?: unknown })} control={status} requestKey={type} />
                     </td>
                   )}
                   {hasFrom && <td className="max-w-48 truncate py-1.5 pr-3" title={x.fromSchemeName}>{x.fromSchemeName ?? "—"}</td>}
@@ -184,9 +184,11 @@ function LinesSummary({
   entryIds,
   label,
   status,
+  read,
   platformLabel,
   serviceStatus,
 }: {
+  read?: (TxnStatus | null)[];
   platformLabel: string;
   serviceStatus: boolean;
   status?: RowStatusControl;
@@ -264,7 +266,7 @@ function LinesSummary({
                 <td className="py-1.5 pr-3">{REQUEST_TYPE_BY_KEY[l.requestKey]?.label ?? l.requestKey}</td>
                 {hasStatus && (
                   <td className="py-1.5 pr-3">
-                    {hasTxnStatus(l.requestKey, category, serviceStatus) ? <TxnCell row={i} stored={txnStatusOf(l)} control={status} requestKey={l.requestKey} /> : "—"}
+                    {hasTxnStatus(l.requestKey, category, serviceStatus) ? <TxnCell row={i} stored={read?.[i] ?? txnStatusOf(l)} control={status} requestKey={l.requestKey} /> : "—"}
                   </td>
                 )}
                 {hasType && <td className="py-1.5 pr-3">{l.insuranceType ? policyTypeLabel(l.insuranceType) : "—"}</td>}

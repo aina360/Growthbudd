@@ -26,7 +26,9 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireRecordDelete } from "@/lib/auth/record-delete";
 import { can, requireAny } from "@/lib/auth/rbac";
-import { assertActiveLicense } from "@/lib/auth/license";
+import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
+import { rowSyncScope } from "@/lib/tasks/row-status-sync";
+import { rowsFollowTask } from "@/lib/tasks/row-status-sync-server";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { actAs } from "@/lib/tasks/history";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
@@ -208,9 +210,16 @@ export async function POST(req: NextRequest) {
       // A task that booked a Business entry keeps it in step, as on the single
       // PATCH: completed → confirmed, cancelled → cancelled, reopened → draft.
       if (patch.status) {
+        const flags = (await loadTenantLicense(session.tenantId)).featureFlags;
         for (const u of updated) {
-          const before = beforeById.get(u.id);
-          if (!before || before.status === patch.status) continue;
+          const was = beforeById.get(u.id);
+          if (!was || was.status === patch.status) continue;
+          // The task's request rows take its status (flag taskRowStatusSync).
+          const rows = rowSyncScope(flags)
+            ? await rowsFollowTask(tx, { ...entryCtx, roles: session.roles }, was, { status: patch.status, meta: was.meta }, flags)
+            : null;
+          if (rows) await tx.update(tasks).set({ meta: rows.meta } as any).where(and(eq(tasks.id, u.id), eq(tasks.tenantId, session.tenantId)));
+          const before = rows ? { ...was, meta: rows.meta } : was;
           if (patch.status === "completed") await syncTaskBusinessEntry(tx, entryCtx, before, "completed");
           else if (patch.status === "cancelled") await syncTaskBusinessEntry(tx, entryCtx, before, "cancelled");
           else if (before.status === "cancelled" || before.status === "completed")

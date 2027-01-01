@@ -1483,8 +1483,8 @@ Two per-firm switches, on for ARN-249212 by migration 0467 (which also puts MFU,
   Names, master `business_associate`); in the export, and written back to Zoho where Zoho's list has the name (`maps.ts`).
 
 **We Care's row statuses and Transact Through** (2026-12-31, ARN-249212, migration 0471): `taskRowWorkStatuses` adds Started, In
-Process, Link Sent, Link Approved, Link Not Approved and Not Solved to a row's Status. A row status never changes the task's own
-(unlike `taskFinancialWorkStatus`), and books like Pending. There Started
+Process, Link Sent, Link Approved, Link Not Approved and Not Solved to a row's Status. It books like Pending, and
+by itself leaves the task's own status alone (joined by `taskRowStatusSync`, below). There Started
 stands in for Pending (2027-01-01): Pending is not offered and a row with nothing stored reads Started, in the export too
 (`txnStatusShown`). `taskTransactThrough` asks Transact Through (MFU, NSE, AMC, CAMS,
 KFintech, Physical) on each Financial row, kept in the row's `platform`, so the booked entry takes it. Web only.
@@ -2056,6 +2056,23 @@ We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for 
   bulk write: each row is the task's own PATCH, with `expected` compared under the row lock (409 `conflict`).
 - Columns, cells and the body are `lib/sheet/tasks.ts`. A date-only due shows no time and stays date-only.
 
+## Tasks — one status, outside and inside (one firm only)
+
+We Care, 2027-01-01, the firm's rule. Firm switch `taskRowStatusSync` (ARN-249212, migration 0493; needs `taskFinancialWorkStatus`
+and `taskRowWorkStatuses`): the task's own Status and the Status of its request rows follow each other, Financial and Non-financial.
+The rules are `lib/tasks/row-status-sync.ts` (pure, tested); the server applies them, so the list, the page, the board, bulk, the
+sheet and the app all get them.
+
+- **Outside → inside** (`rowsFollowTask`, task PATCH and bulk): the rows take the task's status. With several rows, a finished one
+  (Completed, Rejected …) keeps its own; reopening takes back the rows finished with the task. A plain Cancelled reads Not Solved.
+- **Inside → outside** (`taskMoveForRows`): all rows alike → that status; some still being worked → In Process; all finished →
+  Completed (Link Approved when every done row is). A row that closes the task asks the reason; one sent without it (the app) is saved.
+  Edit requests moves the task only when the rows' statuses changed; a new task takes the status marked on its rows.
+- A row with nothing marked reads the task's status (`rowsRead`), as does a lone row that disagrees on whether the task is finished.
+- **Business Entry** (row only) reads In Process outside. Completing the task makes it Completed, which keeps the entry. The
+  task moved back or reopened never pulls a booked row back; only the row's own Status, or the task rejected, takes the entry out. An entry cancelled with its task comes back with it, never twice.
+- A new writer of `tasks.status` on a request task must go through `rowsFollowTask`.
+
 ## Business Entries — Sheet view (one firm only)
 
 We Care, 2027-01-01. Firm switch `businessEntrySheetView` (on for ARN-249212 by migration 0491).
@@ -2106,7 +2123,30 @@ and not WhatsApp with clients.
   is about the firm's records.
 - **Alerts** reuse the bell's pop-up and chime (`alertNew`), never a bell row per
   message; a muted chat and the one being looked at stay quiet.
-- Not in the mobile app, and no editing, mentions, message search or calls.
+- **On the phone** (`lib/chat/phone.ts`, 2027-01-01): a message, a new group and
+  being added to one reach the phone with the app closed, a few seconds after
+  sending and only if still unread. A new way to write in a chat must call
+  `tellPhones`. See "Phone alerts".
+- No editing, mentions, message search or calls.
+
+## Phone alerts
+
+Every bell notification also goes to the person's phone, whatever its kind and
+wherever it was raised (the firm's ask of 2027-01-01; before, a fixed list of
+kinds every five minutes). `workers/phone-alerts.ts` runs
+`deliverMobileAlerts` (`lib/notifications/mobile.ts`) every 20 seconds for
+firms with a signed-in phone.
+
+- **Claimed before sending**, so an alert goes at most once; the bell row stays
+  whatever happens. Nothing read, archived or older than an hour is sent, and
+  more than three at once for one person become one line.
+- **10 pm to 7 am (India) is silent** except a task or meeting reminder, whose
+  time a person chose.
+- **Never an insert that skips the bell to reach a phone**: write the
+  notification, the worker does the rest. Text is scrubbed (`lib/push/scrub.ts`).
+- **Android needs the store build with Firebase (1.9.2 on)**; that build also
+  carries the sounds and channels `pushMessage` (`lib/push/expo.ts`) names.
+  Older installs are sent the phone's default sound and no channel.
 
 ## RFQs — quotes from insurers
 

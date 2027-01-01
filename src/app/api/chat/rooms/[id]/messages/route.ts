@@ -9,6 +9,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { badRequest, chatCaller, idOr404 } from "@/lib/chat/http";
+import { tellPhones } from "@/lib/chat/phone";
 import { MAX_BODY, MAX_BYTES, cleanFileName, filesProblem } from "@/lib/chat/rules";
 import { assertCanWrite, readMessages, sendMessage, type StoredFile } from "@/lib/chat/service";
 import { isUuid } from "@/lib/couriers/entry";
@@ -81,7 +82,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       stored.push({ name, type, size: f.size, key });
     }
     const sent = await run((tx) => sendMessage(tx, me, id, { body, replyToId, clientKey, files: stored }));
-    if (!sent.isNew) await cleanUp();
+    if (sent.isNew) tellPhones(me, id, sent.seq);
+    else await cleanUp();
     return NextResponse.json({ seq: sent.seq }, { status: 201 });
   } catch (err) {
     await cleanUp();
