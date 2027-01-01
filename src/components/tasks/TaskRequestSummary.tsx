@@ -72,7 +72,7 @@ function TxnCell({ row, stored, control }: { row: number; stored: TxnStatus; con
   );
 }
 
-export function TaskRequestSummary({ type, meta, status, platformLabel = "Platform" }: { type: string | null | undefined; meta: unknown; status?: RowStatusControl; platformLabel?: string }) {
+export function TaskRequestSummary({ type, meta, status, platformLabel = "Platform", serviceStatus = false }: { type: string | null | undefined; meta: unknown; status?: RowStatusControl; platformLabel?: string; /** The firm's `taskServiceRowStatus` flag. */ serviceStatus?: boolean }) {
   const category = categoryOfType(type);
   if (category === "general") return null;
   const m = (meta && typeof meta === "object" ? meta : {}) as Record<string, any>;
@@ -87,7 +87,7 @@ export function TaskRequestSummary({ type, meta, status, platformLabel = "Platfo
     const entryIds = [
       ...new Set([...(Array.isArray(m.businessEntryIds) ? m.businessEntryIds : []), ...(entryId ? [entryId] : [])].filter((x): x is string => typeof x === "string")),
     ];
-    return <LinesSummary category={category} lines={lines} amount={amount} entryIds={entryIds} label={req?.label ?? "Several requests"} status={status} platformLabel={platformLabel} />;
+    return <LinesSummary category={category} lines={lines} amount={amount} entryIds={entryIds} label={req?.label ?? "Several requests"} status={status} platformLabel={platformLabel} serviceStatus={serviceStatus} />;
   }
 
   const legacy = !r.rows?.length ? legacyRow(r, amount) : null;
@@ -96,7 +96,7 @@ export function TaskRequestSummary({ type, meta, status, platformLabel = "Platfo
   const hasUnits = rows.some((x) => x.units != null || x.allUnits);
   const hasDay = rows.some((x) => x.sipDay || x.frequency);
   const hasFolio = rows.some((x) => x.folio);
-  const hasStatus = category === "financial";
+  const hasStatus = hasTxnStatus(undefined, category, serviceStatus);
   const legacySipDate = legacy && r.sipDate ? r.sipDate : null;
 
   const facts: Array<[string, string]> = [];
@@ -181,8 +181,10 @@ function LinesSummary({
   label,
   status,
   platformLabel,
+  serviceStatus,
 }: {
   platformLabel: string;
+  serviceStatus: boolean;
   status?: RowStatusControl;
   category: Exclude<ReturnType<typeof categoryOfType>, "general">;
   lines: TableLine[];
@@ -204,7 +206,7 @@ function LinesSummary({
   const hasPayment = has((l) => l.paymentMode);
   const hasOldNew = has((l) => l.oldDetails || l.newDetails);
   const hasNote = has((l) => l.note);
-  const hasStatus = lines.some((l) => hasTxnStatus(l.requestKey, category));
+  const hasStatus = lines.some((l) => hasTxnStatus(l.requestKey, category, serviceStatus));
   const transactionMode = lines.some((l) => l.mode === "nse" || l.mode === "cams" || (l.mode === "physical" && REQUEST_TYPE_BY_KEY[l.requestKey]?.category === "financial"));
 
   return (
@@ -258,7 +260,7 @@ function LinesSummary({
                 <td className="py-1.5 pr-3">{REQUEST_TYPE_BY_KEY[l.requestKey]?.label ?? l.requestKey}</td>
                 {hasStatus && (
                   <td className="py-1.5 pr-3">
-                    {hasTxnStatus(l.requestKey, category) ? <TxnCell row={i} stored={txnStatusOf(l)} control={status} /> : "—"}
+                    {hasTxnStatus(l.requestKey, category, serviceStatus) ? <TxnCell row={i} stored={txnStatusOf(l)} control={status} /> : "—"}
                   </td>
                 )}
                 {hasType && <td className="py-1.5 pr-3">{l.insuranceType ? policyTypeLabel(l.insuranceType) : "—"}</td>}
