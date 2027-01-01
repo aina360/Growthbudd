@@ -15,6 +15,9 @@ import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { BulkTable, type BulkColumn, type BulkAction } from "@/components/common/BulkTable";
 import { Badge } from "@/components/ui/Badge";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { DeleteEntryButton } from "@/components/business-entries/DeleteEntryButton";
+import { useCanDelete } from "@/components/common/CanDelete";
+import { ENTRY_ROW_DELETE_FLAG } from "@/lib/business/entry-on-status";
 import { ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, offeredStatuses } from "@/lib/business/entry-options";
 import { EXTRA_PREFIX } from "@/lib/list-columns/prefs";
 import { RTA_STATUS_LABEL, RTA_STATUS_TONE, entryRtaStatus, rtaCountsText } from "@/lib/business/rta-status";
@@ -69,6 +72,8 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
   extraCols?: { key: string; label: string }[];
 }) {
   const extraStatuses = useFirmFlag(ENTRY_STATUS_FLAG);
+  const mayDelete = useCanDelete();
+  const rowDelete = useFirmFlag(ENTRY_ROW_DELETE_FLAG) && mayDelete;
   const builtIn: BulkColumn<Row>[] = [
     {
       key: "date",
@@ -153,13 +158,16 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
         );
       },
     },
+    ...(rowDelete
+      ? [{ key: "delete", span: true, header: <span className="sr-only">Delete</span>, thClass: "sticky right-0 bg-secondary py-2", tdClass: "sticky right-0 bg-card py-1 pr-2 text-right", render: (r: Row) => <DeleteEntryButton id={r.id} clientName={r.clientName} /> } as BulkColumn<Row>]
+      : []),
   ];
   const added: BulkColumn<Row>[] = extraCols.map((c) => ({
     key: EXTRA_PREFIX + c.key, header: c.label, span: true, thClass: "text-left py-2 font-medium pr-4", tdClass: "py-2.5 pr-4 text-xs",
     render: (r) => (r.extra?.[c.key] ? <div className="max-w-xs break-words">{r.extra[c.key]}</div> : <span className="text-muted-foreground">—</span>),
   }));
   const byKey = new Map([...builtIn, ...added].map((c) => [c.key, { ...c, colKey: c.key }]));
-  const columns = (colOrder ?? [...byKey.keys()]).flatMap((k) => byKey.get(k) ?? []);
+  const columns = [...(colOrder ?? [...byKey.keys()]).filter((k) => k !== "delete"), "delete"].flatMap((k) => byKey.get(k) ?? []);
 
   const actions: BulkAction[] = [
     { kind: "status", label: "Set status", options: offeredStatuses(BUSINESS_ENTRY_STATUSES, extraStatuses).map((s) => [s, ENTRY_STATUS_LABEL[s]] as [string, string]) },

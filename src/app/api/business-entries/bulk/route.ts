@@ -29,6 +29,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { businessEntries, eventsOutbox, users } from "@/db/schema";
 import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
+import { unlinkDeletedEntries } from "@/lib/business/unlink-entry";
 import { onEntryCounted } from "@/lib/business/create-entry";
 
 export const dynamic = "force-dynamic";
@@ -81,6 +82,7 @@ export async function POST(req: NextRequest) {
             status: businessEntries.status,
             totalAmount: businessEntries.totalAmount,
           });
+        await unlinkDeletedEntries(tx, session.tenantId, gone.map((g) => g.id));
         await recordAudit(tx, {
           tenantId: session.tenantId,
           actorUserId: session.userId,

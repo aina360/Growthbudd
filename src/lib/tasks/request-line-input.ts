@@ -42,6 +42,8 @@ export const RequestLineInput = z.object({
   platform: z.string().trim().max(PLATFORM_MAX).optional(),
   /** How a Financial row's transaction went; absent = Pending. */
   txnStatus: z.enum(STORED_TXN_STATUS_KEYS).optional(),
+  /** Already in Business Entries, as the task holds it (lib/business/entry-on-status). */
+  booked: z.boolean().optional(),
 });
 export type RequestLineInput = z.infer<typeof RequestLineInput>;
 

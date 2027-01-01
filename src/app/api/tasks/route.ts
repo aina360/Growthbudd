@@ -14,7 +14,8 @@ import { mobileTaskScope } from "@/lib/mobile/access";
 import { assertAssigneeInBranch, assertMobileAssignee, assertMobileSubjects } from "@/lib/mobile/record-access";
 import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
 import { tasks, users, investors, leads } from "@/db/schema";
-import { bookBusinessFromLines, bookBusinessFromTask } from "@/lib/tasks/book-business";
+import { bookBusinessFromLines, bookBusinessFromTask, bookRowsOnStatus } from "@/lib/tasks/book-business";
+import { ENTRY_ON_STATUS_FLAG, entryStatusProblem } from "@/lib/business/entry-on-status";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { taskEntryStaysDraft } from "@/lib/business/task-draft";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
@@ -411,15 +412,30 @@ export async function POST(req: NextRequest) {
       // A lead's rows, where the firm allows them, book nothing: an entry is a client's.
       const forLead = lines && requestLeadId(body) && (await loadTenantLicense(session.tenantId)).featureFlags?.[LEAD_REQUESTS_FLAG] === true ? requestLeadId(body) : null;
       if (lines) await nameRequestLines(tx, session, body.relatedInvestorId, lines, [], forLead);
-      const lineBooking = lines && !forLead
-        ? await bookBusinessFromLines(
+      // Flag taskEntryOnStatus: only a row set to "Business Entry" is booked.
+      const onStatus = !!body.request && (await loadTenantLicense(session.tenantId)).featureFlags?.[ENTRY_ON_STATUS_FLAG] === true;
+      for (const [i, l] of (lines ?? []).entries()) {
+        const problem = entryStatusProblem(l, i, onStatus);
+        if (problem) throw Object.assign(new Error(problem), { status: 400 });
+      }
+      let lineBooking: { entryIds: string[]; reason?: "not_allowed" } | null = null;
+      if (lines && !forLead && onStatus) {
+        const r = await bookRowsOnStatus(
+          tx,
+          { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta: meta },
+          { taskId: id, title: body.title, entryIds: [], before: [], after: lines },
+        );
+        body.request!.lines = r.lines as typeof lines;
+        if (r.entryIds.length) lineBooking = { entryIds: r.entryIds };
+      } else if (lines && !forLead) {
+        lineBooking = await bookBusinessFromLines(
             tx,
             { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta: meta },
             { taskId: id, title: body.title, lines: bookableLines(lines) },
-          )
-        : null;
+          );
+      }
 
-      const booking = !lines && body.request?.rows?.length
+      const booking = !lines && !onStatus && body.request?.rows?.length
         ? await bookBusinessFromTask(
             tx,
             { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta: meta },
@@ -484,6 +500,7 @@ export async function POST(req: NextRequest) {
             );
             if (Object.keys(r).length) m.request = r;
           }
+          if (onStatus) m.entryOnStatus = true;
           if (booking?.booked) m.businessEntryId = booking.entryId;
           if (lineBooking?.entryIds.length) {
             m.businessEntryId = lineBooking.entryIds[0];

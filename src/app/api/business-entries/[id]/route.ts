@@ -26,6 +26,7 @@ import { entryPanShown, entryPanToStore } from "@/lib/business/entry-pan-server"
 import { maskPan } from "@/lib/investors/pan-display";
 import { ENTRY_STATUS_FLAG, ENTRY_TRANSACTION_TYPES, EXTRA_STATUS_REFUSAL, isExtraStatus } from "@/lib/business/entry-options";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
+import { unlinkDeletedEntries } from "@/lib/business/unlink-entry";
 import { entryEventSnapshot, onEntryCounted, replaceEntryLines } from "@/lib/business/create-entry";
 
 export const dynamic = "force-dynamic";
@@ -223,6 +224,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         await tx
           .delete(businessEntries)
           .where(and(eq(businessEntries.id, id), eq(businessEntries.tenantId, session.tenantId)));
+        await unlinkDeletedEntries(tx, session.tenantId, [id]);
         await recordAudit(tx, {
           tenantId: session.tenantId,
           actorUserId: session.userId,

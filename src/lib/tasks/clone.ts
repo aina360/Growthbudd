@@ -44,7 +44,7 @@ function pendingRequest(request: unknown): Obj | undefined {
   const r = obj(request);
   if (!Object.keys(r).length) return undefined;
   const pending = (x: unknown) => {
-    const { txnStatus: _s, ...rest } = obj(x);
+    const { txnStatus: _s, booked: _b, ...rest } = obj(x);
     return rest;
   };
   const out = pending(r);
