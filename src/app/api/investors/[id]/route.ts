@@ -374,7 +374,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           if (before.branchId !== session.branchId) {
             throw Object.assign(new Error("forbidden: client is in another branch"), { status: 403 });
           }
-        } else if (before.rmId !== session.userId && !(await isInsuranceTeamClient(tx, session, before.rmId))) {
+        } else if (before.rmId !== session.userId && !(await isInsuranceTeamClient(tx, session, before))) {
           throw Object.assign(new Error("forbidden: client is not assigned to you"), { status: 403 });
         }
       }

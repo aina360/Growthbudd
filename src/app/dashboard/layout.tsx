@@ -404,7 +404,9 @@ function navWithInsuranceFolder(nav: NavSection[], oneList: boolean): NavSection
     : INSURANCE_FOLDER;
   const out: NavSection[] = [];
   for (const section of nav) {
-    out.push({ ...section, items: section.items.filter((i) => i.accessKey !== INSURANCE_NAV_KEY) });
+    out.push({ ...section, items: section.items.filter((i) => i.accessKey !== INSURANCE_NAV_KEY)
+      // The insurance desk keeps its clients' papers in Documents too.
+      .map((i) => (oneList && i.href === "/dashboard/documents" ? { ...i, roles: [...(i.roles ?? []), "insurance_team"] } : i)) });
     if (section.title === "Business") out.push(folder);
   }
   return out;

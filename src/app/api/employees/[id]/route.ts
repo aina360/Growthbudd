@@ -28,6 +28,7 @@ import { clearSessionRevocationCache, clearDeviceSessionCache } from "@/lib/auth
 import { aliveClient } from "@/lib/metrics/scope";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { TEAM_LINES_FLAG } from "@/lib/insurance/staff-line";
+import { giveWaitingWorkAfterLogin } from "@/lib/imports/waiting-owners";
 
 export const dynamic = "force-dynamic";
 
@@ -314,6 +315,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       clearSessionRevocationCache(id);
       clearDeviceSessionCache();
     }
+    // A corrected name may be the one their imported work is waiting under.
+    if (body.name !== undefined && result.user.status === "active") await giveWaitingWorkAfterLogin(session.tenantId);
     return NextResponse.json(stripSecrets(result));
   } catch (err: any) {
     return handleApiError(err);

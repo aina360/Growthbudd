@@ -107,10 +107,24 @@ export function seesInsuranceClients(session: SessionUser): boolean {
   return can(session.roles, "investor.view.insurance", session.permissions);
 }
 
+/**
+ * The insurance clients this person sees: the whole desk's, or only those they
+ * have a policy, a claim or an opportunity with (session.insuranceOwnBook).
+ */
+function deskClientSql(session: SessionUser, alias: string) {
+  if (!session.insuranceOwnBook) return insuranceClientSql(alias);
+  const id = sql.raw(`${alias}.id`), tenant = sql.raw(`${alias}.tenant_id`), me = sql`${session.userId}::uuid`;
+  return sql`(
+    EXISTS (SELECT 1 FROM insurance_policies desk_p WHERE desk_p.tenant_id = ${tenant} AND desk_p.investor_id = ${id} AND desk_p.sold_by_user_id = ${me})
+    OR EXISTS (SELECT 1 FROM insurance_claims desk_c WHERE desk_c.tenant_id = ${tenant} AND desk_c.investor_id = ${id} AND desk_c.rm_id = ${me})
+    OR EXISTS (SELECT 1 FROM client_opportunities desk_o WHERE desk_o.tenant_id = ${tenant} AND desk_o.investor_id = ${id} AND desk_o.pipeline = 'insurance' AND desk_o.owner_id = ${me})
+  )`;
+}
+
 /** An assigned-only viewer's clients: their own book, and the insurance desk's when they work for it. */
 async function assignedSql(tx: any, session: SessionUser, alias: string) {
   const own = await ownBookSql(tx, session, alias);
-  return seesInsuranceClients(session) ? sql`(${own} OR ${insuranceClientSql(alias)})` : own;
+  return seesInsuranceClients(session) ? sql`(${own} OR ${deskClientSql(session, alias)})` : own;
 }
 
 /**
@@ -118,10 +132,11 @@ async function assignedSql(tx: any, session: SessionUser, alias: string) {
  * insurance team shares the clients its people look after; a client of an
  * investment RM who also holds a policy stays that RM's to edit.
  */
-export async function isInsuranceTeamClient(tx: any, session: SessionUser, rmId: string | null | undefined): Promise<boolean> {
-  if (!rmId || !seesInsuranceClients(session)) return false;
+export async function isInsuranceTeamClient(tx: any, session: SessionUser, client: { id: string; rmId: string | null }): Promise<boolean> {
+  if (!client.rmId || !seesInsuranceClients(session)) return false;
   const r = await tx.execute(sql`
-    SELECT 1 FROM users WHERE id = ${rmId}::uuid AND tenant_id = ${session.tenantId}::uuid AND 'insurance_team' = ANY(roles) LIMIT 1
+    SELECT 1 FROM users u WHERE u.id = ${client.rmId}::uuid AND u.tenant_id = ${session.tenantId}::uuid AND 'insurance_team' = ANY(u.roles)
+      AND EXISTS (SELECT 1 FROM investors desk_i WHERE desk_i.id = ${client.id}::uuid AND ${await assignedSql(tx, session, "desk_i")}) LIMIT 1
   `);
   return r.rows.length > 0;
 }

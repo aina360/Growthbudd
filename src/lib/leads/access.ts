@@ -76,7 +76,8 @@ export function insuranceLeadSql(alias: string) {
   )`;
 }
 
-const seesInsuranceLeads = (s: SessionUser) => can(s.roles, "lead.view.insurance", s.permissions);
+/** Not for someone who sees only their own insurance work: their leads are the ones they own. */
+const seesInsuranceLeads = (s: SessionUser) => !s.insuranceOwnBook && can(s.roles, "lead.view.insurance", s.permissions);
 
 async function isInsuranceLead(tx: Tx, session: SessionUser, leadId: string): Promise<boolean> {
   if (!seesInsuranceLeads(session)) return false;
