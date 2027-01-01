@@ -152,7 +152,7 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
       },
     },
     ...(rowDelete
-      ? [{ key: "delete", span: true, header: <span className="sr-only">Delete</span>, thClass: "relative py-2", tdClass: "py-1 pr-2 text-right", render: (r: Row) => <DeleteEntryButton id={r.id} clientName={r.clientName} /> } as BulkColumn<Row>]
+      ? [{ key: "delete", span: true, header: <span className="sr-only">Delete</span>, thClass: "sticky right-0 bg-secondary py-2", tdClass: "sticky right-0 bg-card py-1 pr-2 text-right", render: (r: Row) => <DeleteEntryButton id={r.id} clientName={r.clientName} /> } as BulkColumn<Row>]
       : []),
   ];
 

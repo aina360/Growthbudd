@@ -95,9 +95,12 @@ export const txnStatusLabel = (s: TxnStatus) => ALL_TXN_STATUSES.find(([k]) => k
  *  and a row with nothing stored reads Started. */
 export const txnStatusShown = (more: boolean, held: TxnStatus): TxnStatus => (more && held === "pending" ? "started" : held);
 /** What the dropdown offers; `entry`: also "Business Entry". A status the row already holds stays on offer. */
-export const txnStatusChoices = (more: boolean, held: TxnStatus, entry = false): [TxnStatus, string][] =>
-  ALL_TXN_STATUSES.filter(([k]) =>
-    k === held && !(more && k === "pending") ? true : k === "business_entry" ? entry : more ? k !== "pending" : TXN_STATUSES.some(([t]) => t === k));
+export const txnStatusChoices = (more: boolean, held: TxnStatus, entry = false): [TxnStatus, string][] => {
+  const booked = (k: TxnStatus) => k === "business_entry";
+  if (more) return ALL_TXN_STATUSES.filter(([k]) => k !== "pending" && (!booked(k) || entry || booked(held)));
+  const few = entry ? ALL_TXN_STATUSES.filter(([k]) => booked(k) || TXN_STATUSES.some(([t]) => t === k)) : TXN_STATUSES;
+  return few.some(([k]) => k === held) ? few : [...few, [held, txnStatusLabel(held)]];
+};
 /** A Financial request has one, and a Non-financial one where the firm has it so (`service`, flag
  *  taskServiceRowStatus); a row with no request chosen goes by the task's type. */
 export const hasTxnStatus = (requestKey: string | undefined, taskCategory: string, service = false) => {
