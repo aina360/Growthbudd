@@ -275,7 +275,9 @@ export async function updateDmat(
     set.investorId = patch.investorId || null;
     if (client && patch.clientName == null) set.clientName = client.name;
     if (client && patch.rmId === undefined) set.rmId = client.rmId;
-    if (patch.investorId) await markDematHeld(tx, patch.investorId, actor);
+    // A closed account is not held with us (createDmat's rule).
+    const [now] = patch.status == null ? await tx.select({ status: equityDmatAccounts.status }).from(equityDmatAccounts).where(eq(equityDmatAccounts.id, id)) : [{ status: patch.status }];
+    if (patch.investorId && now && now.status !== "closed") await markDematHeld(tx, patch.investorId, actor);
   }
   if (patch.rmId !== undefined) set.rmId = patch.rmId || null;
   if (patch.clientName != null) set.clientName = patch.clientName.trim();
