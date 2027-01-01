@@ -16,6 +16,7 @@ import { BulkTable, type BulkColumn, type BulkAction } from "@/components/common
 import { Badge } from "@/components/ui/Badge";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, offeredStatuses } from "@/lib/business/entry-options";
+import { EXTRA_PREFIX } from "@/lib/list-columns/prefs";
 import { RTA_STATUS_LABEL, RTA_STATUS_TONE, entryRtaStatus, rtaCountsText } from "@/lib/business/rta-status";
 
 const STATUS_TONE: Record<string, string> = {
@@ -46,6 +47,8 @@ type Row = {
   line?: EntryLine;
   /** Lines per RTA outcome (lib/business/rta-match.ts). */
   rta: Record<string, number> | null;
+  /** Values of the fields the person added as columns. */
+  extra?: Record<string, string>;
 };
 
 const TXN_LABEL: Record<string, string> = {
@@ -53,16 +56,20 @@ const TXN_LABEL: Record<string, string> = {
   switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption",
 };
 
-export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines = false, showSchemes = false, hideRm = false }: {
+export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines = false, showSchemes = false, hideRm = false, colOrder, extraCols = [] }: {
   rows: Row[]; rmOptions: { value: string; label: string }[]; showLines?: boolean;
   /** Product type key → the firm's name for it. */
   productLabels: Record<string, string>;
   /** Each line's scheme under its type and amount. */
   showSchemes?: boolean;
   hideRm?: boolean;
+  /** Column keys in the order to draw them (built-in keys and `x:<field>`), from the person's saved choice. */
+  colOrder?: string[];
+  /** The fields the person added; their values ride on `row.extra`. */
+  extraCols?: { key: string; label: string }[];
 }) {
   const extraStatuses = useFirmFlag(ENTRY_STATUS_FLAG);
-  const columns: BulkColumn<Row>[] = [
+  const builtIn: BulkColumn<Row>[] = [
     {
       key: "date",
       header: "Date",
@@ -147,6 +154,12 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
       },
     },
   ];
+  const added: BulkColumn<Row>[] = extraCols.map((c) => ({
+    key: EXTRA_PREFIX + c.key, header: c.label, span: true, thClass: "text-left py-2 font-medium pr-4", tdClass: "py-2.5 pr-4 text-xs",
+    render: (r) => (r.extra?.[c.key] ? <div className="max-w-xs break-words">{r.extra[c.key]}</div> : <span className="text-muted-foreground">—</span>),
+  }));
+  const byKey = new Map([...builtIn, ...added].map((c) => [c.key, { ...c, colKey: c.key }]));
+  const columns = (colOrder ?? [...byKey.keys()]).flatMap((k) => byKey.get(k) ?? []);
 
   const actions: BulkAction[] = [
     { kind: "status", label: "Set status", options: offeredStatuses(BUSINESS_ENTRY_STATUSES, extraStatuses).map((s) => [s, ENTRY_STATUS_LABEL[s]] as [string, string]) },
@@ -170,6 +183,7 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
       endpoint="/api/business-entries/bulk"
       actions={actions}
       itemLabel="entry"
+      tableKey="business-entries"
       rowHref={(e) => `/dashboard/business-entries/${e.id}`}
       expandRow={showSchemes ? (e) => (e.lines?.length ? e.lines.map((line) => ({ ...e, line })) : [e]) : undefined}
     />

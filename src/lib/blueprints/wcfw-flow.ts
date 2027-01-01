@@ -12,7 +12,9 @@
  *   → Family Mapping → Update Information → Review.
  *
  * Every step up to Won Lead is a LEAD step: the Leads board shows it, and the
- * lead becomes a client only at Won Lead. The stage keys are the standard SOP
+ * journey makes the lead a client at Won Lead. "Convert to client" on the lead
+ * page does it from any step (the firm's request, 2027-01-01) and goes straight
+ * to Family Mapping. The stage keys are the standard SOP
  * keys, so automations, the Zoho write-back and imports keep working; what
  * differs is the firm's stored order and names (migration 0360), the moves
  * added for this flow, the buttons on each step and the board's columns.

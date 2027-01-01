@@ -100,7 +100,7 @@ const DAY = 86_400_000;
 export default async function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
-  // We Care's own lead journey (names, and convert only at Won Lead).
+  // We Care's own lead journey (names, and what converting early leaves out).
   const flags = (await loadTenantLicense(session.tenantId)).featureFlags;
   const wcfw = flags?.[WCFW_LEAD_FLOW_FLAG] === true;
   const showBlueprint = await blueprintVisible(session);
@@ -230,7 +230,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
                 alreadyConvertedInvestorId={l.convertedInvestorId ?? null}
                 leadType={l.leadType ?? null}
                 leadPan={l.pan ?? null}
-                convertOnlyAtWon={wcfw && !insurance}
+                onboardsAsLead={wcfw && !insurance}
                 insurance={insurance ? { product: l.insuranceProduct!, company: l.companyName, clientInvestorId: l.clientInvestorId } : null}
               />
               {flags?.[LEAD_ASSIGN_FLAG] === true && !l.convertedInvestorId

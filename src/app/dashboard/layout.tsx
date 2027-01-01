@@ -293,7 +293,7 @@ const NAV: NavSection[] = [
   {
     title: "Insights",
     items: [
-      { href: "/dashboard/reports", label: "Reports", icon: BarChart3, module: "reports", roles: ["owner", "branch_head", "compliance"] },
+      { href: "/dashboard/reports", label: "Reports", icon: BarChart3, module: "reports", roles: ["owner", "branch_head", "compliance"], orTicked: "reports.business" },
       { href: "/dashboard/portfolio-intelligence", label: "Portfolio Insights", icon: PieChart, roles: ["owner", "branch_head", "compliance", "rm", "back_office", "ops"] },
       // The firm's own P&L and salary ledger: owner-confidential, never an RM's.
       { href: "/dashboard/finances", label: "Practice Finances", icon: Wallet, module: "reports", roles: ["owner", "compliance", "back_office"] },
