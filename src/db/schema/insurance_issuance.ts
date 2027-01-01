@@ -73,7 +73,7 @@ export const insuranceIssuanceSettings = pgTable("insurance_issuance_settings", 
   /** On from this time (never for a quote approved before it); null = off. */
   autoFormSince: timestamp("auto_form_since", { withTimezone: true }),
   autoInsurerSince: timestamp("auto_insurer_since", { withTimezone: true }),
-  /** One reminder to the client when the form is still empty after three days (migration 0484). */
+  /** One reminder to the client when the form is still empty after three days (migration 0487). */
   autoRemindSince: timestamp("auto_remind_since", { withTimezone: true }),
   linkDays: integer("link_days").notNull().default(30),
   /** The firm's changes to the forms (FormChanges in lib/insurance/issuance/forms.ts). */

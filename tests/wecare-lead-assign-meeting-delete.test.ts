@@ -49,8 +49,8 @@ describe.skipIf(!TEST_DB)("through the routes, on a database", () => {
     (await lead.PATCH(new NextRequest("http://x/api", { method: "PATCH", body: JSON.stringify({ ownerId, ...more }) }), at(id))).status;
   const ownerOf = async (id: string) => (await q(sql`SELECT owner_id, city FROM leads WHERE id = ${id}::uuid`))[0];
   const newMeeting = async (owner: string, status = "completed") => {
-    const id = randomUUID();
-    await q(sql`INSERT INTO review_meetings (id, tenant_id, rm_id, meeting_type, meeting_date, meeting_mode, status, meeting_notes) VALUES (${id}::uuid, ${T}::uuid, ${owner}::uuid, 'other', now(), 'office', ${status}, 'Notes')`);
+    const id = randomUUID(), about = await newLead(owner);
+    await q(sql`INSERT INTO review_meetings (id, tenant_id, lead_id, rm_id, meeting_type, meeting_date, meeting_mode, status, meeting_notes) VALUES (${id}::uuid, ${T}::uuid, ${about}::uuid, ${owner}::uuid, 'other', now(), 'office', ${status}, 'Notes')`);
     return id;
   };
   const del = async (id: string) => (await purge.DELETE(new NextRequest("http://x/api", { method: "DELETE" }), at(id))).status;
@@ -64,7 +64,7 @@ describe.skipIf(!TEST_DB)("through the routes, on a database", () => {
     lead = await import("@/app/api/leads/[id]/route");
     purge = await import("@/app/api/review-meetings/[id]/purge/route");
     await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn) VALUES (${T}::uuid, 'Assign test', 'Assign test', ${`ARN-${T.slice(0, 8)}`})`);
-    for (const b of [B1, B2]) await q(sql`INSERT INTO branches (id, tenant_id, name) VALUES (${b}::uuid, ${T}::uuid, ${b})`);
+    for (const b of [B1, B2]) await q(sql`INSERT INTO branches (id, tenant_id, name, code) VALUES (${b}::uuid, ${T}::uuid, ${b}, ${b.slice(0, 8)})`);
     for (const [id, status, b] of [[RM, "active", B1], [MATE, "active", B2], [LEFT, "offboarded", B1]])
       await q(sql`INSERT INTO users (id, tenant_id, name, email, roles, status, branch_id) VALUES (${id}::uuid, ${T}::uuid, 'U', ${`${id}@example.test`}, '{rm}', ${status}, ${b}::uuid)`);
   }, 90_000);
