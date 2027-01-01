@@ -367,6 +367,8 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
       // A task that needs approval is submitted, not completed (the API's rule).
       if ((value === "completed" || value === "link_approved") && d.status !== "completed") {
         toast.success("Sent for approval — it completes once signed off");
+      } else if (d.requestWarn) {
+        toast.warning(d.requestNote, "Status updated");
       } else {
         toast.success("Status updated");
       }

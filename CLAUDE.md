@@ -1483,8 +1483,8 @@ Two per-firm switches, on for ARN-249212 by migration 0467 (which also puts MFU,
   Names, master `business_associate`); in the export, and written back to Zoho where Zoho's list has the name (`maps.ts`).
 
 **We Care's row statuses and Transact Through** (2026-12-31, ARN-249212, migration 0471): `taskRowWorkStatuses` adds Started, In
-Process, Link Sent, Link Approved, Link Not Approved and Not Solved to a row's Status. A row status never changes the task's own
-(unlike `taskFinancialWorkStatus`), and books like Pending. There Started
+Process, Link Sent, Link Approved, Link Not Approved and Not Solved to a row's Status. It books like Pending, and
+by itself leaves the task's own status alone (joined by `taskRowStatusSync`, below). There Started
 stands in for Pending (2027-01-01): Pending is not offered and a row with nothing stored reads Started, in the export too
 (`txnStatusShown`). `taskTransactThrough` asks Transact Through (MFU, NSE, AMC, CAMS,
 KFintech, Physical) on each Financial row, kept in the row's `platform`, so the booked entry takes it. Web only.
@@ -2055,6 +2055,23 @@ We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for 
 - The sheet is `?layout=sheet` (`view` is whose tasks), 100 rows, needs `data.sheet` and a task edit right. No
   bulk write: each row is the task's own PATCH, with `expected` compared under the row lock (409 `conflict`).
 - Columns, cells and the body are `lib/sheet/tasks.ts`. A date-only due shows no time and stays date-only.
+
+## Tasks — one status, outside and inside (one firm only)
+
+We Care, 2027-01-01, the firm's rule. Firm switch `taskRowStatusSync` (ARN-249212, migration 0493; needs `taskFinancialWorkStatus`
+and `taskRowWorkStatuses`): the task's own Status and the Status of its request rows follow each other, Financial and Non-financial.
+The rules are `lib/tasks/row-status-sync.ts` (pure, tested); the server applies them, so the list, the page, the board, bulk, the
+sheet and the app all get them.
+
+- **Outside → inside** (`rowsFollowTask`, task PATCH and bulk): the rows take the task's status. With several rows, a finished one
+  (Completed, Rejected …) keeps its own; reopening takes back the rows finished with the task. A plain Cancelled reads Not Solved.
+- **Inside → outside** (`taskMoveForRows`): all rows alike → that status; some still being worked → In Process; all finished →
+  Completed (Link Approved when every done row is). A row that closes the task asks the reason; one sent without it (the app) is saved.
+  Edit requests moves the task only when the rows' statuses changed; a new task takes the status marked on its rows.
+- A row with nothing marked reads the task's status (`rowsRead`), as does a lone row that disagrees on whether the task is finished.
+- **Business Entry** (row only) reads In Process outside. Completing the task makes it Completed, which keeps the entry. The
+  task moved back or reopened never pulls a booked row back; only the row's own Status, or the task rejected, takes the entry out. An entry cancelled with its task comes back with it, never twice.
+- A new writer of `tasks.status` on a request task must go through `rowsFollowTask`.
 
 ## Business Entries — Sheet view (one firm only)
 

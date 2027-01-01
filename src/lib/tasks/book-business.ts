@@ -183,7 +183,7 @@ async function clientsOf(tx: Tx, tenantId: string, lines: Array<Partial<RequestL
   return new Map(rows.map((i) => [i.id, i]));
 }
 
-type BookCtx = { tenantId: string; userId: string; roles: string[]; clientMeta?: Record<string, unknown> };
+export type BookCtx = { tenantId: string; userId: string; roles: string[]; clientMeta?: Record<string, unknown> };
 
 /** The request table (lib/tasks/request-lines) of a NEW task: rows may be for
  *  different family members and different requests (entryDraftsOf). */

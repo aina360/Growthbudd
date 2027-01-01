@@ -33,7 +33,7 @@ import { taskCells } from "@/lib/sheet/tasks";
 import { sopsForTask } from "@/lib/practice/sop-links";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { applyRequestLines, requestAllowed, requestClientId, requestMark, rowMark, setRowStatus, setRowsBooked, storedLines } from "@/lib/tasks/request-edit";
-import { bookableLines, hasTxnStatus, txnStatusOf, type TableLine } from "@/lib/tasks/request-table-rules";
+import { bookableLines, hasTxnStatus, txnStatusOf, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
 import { categoryOfType } from "@/lib/tasks/request-types";
 import { RequestEdit, RowStatus } from "@/lib/tasks/request-line-input";
 import { LEAD_REQUESTS_FLAG, SERVICE_ROW_STATUS_FLAG, requestLeadId } from "@/lib/tasks/lead-requests";
@@ -44,6 +44,8 @@ import { ENTRY_ON_STATUS_FLAG, entryFollowsStatus, entryIdsOf, entryStatusProble
 import { loadTenantLicense } from "@/lib/auth/license";
 import { TASK_WORK_STATUS_FLAG, WORK_STATUS_KEYS, isFinancialTask, statusForWorkStatus, workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
 import { workScopeOf } from "@/lib/tasks/status-choices";
+import { metaWithStatuses, rowSyncScope, rowsRead, taskMoveForRows, taskMoveTo, withStatuses, type SharedStatus } from "@/lib/tasks/row-status-sync";
+import { rowsFollowTask } from "@/lib/tasks/row-status-sync-server";
 import { formatDate } from "@/lib/format";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
 import { resolveTaskOwner } from "@/lib/tasks/owner-server";
@@ -236,6 +238,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // Editing the reminder re-arms it (clears the fired watermark so it fires again).
     if ("remindAt" in rest) patch.reminderFiredAt = null;
 
+    const firmFlags = (await loadTenantLicense(session.tenantId)).featureFlags;
+    // The task's status and its rows' follow each other (flag taskRowStatusSync).
+    const rowSync = rowSyncScope(firmFlags) !== null;
     const result = await withIdempotentMutation(session, req, parse.data, async (tx) => {
       await assertMobileSubjects(tx, session, parse.data as any);
       // Linking a record is a claim to know it: the client or lead must be one
@@ -259,7 +264,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       for (const item of checklist ?? []) if (item.assigneeId) await assertMobileAssignee(tx, session, item.assigneeId);
       // meta is read, changed and written whole: two saves of it at once take turns,
       // so ticking a sub-task never writes back the requests as they were.
-      if (requestEdit || rowStatus || checklist !== undefined || workStatus !== undefined || expected) await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
+      if (requestEdit || rowStatus || checklist !== undefined || workStatus !== undefined || expected || (rowSync && (rest.status || approvalAction))) await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
       const before = (await tx
         .select()
         .from(tasks)
@@ -301,12 +306,24 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       let requestNote: string | undefined;
       let requestWarn = false; // the person has something to check
       let requestBefore: unknown;
+      // Flag taskRowStatusSync: the status these rows give the task, unless it is set in the same save.
+      const bySync: { to: SharedStatus | null } = { to: null };
+      // A cancelled task its rows reopen is worked again: what follows reads it so.
+      let heldStatus: string = before.status;
+      const moveWithRows = (was: TableLine[], now: TableLine[], picked?: TxnStatus) => {
+        if (rest.status !== undefined || workStatus !== undefined || approvalAction) return;
+        bySync.to = taskMoveForRows(before, was, now, firmFlags, picked);
+        const next = bySync.to && taskMoveTo(bySync.to).status;
+        if (next && before.status === "cancelled" && next !== "cancelled") heldStatus = next === "completed" ? "in_progress" : next;
+      };
       // The draft Business entry of a task still being worked follows its rows;
       // a rejected transaction is left out of it.
       const follow = async (was: TableLine[], now: TableLine[]) => {
         const m = (before.meta ?? {}) as Record<string, unknown>;
         const entryIds = [...new Set([m.businessEntryId, ...(Array.isArray(m.businessEntryIds) ? m.businessEntryIds : [])].filter((x): x is string => typeof x === "string"))];
-        if (before.status === "completed" || before.status === "cancelled") {
+        // Its entry is cancelled with it, or comes back with it, below.
+        if (bySync.to && entryIds.length && (heldStatus !== before.status || taskMoveTo(bySync.to).status === "cancelled") && (before.status === "cancelled" || before.status === "completed")) return;
+        if (heldStatus === "completed" || heldStatus === "cancelled") {
           requestWarn = entryIds.length > 0;
           if (entryIds.length) requestNote = `This task is ${before.status}, so its Business entry was not changed. Correct it in Business Entries.`;
           return;
@@ -338,11 +355,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const nowHeld: { entries?: Record<string, unknown> } = {};
       const bookByStatus = async (was: TableLine[], now: TableLine[]) => {
         const ctx = { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta };
-        if (before.status === "cancelled" && now.some((l) => l.txnStatus === "business_entry" && !l.booked)) {
+        if (heldStatus === "cancelled" && now.some((l) => l.txnStatus === "business_entry" && !l.booked)) {
           throw Object.assign(new Error("This task is cancelled. Reopen it to add a Business entry."), { status: 400 });
         }
         // A cancelled task's entries are cancelled with it and come back when it is reopened.
-        if (before.status === "cancelled") return now;
+        if (heldStatus === "cancelled") return now;
         const r = await bookRowsOnStatus(tx, ctx, { taskId: id, title: before.title, entryIds: entryIdsOf(before.meta), before: was, after: now });
         nowHeld.entries = { entryOnStatus: true, ...(r.entryIds.length ? { businessEntryId: r.entryIds[0], businessEntryIds: r.entryIds } : {}) };
         // Booked on a task already completed: confirmed at once, as completing it would.
@@ -368,7 +385,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           throw Object.assign(new Error("Someone changed these requests meanwhile. Reopen the task and try again."), { status: 409 });
         }
         const held = storedLines(before.type, before.meta, { id: clientId ?? "", name: "" });
-        const lines = requestEdit.lines;
+        let lines: TableLine[] = requestEdit.lines;
         if (lines.some((l) => !requestAllowed(before.type, held, l.requestKey))) {
           throw Object.assign(new Error("That request does not belong to this type of task."), { status: 400 });
         }
@@ -377,6 +394,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           if (problem) throw Object.assign(new Error(problem), { status: 400 });
         }
         await nameRequestLines(tx, session, clientId, lines, held, leadId);
+        moveWithRows(held, lines);
+        // The task moves: a row with nothing marked keeps what it read until now.
+        if (bySync.to) lines = withStatuses(lines, rowsRead(before, lines, firmFlags, true));
         const rows = !leadId && onStatus ? await bookByStatus(held, lines) : lines;
         const next = applyRequestLines({ type: before.type, meta: patch.meta ?? before.meta }, held, rows);
         patch.type = next.type;
@@ -402,14 +422,37 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         patch.meta = setRowStatus(patch.meta ?? before.meta, rowStatus.row, rowStatus.status);
         requestBefore = { row: rowStatus.row, status: txnStatusOf(row) };
         // Rejected or no longer rejected: the draft Business entry drops or takes the row.
-        const lines = held.map((l, i) => (i === rowStatus.row ? { ...l, txnStatus: rowStatus.status === "pending" ? undefined : rowStatus.status } : l));
+        let lines: TableLine[] = held.map((l, i) => (i === rowStatus.row ? { ...l, txnStatus: rowStatus.status === "pending" ? undefined : rowStatus.status } : l));
+        if (rowSync) {
+          // The other rows keep what they read until now; this one is as picked.
+          const read = rowsRead(before, held, firmFlags).map((s, i) => (i === rowStatus.row ? (rowStatus.status === "pending" ? "started" : rowStatus.status) : s));
+          lines = withStatuses(held, read);
+          patch.meta = metaWithStatuses(patch.meta, read);
+          moveWithRows(held, lines, rowStatus.status === "pending" ? "started" : rowStatus.status);
+        }
         if (onStatus && requestClientId(before)) {
           const rows = await bookByStatus(held, lines);
           if (nowHeld.entries) patch.meta = withEntries(setRowsBooked(patch.meta, rows.map((l) => l.booked)));
         }
         const m = (before.meta ?? {}) as Record<string, unknown>;
         const booked = !onStatus && !!(m.businessEntryId || (m.businessEntryIds as unknown[] | undefined)?.length || m.businessEntryDropped);
-        if (booked && bookingKeyOf(row) && (txnStatusOf(row) === "rejected") !== (rowStatus.status === "rejected")) await follow(held, lines);
+        if (booked && bookingKeyOf(row) && (heldStatus !== before.status || (txnStatusOf(row) === "rejected") !== (rowStatus.status === "rejected"))) {
+          // Reopened by its rows: what the closed task let go of is booked again.
+          await follow(heldStatus !== before.status ? [] : held, lines);
+        }
+      }
+      // The task takes the status its rows give it; the reason, when one was typed, is logged as below.
+      if (bySync.to) {
+        const to = taskMoveTo(bySync.to);
+        patch.status = parse.data.status = to.status;
+        const meta: Record<string, unknown> = { ...((patch.meta ?? before.meta) as Record<string, unknown> ?? {}), workStatus: to.workStatus };
+        delete meta.workStatusReason;
+        if (to.reason && workStatusReason) {
+          meta.workStatusReason = workStatusReason;
+          const entry = `[${formatDate(new Date(), "dateTime")}] ${workStatusLabel(bySync.to)}: ${workStatusReason}`;
+          patch.remarks = before.remarks ? `${entry}\n\n${before.remarks}` : entry;
+        }
+        patch.meta = meta;
       }
       // The work step: on a Financial task, or on any task where the firm has it so.
       // The reason is kept on the task and logged at the top of the remarks (which
@@ -542,6 +585,25 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             severity: "warning",
             linkUrl: `/dashboard/tasks/${id}`,
           };
+        }
+      }
+
+      // The task's status changed: its rows take it, and its draft entry follows them.
+      if (rowSync && !rowStatus && !requestEdit) {
+        const r = await rowsFollowTask(
+          tx,
+          { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta },
+          before,
+          { status: patch.status ?? before.status, meta: patch.meta ?? before.meta },
+          firmFlags,
+          approvalAction === "reject",
+        );
+        if (r) {
+          patch.meta = r.meta;
+          if (r.left) {
+            requestWarn = true;
+            requestNote = "A Business entry for these requests was not changed: it is confirmed, was edited by hand, or is not yours to edit. Check it in Business Entries.";
+          }
         }
       }
 
