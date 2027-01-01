@@ -18,7 +18,7 @@ import { canEditAllLeads, isBranchScoped } from "@/lib/leads/access";
 import { collaboratorsOf, worksOnTask } from "@/lib/tasks/collaborators";
 import { TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
 import { OWN_STEP_FLAG, isStepOnly } from "@/lib/tasks/own-step";
-import { statusBoxOf } from "@/lib/tasks/status-choices";
+import { statusBoxOf, workScopeOf } from "@/lib/tasks/status-choices";
 import { TASK_WORK_STATUS_FLAG } from "@/lib/tasks/work-status";
 import { taskChecklist } from "@/db/schema";
 import type { StageTone } from "@/lib/leads/stages";
@@ -136,7 +136,7 @@ type TaskRecord = {
 /** A page of the Tasks list as a sheet. A row is locked where the task's own save would refuse it. */
 export async function taskSheet(tx: Tx, session: SessionUser, records: TaskRecord[], flags: Record<string, unknown>): Promise<SheetData> {
   const editsAll = can(session.roles, "task.edit.all", session.permissions);
-  const workStatusOn = flags[TASK_WORK_STATUS_FLAG] === true;
+  const scope = workScopeOf(flags);
   const me = session.userId;
   const rows = records.map((r): SheetRow => {
     const t = r.task;
@@ -150,16 +150,16 @@ export async function taskSheet(tx: Tx, session: SessionUser, records: TaskRecor
       id: t.id,
       href: `/dashboard/tasks/${t.id}`,
       cells: {
-        ...taskCells(t, workStatusOn),
+        ...taskCells(t, scope),
         client: r.investorName ?? r.leadName ?? "",
         assignedBy: r.createdBy ?? "System",
         entryDate: t.entryDate ?? indiaDate(t.createdAt),
       },
-      allow: { status: statusBoxOf(t, workStatusOn).options.map((o) => o.value) },
+      allow: { status: statusBoxOf(t, scope).options.map((o) => o.value) },
       ...(Object.keys(locks).length ? { locks } : {}),
     };
   });
-  const columns = taskSheetColumns({ rows, ...(await loadPeople(tx, session.tenantId)), workStatusOn, clearDescription: flags[TASK_CLEAR_DESCRIPTION_FLAG] === true });
+  const columns = taskSheetColumns({ rows, ...(await loadPeople(tx, session.tenantId)), workStatusOn: scope !== "none", clearDescription: flags[TASK_CLEAR_DESCRIPTION_FLAG] === true });
   const shown = new Set(columns.map((c) => c.key));
   for (const row of rows) row.cells = Object.fromEntries(Object.entries(row.cells).filter(([k]) => shown.has(k)));
   return { columns, rows };

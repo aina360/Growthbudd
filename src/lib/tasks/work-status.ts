@@ -85,6 +85,21 @@ export function workStatusOf(t: { status: string; meta?: unknown }): WorkStatusK
   return "in_process";
 }
 
+/**
+ * On a task that is not Financial (flag taskAllWorkStatus): the step it reads
+ * as, or null for its plain status. Stricter than `workStatusOf`: its box holds
+ * the plain statuses too, so a step counts only while the task's status is
+ * exactly the step's own. meta.workStatus "" = a plain status picked since, so
+ * Zoho's word is not read again.
+ */
+export function stepShown(t: { status: string; meta?: unknown }): WorkStatusKey | null {
+  const m = (t.meta ?? {}) as Record<string, unknown>;
+  const step = typeof m.workStatus === "string" ? BY_KEY.get(m.workStatus)
+    : typeof m.zohoStatus === "string" ? BY_LABEL.get(m.zohoStatus.trim().toLowerCase())
+    : undefined;
+  return step && step.status === t.status ? step.key : null;
+}
+
 /** True when the step was picked in Aina (not read from Zoho or the status). */
 export function workStatusPicked(t: { status: string; meta?: unknown }): boolean {
   const m = (t.meta ?? {}) as Record<string, unknown>;

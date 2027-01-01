@@ -2,14 +2,26 @@
  * Changing a task's status from the Tasks list and its Sheet view (We Care, 2026-12-31; flags
  * `taskListStatus` and `taskSheetView`). Both offer exactly what the task page's Status box offers:
  * the plain statuses, or a Financial task's work steps where the firm has them (lib/tasks/work-status).
+ * With `taskAllWorkStatus` every other task offers the plain statuses AND the steps.
  * Plain module, safe on both sides.
  */
 import {
-  WORK_STATUSES, isFinancialTask, workStatusNeedsReason, workStatusOf, type WorkStatusKey,
+  TASK_WORK_STATUS_FLAG, WORK_STATUSES, isFinancialTask, stepShown, workStatusNeedsReason, workStatusOf,
+  type WorkStatusKey,
 } from "./work-status";
 
 export const TASK_LIST_STATUS_FLAG = "taskListStatus";
 export const TASK_SHEET_FLAG = "taskSheetView";
+/** Needs `taskFinancialWorkStatus` too (We Care, 2027-01-01). */
+export const TASK_ALL_WORK_STATUS_FLAG = "taskAllWorkStatus";
+
+/** Which tasks of the firm have the work steps. */
+export type WorkScope = "none" | "financial" | "all";
+
+export function workScopeOf(flags: Record<string, unknown> | null | undefined): WorkScope {
+  if (flags?.[TASK_WORK_STATUS_FLAG] !== true) return "none";
+  return flags[TASK_ALL_WORK_STATUS_FLAG] === true ? "all" : "financial";
+}
 
 export const PLAIN_STATUSES = [
   { value: "open", label: "Open" },
@@ -23,8 +35,15 @@ export type StatusChoice = { value: string; label: string };
 type TaskLike = { status: string; type?: string | null; meta?: unknown };
 
 /** What the Status box of this task reads now, and what it may be changed to. */
-export function statusBoxOf(t: TaskLike, workStatusOn: boolean): { value: string; options: StatusChoice[] } {
-  if (!workStatusOn || !isFinancialTask(t)) return { value: t.status, options: [...PLAIN_STATUSES] };
+export function statusBoxOf(t: TaskLike, scope: WorkScope): { value: string; options: StatusChoice[] } {
+  const financial = isFinancialTask(t);
+  if (scope === "none" || (!financial && scope !== "all")) return { value: t.status, options: [...PLAIN_STATUSES] };
+  if (!financial) {
+    // Beside the plain statuses, the steps. "Rejected" is Financial's: it shows only where it already stands.
+    const step = stepShown(t);
+    const added = WORK_STATUSES.filter((w) => w.key !== "rejected" || step === "rejected").map((w) => ({ value: w.key, label: w.label }));
+    return { value: step ?? t.status, options: [...PLAIN_STATUSES, ...added] };
+  }
   const value = workStatusOf(t);
   const steps = WORK_STATUSES.map((w) => ({ value: w.key, label: w.label }));
   // "Completed" is no step (Link Approved is how a step completes one): it shows only where it already stands.
@@ -33,9 +52,10 @@ export function statusBoxOf(t: TaskLike, workStatusOn: boolean): { value: string
 
 const isStep = (v: string): v is WorkStatusKey => WORK_STATUSES.some((w) => w.key === v);
 
-/** The task PATCH body for a status picked in that box. */
-export function statusBody(value: string, reason?: string): Record<string, string> {
-  if (!isStep(value)) return { status: value };
+/** The task PATCH body for a status picked in that box; `was` is what the box read before. */
+export function statusBody(value: string, reason?: string, was?: string): Record<string, string | null> {
+  // A plain status picked where a step showed takes the step off (In Progress after Link Sent).
+  if (!isStep(value)) return { status: value, ...(was && isStep(was) ? { workStatus: null } : {}) };
   return { workStatus: value, ...(workStatusNeedsReason(value) ? { workStatusReason: (reason ?? "").trim() } : {}) };
 }
 
