@@ -61,7 +61,7 @@ const MODE_WORDS: Record<LineMode, string> = { online: "Online", offline: "Offli
 
 /** One row as stored on the task (meta.request.lines). */
 export type RequestLine = {
-  /** The client the row is for — the task's client or a member of their family. */
+  /** The client the row is for — the task's client or a member of their family; "" for a lead (lib/tasks/lead-requests). */
   investorId: string;
   investorName: string;
   requestKey: string;
@@ -189,11 +189,11 @@ export function channelOfLines(lines: Pick<RequestLine, "mode">[]): "online" | "
 }
 
 /** What a row is missing, in the table's own words — null when it is complete. */
-export function lineProblem(l: RequestLine, i: number): string | null {
+export function lineProblem(l: RequestLine, i: number, forLead = false): string | null {
   const req = REQUEST_TYPE_BY_KEY[l.requestKey];
   const n = `Row ${i + 1}`;
   if (!req) return `${n}: pick the request.`;
-  if (!l.investorId) return `${n}: pick who it is for.`;
+  if (!l.investorId && !forLead) return `${n}: pick who it is for.`;
   const cols = lineColumns(req);
   if (cols.has("scheme") && !l.schemeName?.trim()) return `${n}: pick the ${req.catalog === false ? "product" : "scheme"}.`;
   if (cols.has("fromScheme") && !l.fromSchemeName?.trim()) return `${n}: pick the scheme it moves from.`;

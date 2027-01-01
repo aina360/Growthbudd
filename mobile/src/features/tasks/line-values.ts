@@ -112,8 +112,8 @@ export function reassignToMembers(lines: LineValues[], members: FamilyMember[], 
 }
 
 /** The rows as the API takes them (meta.request.lines), or the first problem in the table's own words. */
-export function tableLines(lines: LineValues[], client: { id: string; name: string } | null, members: FamilyMember[]): { lines: RequestLine[] } | { error: string } {
-  if (!client) return { error: "Pick the client these requests are for." };
+export function tableLines(lines: LineValues[], client: { id: string; name: string } | null, members: FamilyMember[], /** With no client, where the firm takes a lead's requests (flag taskLeadRequests). */ lead: { name: string } | null = null): { lines: RequestLine[] } | { error: string } {
+  if (!client && !lead) return { error: "Pick the client these requests are for." };
   const used = lines.filter((l) => l.requestKey || l.schemeName.trim() || l.amount.trim());
   if (!used.length) return { error: "Add at least one request." };
   const out: RequestLine[] = [];
@@ -124,10 +124,10 @@ export function tableLines(lines: LineValues[], client: { id: string; name: stri
     if ((cols.has("amount") && l.amount.trim() && amount == null) || (cols.has("units") && !l.allUnits && l.units.trim() && units == null)) {
       return { error: `Row ${i + 1}: enter amounts and units as numbers.` };
     }
-    const who = l.investorId || client.id;
+    const who = client ? l.investorId || client.id : "";
     const line: RequestLine = {
       investorId: who,
-      investorName: members.find((m) => m.id === who)?.name ?? client.name,
+      investorName: members.find((m) => m.id === who)?.name ?? (client ?? lead)!.name,
       requestKey: l.requestKey,
       ...(cols.has("scheme") && l.schemeName.trim()
         ? {
@@ -149,7 +149,7 @@ export function tableLines(lines: LineValues[], client: { id: string; name: stri
       ...(cols.has("mode") && l.mode ? { mode: l.mode } : {}),
       ...(l.note.trim() ? { note: l.note.trim().slice(0, 300) } : {}),
     };
-    const problem = lineProblem(line, i);
+    const problem = lineProblem(line, i, !client);
     if (problem) return { error: problem };
     out.push(line);
   }

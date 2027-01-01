@@ -92,9 +92,12 @@ export const txnStatusLabel = (s: TxnStatus) => ALL_TXN_STATUSES.find(([k]) => k
 /** What the dropdown offers. A status the row already holds stays on offer. */
 export const txnStatusChoices = (more: boolean, held: TxnStatus): [TxnStatus, string][] =>
   more ? ALL_TXN_STATUSES : TXN_STATUSES.some(([k]) => k === held) ? TXN_STATUSES : [...TXN_STATUSES, [held, txnStatusLabel(held)]];
-/** Only a Financial request has one; a row with no request chosen goes by the task's type. */
-export const hasTxnStatus = (requestKey: string | undefined, taskCategory: string) =>
-  (REQUEST_TYPE_BY_KEY[requestKey ?? ""]?.category ?? taskCategory) === "financial";
+/** A Financial request has one, and a Non-financial one where the firm has it so (`service`, flag
+ *  taskServiceRowStatus); a row with no request chosen goes by the task's type. */
+export const hasTxnStatus = (requestKey: string | undefined, taskCategory: string, service = false) => {
+  const c = REQUEST_TYPE_BY_KEY[requestKey ?? ""]?.category ?? taskCategory;
+  return c === "financial" || (service && c === "non_financial");
+};
 /** The rows that can be booked as business: a rejected transaction is not. */
 export const bookableLines = <T extends { txnStatus?: unknown }>(lines: T[]): T[] => lines.filter((l) => l.txnStatus !== "rejected");
 
