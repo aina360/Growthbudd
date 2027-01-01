@@ -1,5 +1,5 @@
 /**
- * Sheet view (Leads, Clients and Tasks) — what a cell may hold.
+ * Sheet view (Leads, Clients, Tasks and Business Entries) — what a cell may hold.
  *
  * Every value in the sheet is a string, "" for blank: a date is YYYY-MM-DD, an
  * amount is plain digits, a choice is its stored value (never its label).
@@ -13,7 +13,7 @@
 import { parseTypedTime } from "@/lib/dates/typed-date";
 import type { StageTone } from "@/lib/leads/stages";
 
-export type SheetModule = "leads" | "clients" | "tasks";
+export type SheetModule = "leads" | "clients" | "tasks" | "entries";
 export type SheetKind = "text" | "long" | "phone" | "email" | "pan" | "date" | "time" | "money" | "number" | "choice";
 
 export type SheetOption = {

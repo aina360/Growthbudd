@@ -19,6 +19,7 @@ import { DeleteEntryButton } from "@/components/business-entries/DeleteEntryButt
 import { useCanDelete } from "@/components/common/CanDelete";
 import { ENTRY_ROW_DELETE_FLAG } from "@/lib/business/entry-on-status";
 import { ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, offeredStatuses } from "@/lib/business/entry-options";
+import { EXTRA_PREFIX } from "@/lib/list-columns/prefs";
 import { RTA_STATUS_LABEL, RTA_STATUS_TONE, entryRtaStatus, rtaCountsText } from "@/lib/business/rta-status";
 
 const STATUS_TONE: Record<string, string> = {
@@ -56,18 +57,23 @@ const TXN_LABEL: Record<string, string> = {
   switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption",
 };
 
-export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines = false, showSchemes = false, hideRm = false }: {
+export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines = false, showSchemes = false, hideRm = false, order, extraLabels = {}, extraValues = {} }: {
   rows: Row[]; rmOptions: { value: string; label: string }[]; showLines?: boolean;
   /** Product type key → the firm's name for it. */
   productLabels: Record<string, string>;
   /** Each line's scheme under its type and amount. */
   showSchemes?: boolean;
   hideRm?: boolean;
+  /** "Manage columns": the column keys in the person's order, added fields included. Absent: the table's own order. */
+  order?: string[];
+  extraLabels?: Record<string, string>;
+  /** Added fields' values: entry id → field key → text. */
+  extraValues?: Record<string, Record<string, string>>;
 }) {
   const extraStatuses = useFirmFlag(ENTRY_STATUS_FLAG);
   const mayDelete = useCanDelete();
   const rowDelete = useFirmFlag(ENTRY_ROW_DELETE_FLAG) && mayDelete;
-  const columns: BulkColumn<Row>[] = [
+  const builtIn: BulkColumn<Row>[] = [
     {
       key: "date",
       header: "Date",
@@ -151,10 +157,23 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
         );
       },
     },
-    ...(rowDelete
-      ? [{ key: "delete", span: true, header: <span className="sr-only">Delete</span>, thClass: "sticky right-0 bg-secondary py-2", tdClass: "sticky right-0 bg-card py-1 pr-2 text-right", render: (r: Row) => <DeleteEntryButton id={r.id} clientName={r.clientName} /> } as BulkColumn<Row>]
-      : []),
   ];
+  const byKey = new Map(builtIn.map((c) => [c.key, { ...c, colKey: c.key }]));
+  const columns: BulkColumn<Row>[] = (order ?? builtIn.map((c) => c.key)).flatMap((key) => {
+    const own = byKey.get(key);
+    if (own) return [own];
+    if (!extraLabels[key]) return [];
+    const field = key.slice(EXTRA_PREFIX.length);
+    return [{
+      key, colKey: key, span: true, header: extraLabels[key],
+      thClass: "text-left py-2 font-medium pr-4 whitespace-nowrap", tdClass: "py-2.5 pr-4 text-xs text-muted-foreground",
+      render: (r: Row) => <div className="max-w-xs line-clamp-2">{extraValues[r.id]?.[field] ?? "—"}</div>,
+    }];
+  });
+  // Always last, whatever the person chose.
+  if (rowDelete) {
+    columns.push({ key: "delete", span: true, header: <span className="sr-only">Delete</span>, thClass: "sticky right-0 bg-secondary py-2", tdClass: "sticky right-0 bg-card py-1 pr-2 text-right", render: (r) => <DeleteEntryButton id={r.id} clientName={r.clientName} /> });
+  }
 
   const actions: BulkAction[] = [
     { kind: "status", label: "Set status", options: offeredStatuses(BUSINESS_ENTRY_STATUSES, extraStatuses).map((s) => [s, ENTRY_STATUS_LABEL[s]] as [string, string]) },
@@ -178,6 +197,7 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
       endpoint="/api/business-entries/bulk"
       actions={actions}
       itemLabel="entry"
+      tableKey="business-entries"
       rowHref={(e) => `/dashboard/business-entries/${e.id}`}
       expandRow={showSchemes ? (e) => (e.lines?.length ? e.lines.map((line) => ({ ...e, line })) : [e]) : undefined}
     />

@@ -27,8 +27,8 @@ import { DateList, Float, OptionList, OptionMark, SheetMenu, type MenuItem } fro
 import css from "./SheetGrid.module.css";
 
 const ROWNUM = 46;
-const NOUN: Record<SheetModule, [string, string]> = { leads: ["lead", "leads"], clients: ["client", "clients"], tasks: ["task", "tasks"] };
-const TITLE: Record<SheetModule, string> = { leads: "Leads", clients: "Clients", tasks: "Tasks" };
+const NOUN: Record<SheetModule, [string, string]> = { leads: ["lead", "leads"], clients: ["client", "clients"], tasks: ["task", "tasks"], entries: ["entry", "entries"] };
+const TITLE: Record<SheetModule, string> = { leads: "Leads", clients: "Clients", tasks: "Tasks", entries: "Business Entries" };
 const cellId = (row: Row, col: SheetColumn) => `sheet-${row.id}-${col.key}`;
 const isNum = (c: SheetColumn) => c.kind === "money" || c.kind === "number";
 const plural = (n: number, [one, many]: [string, string]) => `${n} ${n === 1 ? one : many}`;
@@ -788,6 +788,13 @@ function Review({ model, module, onClose, onSave }: { model: SheetModel; module:
     const closed = moved.filter((r) => CLOSING.has(r.cells.status)).length;
     if (done) notes.push(`${plural(done, noun)} will be completed. A draft Business Entry booked by a task is confirmed, and a task that needs approval is sent for it.`);
     if (closed) notes.push(`${plural(closed, noun)} will be closed as not done. A Business Entry booked by a task is cancelled.`);
+  } else if (module === "entries") {
+    const COUNTED = ["confirmed", "emailed"];
+    const moved = good.filter((r) => r.cells.status !== r.was.status);
+    const counts = moved.filter((r) => COUNTED.includes(r.cells.status) && !COUNTED.includes(r.was.status)).length;
+    const stops = moved.filter((r) => !COUNTED.includes(r.cells.status) && COUNTED.includes(r.was.status)).length;
+    if (counts) notes.push(`${plural(counts, noun)} will count as business, and ${counts === 1 ? "its" : "their"} SIPs join the SIP book.`);
+    if (stops) notes.push(`${plural(stops, noun)} will stop counting as business.`);
   } else {
     const rm = count("rmId");
     const off = count("status", "inactive");

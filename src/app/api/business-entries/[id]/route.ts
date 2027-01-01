@@ -9,7 +9,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 
 import { loadTenantLicense } from "@/lib/auth/license";
 import { NextRequest, NextResponse } from "next/server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
@@ -25,6 +25,8 @@ import { entryPanInput, LineInput } from "@/lib/business/entry-input";
 import { entryPanShown, entryPanToStore } from "@/lib/business/entry-pan-server";
 import { maskPan } from "@/lib/investors/pan-display";
 import { ENTRY_STATUS_FLAG, ENTRY_TRANSACTION_TYPES, EXTRA_STATUS_REFUSAL, isExtraStatus } from "@/lib/business/entry-options";
+import { clashBody, findSheetClash } from "@/lib/sheet/conflict-server";
+import { entryCells } from "@/lib/sheet/entries";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
 import { unlinkDeletedEntries } from "@/lib/business/unlink-entry";
 import { entryEventSnapshot, onEntryCounted, replaceEntryLines } from "@/lib/business/create-entry";
@@ -55,6 +57,8 @@ const PatchInput = z.object({
   folioNo: z.string().max(60).nullish(),
   notes: z.string().max(4000).nullish(),
   lines: z.array(LineInput).min(1).max(100).optional(),
+  /** Sheet view: what these cells showed when it was opened (lib/sheet/conflict-server.ts). */
+  expected: z.record(z.string(), z.string()).optional(),
 });
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -96,7 +100,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     await assertActiveLicense(session.tenantId, session.roles);
     const parse = PatchInput.safeParse(await req.json().catch(() => ({})));
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
-    const b = parse.data;
+    const { expected, ...b } = parse.data;
     const meta = clientMetaFromHeaders(req.headers);
     const panShown = b.pan !== undefined ? await entryPanShown(session) : false;
     if (isExtraStatus(b.status) && (await loadTenantLicense(session.tenantId)).featureFlags?.[ENTRY_STATUS_FLAG] !== true) {
@@ -104,6 +108,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     const outcome = await withTenant(session.tenantId, async (tx) => {
+      if (expected) await tx.execute(sql`SELECT 1 FROM business_entries WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
       const [before] = await tx
         .select()
         .from(businessEntries)
@@ -116,6 +121,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (before.rmId !== session.userId && !(await isClientVisible(tx, session, before.investorId))) return "not_found" as const;
       // …and it may only be re-pointed at a client they may see.
       if (b.investorId && !(await isClientVisible(tx, session, b.investorId))) return "no_client" as const;
+      if (expected) {
+        const clash = await findSheetClash(tx, { tenantId: session.tenantId, entityType: "business_entry", entityId: id, now: entryCells(before), expected });
+        if (clash) return clash;
+      }
 
       if (b.productType !== undefined && b.productType !== before.productType) await assertProductType(tx, b.productType);
 
@@ -178,7 +187,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         action: "business_entry.update",
         entityType: "business_entry",
         entityId: id,
-        before: { status: before.status, total: before.totalAmount } as any,
+        before: {
+          // What each changed field was, so the trail (and Sheet view) can say who changed it.
+          ...Object.fromEntries(Object.keys(b).filter((k) => k in before && k !== "pan").map((k) => [k, before[k as keyof typeof before]])),
+          status: before.status, total: before.totalAmount,
+        } as any,
         after: { ...b, pan: b.pan ? maskPan(b.pan) : b.pan, lines: b.lines?.length } as any,
         ...meta,
       });
@@ -188,6 +201,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (outcome === "not_found") return NextResponse.json({ error: "not found" }, { status: 404 });
     if (outcome === "no_client") return NextResponse.json({ error: "client not found" }, { status: 400 });
     if (outcome === "forbidden") return NextResponse.json({ error: "you can only edit entries you booked" }, { status: 403 });
+    if (outcome !== "ok") return NextResponse.json(clashBody(outcome), { status: 409 });
     return NextResponse.json({ ok: true });
   } catch (err: any) {
     return handleApiError(err);
