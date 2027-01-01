@@ -16,6 +16,7 @@ import { withIdempotentMutation } from "@/lib/api/idempotent-mutation";
 import { tasks, users, investors, leads } from "@/db/schema";
 import { bookBusinessFromLines, bookBusinessFromTask, bookRowsOnStatus } from "@/lib/tasks/book-business";
 import { ENTRY_ON_STATUS_FLAG, entryStatusProblem } from "@/lib/business/entry-on-status";
+import { rowsRead, taskMoveForRows, taskMoveTo, withStatuses } from "@/lib/tasks/row-status-sync";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
 import { taskEntryStaysDraft } from "@/lib/business/task-draft";
 import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
@@ -450,6 +451,16 @@ export async function POST(req: NextRequest) {
           )
         : null;
 
+      // A status marked on its rows is the task's too (flag taskRowStatusSync).
+      const asNew = { type: body.type, status: body.status };
+      const firmFlags = (await loadTenantLicense(session.tenantId)).featureFlags;
+      const to = lines && body.status === "open" ? taskMoveForRows(asNew, [], lines, firmFlags) : null;
+      const move = to && taskMoveTo(to);
+      if (move) {
+        body.request!.lines = withStatuses(body.request!.lines!, rowsRead(asNew, body.request!.lines!, firmFlags, true)) as NonNullable<typeof body.request>["lines"];
+        body.status = move.status;
+      }
+
       await tx.insert(tasks).values({
         id,
         tenantId: session.tenantId,
@@ -500,6 +511,7 @@ export async function POST(req: NextRequest) {
             );
             if (Object.keys(r).length) m.request = r;
           }
+          if (move?.workStatus) m.workStatus = move.workStatus;
           if (onStatus) m.entryOnStatus = true;
           if (booking?.booked) m.businessEntryId = booking.entryId;
           if (lineBooking?.entryIds.length) {

@@ -377,7 +377,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
       if (data?.remarks) {
         setRemarksHistory(data.remarks);
       }
-      toast.success("Task changes saved");
+      if (data?.requestWarn) toast.warning(data.requestNote, "Task changes saved");
+      else toast.success("Task changes saved");
       onUpdate();
     } catch (error: any) {
       const msg = error?.message ?? "An unexpected error occurred";
@@ -568,7 +569,10 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                 setRequestsOpen(open);
                 setErr(null);
               }}
-              onSaved={(t) => {
+              onSaved={(t, saved) => {
+                // A row's status may have moved the task's own (flag taskRowStatusSync).
+                if (saved?.status && saved.status !== task.status) setStatus(saved.status as typeof task.status);
+                if (saved?.remarks && saved.remarks !== task.remarks) setRemarksHistory(saved.remarks);
                 // The title follows the rows only while nobody is retyping it here.
                 if (t && title === task.title) setTitle(t);
                 onUpdate();
