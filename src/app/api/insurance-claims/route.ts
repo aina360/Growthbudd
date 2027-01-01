@@ -65,7 +65,7 @@ export async function GET() {
     requireCap(session.roles, "insurance.claims.view", session.permissions);
     // Claims carry proposer PII + settled amounts. Managers see all; everyone
     // else only claims for a client they manage OR that they own (rmId).
-    const seesAll = registerSeesAll(session);
+    const seesAll = registerSeesAll(session) || session.insuranceOwnBook; // their own claims come from claimClientScopeSql
     const scope = seesAll
       ? undefined
       : sql`(${insuranceClaims.rmId} = ${session.userId}::uuid OR ${insuranceClaims.investorId} IN (SELECT id FROM investors WHERE rm_id = ${session.userId}::uuid))`;

@@ -28,6 +28,8 @@ export type MeetingCloneSource = {
   teamsMeetingId?: string | null;
   discussionPoints?: string | null;
   attendees?: unknown;
+  reminderMinutes?: number[] | null;
+  remindAttendees?: boolean | null;
 };
 
 export type MeetingClone = {
@@ -52,6 +54,8 @@ export type MeetingClone = {
   discussionPoints: string;
   rmId: string;
   coAttendeeIds: string[];
+  reminderMinutes: number[] | null;
+  remindAttendees: boolean;
 };
 
 /** `active` are the firm's active team members: someone who has left is not booked again. */
@@ -82,5 +86,7 @@ export function meetingClone(m: MeetingCloneSource, opts: { active: ReadonlySet<
     discussionPoints: m.discussionPoints ?? "",
     rmId,
     coAttendeeIds: [...new Set(team)].slice(0, 10),
+    reminderMinutes: m.reminderMinutes ?? null,
+    remindAttendees: m.remindAttendees ?? false,
   };
 }

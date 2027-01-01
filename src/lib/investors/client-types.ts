@@ -34,6 +34,7 @@
  */
 
 import { z } from "zod";
+import { checkGstin } from "@/lib/legal/gst";
 
 export const CLIENT_TYPE_KEYS = [
   "individual",
@@ -130,6 +131,12 @@ export function majorityDate(dob: string | null | undefined): string | null {
 
 const PAN = z.string().trim().toUpperCase().regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, "PAN should look like ABCDE1234F");
 const optPan = z.union([PAN, z.literal("")]).optional();
+/** Firm flag: a client's GST number, asked on the client forms and carried to RFQs and policies. */
+export const CLIENT_GSTIN_FLAG = "clientGstin";
+const optGstin = z.string().trim().toUpperCase().max(20).superRefine((v, ctx) => {
+  const g = v ? checkGstin(v) : null;
+  if (g && !g.ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message: g.error.replace(/\.$/, "") });
+}).optional();
 const optText = (max = 200) => z.string().trim().max(max).optional();
 const optDate = z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal("")]).optional();
 
@@ -200,6 +207,8 @@ export const TypeDetailsSchema = z.object({
     accountType: z.enum(["nre", "nro", "both", ""]).optional(),
   }).partial().optional(),
   businessName: optText(),
+  /** Any client may be registered for GST (shown where the firm has clientGstin on). */
+  gstin: optGstin,
   /** An individual chose not to nominate (SEBI asks for nominees or a recorded opt-out). */
   nominationOptOut: z.boolean().optional(),
 });
@@ -236,9 +245,14 @@ export function cleanTypeDetails(type: string | null | undefined, d: ClientTypeD
   }
   if (type === "nri") out.nri = strip(src.nri);
   if (type === "sole_proprietor" && src.businessName?.trim()) out.businessName = src.businessName.trim();
+  if (src.gstin?.trim()) out.gstin = src.gstin.trim().toUpperCase();
   if (kind === "person" && src.nominationOptOut) out.nominationOptOut = true;
   return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined)) as ClientTypeDetails;
 }
+
+/** What a save sends over what is stored. A sender that does not know the GST number (the app, a firm without the field) never clears it; a form that shows it sends it, empty or not. */
+export const overStoredDetails = (sent: ClientTypeDetails | null | undefined, stored: ClientTypeDetails | null | undefined): ClientTypeDetails | null | undefined =>
+  (sent && !("gstin" in sent) && stored?.gstin ? { ...sent, gstin: stored.gstin } : sent ?? stored);
 
 /**
  * The client type a registrar's tax-status text describes (CAMS "Partnership

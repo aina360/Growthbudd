@@ -5,7 +5,7 @@
  * each policy type asks for is lib/insurance/rfq/form.ts.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { InvestorLookup } from "@/components/common/InvestorLookup";
@@ -21,7 +21,7 @@ import { formatDate, formatMoneyFull } from "@/lib/format";
 import { NATURES, typeLabel, typesFor, type RfqNature, type RfqView } from "@/lib/insurance/rfq/core";
 import type { PolicyChoice, PolicyStart } from "@/lib/insurance/rfq/create";
 import {
-  askedSections, categoryOf, coversFor, FILE_ACCEPT, isLifeType, liveCount, MAX_ROWS, papersFor, PRIORITIES, RFQ_CATEGORIES, scheduleSum,
+  askedSections, categoryOf, coversFor, fieldsFor, FILE_ACCEPT, isLifeType, liveCount, MAX_ROWS, papersFor, PRIORITIES, RFQ_CATEGORIES, scheduleSum,
   type Answers, type Priority, type RfqField, type RfqTable, type Rows, type Schedules,
   withIdv,
 } from "@/lib/insurance/rfq/form";
@@ -56,6 +56,8 @@ export function RfqForm({ rfq, opportunityId, client: startClient, journey, star
   const [client, setClient] = useState<Person | null>(startClient ?? (prefill ? { id: prefill.start.policy.investorId, name: prefill.start.policy.client } : null));
   const [person, setPerson] = useState<{ name: string; mobile: string; email: string } | null>(null);
   const [assignees, setAssignees] = useState<Person[]>([]);
+  const [gstin, setGstin] = useState("");
+  const filledGst = useRef("");
   const [ownerId, setOwnerId] = useState(me?.id ?? "");
   const [details, setDetails] = useState<Answers>(rfq?.details ?? prefill?.start.details ?? {});
   const [schedules, setSchedules] = useState<Schedules>(rfq?.schedules ?? prefill?.start.schedules ?? {});
@@ -84,16 +86,25 @@ export function RfqForm({ rfq, opportunityId, client: startClient, journey, star
   const emailOf = (insurer: string, t = type) => { const e = emails[insurer.trim().toLowerCase()]; return (t === "motor" ? e?.motor ?? e?.other : e?.other ?? e?.motor) ?? ""; };
 
   useEffect(() => {
-    if (!client) { setPolicies([]); setAssignees([]); return; }
+    if (!client) { setPolicies([]); setAssignees([]); setGstin(""); return; }
     let live = true;
     fetch(`/api/insurance/rfq/policies?investorId=${client.id}`).then(async (r) => {
       if (!r.ok || !live) return;
       const j = await r.json();
       setPolicies(j.policies);
       setAssignees(j.assignees);
+      setGstin(j.gstin ?? "");
     }).catch(() => {});
     return () => { live = false; };
   }, [client]);
+
+  // The client's own GST number, on the types that ask for one. A number typed by hand stays.
+  useEffect(() => {
+    if (rfq || !fieldsFor(type).some((x) => x.key === "gst")) return;
+    const ours = filledGst.current;
+    filledGst.current = gstin;
+    setDetails((d) => (d.gst && d.gst !== ours ? d : (d.gst ?? "") === gstin ? d : { ...d, gst: gstin }));
+  }, [gstin, type, rfq]);
 
   function pickCategory(value: string) {
     const c = RFQ_CATEGORIES.find((x) => x.value === value);

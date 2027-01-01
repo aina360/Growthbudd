@@ -58,7 +58,7 @@ import { useSearch } from "../search/api";
 import { useTeam } from "../team/api";
 import { useMeetings } from "../meetings/api";
 import {
-  REQUEST_TYPE_BY_KEY, REDEMPTION_ROUTE_CHECKLISTS, frequenciesFor, CATEGORY_LABEL, INSURANCE_TASKS_FLAG,
+  REQUEST_TYPE_BY_KEY, REDEMPTION_ROUTE_CHECKLISTS, frequenciesFor, CATEGORY_LABEL, EQUITY_TASKS_FLAG, INSURANCE_TASKS_FLAG,
   requestTypesFor, rowFieldLabel, fieldLabel, categoryOfType,
   type TaskCategory, type RequestType,
 } from "./request-types";
@@ -111,6 +111,7 @@ const CATEGORIES: Array<{ key: TaskCategory; label: string }> = [
   { key: "financial", label: "Financial" },
   { key: "non_financial", label: "Non-financial" },
   { key: "insurance", label: "Insurance" },
+  { key: "equity", label: "Equity Team" },
 ];
 
 let seq = 0;
@@ -141,6 +142,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   /** A request brings no sub-tasks (the firm's `manualSubTasks` flag). */
   const manualSubTasks = me?.license?.featureFlags?.manualSubTasks === true;
   const insuranceTasks = me?.license?.featureFlags?.[INSURANCE_TASKS_FLAG] === true;
+  const equityTasks = me?.license?.featureFlags?.[EQUITY_TASKS_FLAG] === true;
   /** The firm's `taskRequestTable` flag: requests are rows — several per task, any family member. */
   const tableOn = me?.license?.featureFlags?.[TASK_REQUEST_TABLE_FLAG] === true;
   const transactionModes = me?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true;
@@ -152,6 +154,8 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   const [client, setClient] = useState<{ id: string; name: string } | null>(() => (params.relatedInvestorId && params.name ? { id: params.relatedInvestorId, name: params.name } : null));
   const [lead, setLead] = useState<{ id: string; name: string } | null>(() => (params.relatedLeadId && params.name && !params.relatedInvestorId ? { id: params.relatedLeadId, name: params.name } : null));
   const [pick, setPick] = useState<null | "client" | "lead">(null);
+  // This firm takes a lead's requests too: with no client, the rows are for the lead.
+  const requestLead = !client && me?.license?.featureFlags?.taskLeadRequests === true ? lead : null;
   // A title passed in (a client card's "Follow up with …") counts as typed, so a request never replaces it.
   const [title, setTitle] = useState(params.title ?? "");
   const [titleTouched, setTitleTouched] = useState(!!params.title);
@@ -236,11 +240,11 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
 
   // The title a request suggests — "Redemption — Rajesh Patel" / "Online KYC — Rajesh Patel" — until the RM types one.
   const autoTitle = useMemo(() => {
-    if (tableMode) return titleForLines(pickedLines, client?.name ?? "");
+    if (tableMode) return titleForLines(pickedLines, (client ?? requestLead)?.name ?? "");
     if (!req) return "";
     const label = req.key === "kyc_renewal" && kycMode ? KYC_MODES.find((m) => m.key === kycMode)?.label ?? req.label : req.label;
     return client ? `${label} — ${client.name}` : label;
-  }, [req, kycMode, client, tableMode, pickedLines]);
+  }, [req, kycMode, client, requestLead, tableMode, pickedLines]);
   // An untouched title follows the request — and empties when it goes (General).
   useEffect(() => { if (!titleTouched) setTitle(autoTitle); }, [autoTitle, titleTouched]);
 
@@ -293,6 +297,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
     const r = restoreTaskPrefs(prefs, {
       prefilled: !!(params.title || params.description),
       insuranceAllowed: insuranceTasks,
+      equityAllowed: equityTasks,
       requestCategory: (k) => REQUEST_TYPE_BY_KEY[k]?.category ?? null,
     });
     if (templateId) return;
@@ -342,7 +347,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
     if (saving.current) return;
     if (title.trim().length < 2) return toast.error("Say what needs doing.");
     if (category === "general" && kind === "custom" && !customType.trim()) return toast.error("Name the kind of task.");
-    const table = tableMode ? tableLines(lines, client, members) : null;
+    const table = tableMode ? tableLines(lines, client, members, requestLead) : null;
     if (table && "error" in table) return toast.error(table.error);
     if (category !== "general" && !tableMode) {
       if (!req) return toast.error(`Pick the ${CATEGORY_LABEL[category].toLowerCase()} request.`);
@@ -506,7 +511,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
 
           <Text variant="label" tone="muted" style={{ marginBottom: spacing.xs }}>Type of task</Text>
           <CategoryPicker
-            options={CATEGORIES.filter((c) => c.key !== "insurance" || insuranceTasks || category === "insurance")}
+            options={CATEGORIES.filter((c) => (c.key !== "insurance" || insuranceTasks || category === "insurance") && (c.key !== "equity" || equityTasks || category === "equity"))}
             value={category}
             onChange={(c) => { typeTouched.current = true; changeCategory(c); }}
           />

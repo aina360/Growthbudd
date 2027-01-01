@@ -74,7 +74,8 @@ export default function LeadDetail() {
   const meQ = useMe();
   const canTask = hasAnyCap(meQ.data?.capabilities, ["task.edit.all", "task.edit.assigned"]);
   // The server lets these roles (on the app) move a lead to another owner.
-  const canChangeOwner = (meQ.data?.user.roles ?? []).some((r) => ["owner", "branch_head", "ops", "back_office"].includes(r)) || hasAnyCap(meQ.data?.capabilities, ["lead.edit.all"]);
+  const canChangeOwner = (meQ.data?.user.roles ?? []).some((r) => ["owner", "branch_head", "ops", "back_office"].includes(r)) || hasAnyCap(meQ.data?.capabilities, ["lead.edit.all"])
+    || (meQ.data?.license?.featureFlags?.leadAssign === true && hasAnyCap(meQ.data?.capabilities, ["lead.edit.assigned"]));
   const [ownerOpen, setOwnerOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
   const [actions, setActions] = useState(false);

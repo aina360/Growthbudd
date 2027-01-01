@@ -102,6 +102,8 @@ import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
 import { TASK_ALL_WORK_STATUS_FLAG, workScopeOf } from "@/lib/tasks/status-choices";
 import { TASK_ASSIGN_TO_FLAG, TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
 import { NO_FOLLOW_UP_MEETING_FLAG } from "@/lib/review-meetings/type-choices";
+import { MEETING_REMINDERS_FLAG } from "@/lib/review-meetings/reminders";
+import { CLIENT_GSTIN_FLAG } from "@/lib/investors/client-types";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
 import { SeesAmountsProvider } from "@/components/common/SeesAmounts";
 import { NOMINEE_FOUR_ID_TYPES_FLAG, NOMINEE_IDENTITY_FLAG } from "@/lib/investors/nominee-identity";
@@ -402,7 +404,9 @@ function navWithInsuranceFolder(nav: NavSection[], oneList: boolean): NavSection
     : INSURANCE_FOLDER;
   const out: NavSection[] = [];
   for (const section of nav) {
-    out.push({ ...section, items: section.items.filter((i) => i.accessKey !== INSURANCE_NAV_KEY) });
+    out.push({ ...section, items: section.items.filter((i) => i.accessKey !== INSURANCE_NAV_KEY)
+      // The insurance desk keeps its clients' papers in Documents too.
+      .map((i) => (oneList && i.href === "/dashboard/documents" ? { ...i, roles: [...(i.roles ?? []), "insurance_team"] } : i)) });
     if (section.title === "Business") out.push(folder);
   }
   return out;
@@ -874,6 +878,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [TASK_TIMES_FLAG]: license.featureFlags?.[TASK_TIMES_FLAG] === true,
       [TASK_ASSIGN_TO_FLAG]: license.featureFlags?.[TASK_ASSIGN_TO_FLAG] === true,
       [TASK_CLEAR_DESCRIPTION_FLAG]: license.featureFlags?.[TASK_CLEAR_DESCRIPTION_FLAG] === true,
+      [MEETING_REMINDERS_FLAG]: license.featureFlags?.[MEETING_REMINDERS_FLAG] === true,
+      [CLIENT_GSTIN_FLAG]: license.featureFlags?.[CLIENT_GSTIN_FLAG] === true,
       [NO_FOLLOW_UP_MEETING_FLAG]: license.featureFlags?.[NO_FOLLOW_UP_MEETING_FLAG] === true,
     }}>
       {/* Per-tenant theme override — re-declares the brand CSS variables on

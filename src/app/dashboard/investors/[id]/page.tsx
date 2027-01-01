@@ -148,7 +148,7 @@ import { assetClassExposure } from "@/lib/investors/asset-class";
 import { assessSuitability } from "@/lib/investors/suitability";
 import { getClientHealth } from "@/lib/metrics/health";
 import {
-  CLIENT_TYPE_KEYS, FATCA_ENTITY_CLASSES, GUARDIAN_RELATIONS, NRI_ACCOUNT_TYPES, canNominate, clientTypeDef, clientTypeLabel,
+  CLIENT_GSTIN_FLAG, CLIENT_TYPE_KEYS, FATCA_ENTITY_CLASSES, GUARDIAN_RELATIONS, NRI_ACCOUNT_TYPES, canNominate, clientTypeDef, clientTypeLabel,
   hasAdultDetails, hasPersonalDetails, majorityDate, singleHoldingOnly, type ClientTypeDetails,
 } from "@/lib/investors/client-types";
 import {
@@ -1275,6 +1275,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
           ))}
           {!!groupCode?.fields.length && <KV label="Family head" value={groupCode.headName ?? "—"} />}
           {showPan && <KV label="PAN" node={inv.pan ? <PanReveal pan={inv.pan} /> : null} />}
+          {/* A GST number carries the PAN inside it, so it follows the same permission. */}
+          {showPan && license.featureFlags?.[CLIENT_GSTIN_FLAG] === true && <KV label="GSTIN" value={typeDetails.gstin ?? "—"} mono />}
           <KV label={typeKind === "huf" ? "HUF name" : typeKind === "entity" ? "Entity name" : typeKind === "minor" ? "Minor's name" : "Name"} value={inv.name} edit={{ id: inv.id, field: "name", value: inv.name ?? "" }} />
           <KV label="Name as per PAN" value={inv.nameAsPerPan ?? "—"} edit={{ id: inv.id, field: "nameAsPerPan", value: inv.nameAsPerPan ?? "", nullable: true }} />
           {showDob && personal && <KV label="Date of birth" value={inv.dob ? formatDate(inv.dob) : "—"} edit={{ id: inv.id, field: "dob", type: "date", value: inv.dob ? String(inv.dob).slice(0, 10) : "", nullable: true }} />}

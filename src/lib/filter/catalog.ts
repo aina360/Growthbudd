@@ -455,7 +455,8 @@ export const taskCatalog: SubjectCatalog = {
     { key: "title", label: "Title", type: "string", sql: "tk.title", ops: COMMON_STRING_OPS },
     { key: "type", label: "Type", type: "string", sql: "tk.type", ops: COMMON_STRING_OPS },
     // The New task form's Type of task (firm flag taskMis; Investment Options, 2026-12-26).
-    { key: "task_category", label: "Type of task", type: "enum", sql: taskCategorySql("tk.type"), ops: COMMON_ENUM_OPS, enumValues: TASK_CATEGORIES.map((c) => TASK_CATEGORY_NAME[c]), ordered: true, firmOnly: true },
+    // Equity Team is one firm's: options.ts adds it where the firm's tasks hold it.
+    { key: "task_category", label: "Type of task", type: "enum", sql: taskCategorySql("tk.type"), ops: COMMON_ENUM_OPS, enumValues: TASK_CATEGORIES.filter((c) => c !== "equity").map((c) => TASK_CATEGORY_NAME[c]), ordered: true, firmOnly: true },
     {
       key: "status",
       label: "Status",

@@ -208,9 +208,9 @@ export default function MeetingDetail() {
       setErr(e instanceof ApiError ? e.message : "Could not delete the file.");
     }
   });
-  /** A meeting entered by mistake (not completed, nothing recorded) is deleted outright. */
+  /** Removed for good, completed or recorded too; cancelling keeps the meeting. */
   const doPurge = () => confirmDelete(
-    { title: "Delete this meeting?", message: "Only for a meeting entered by mistake — it is removed completely.", confirmLabel: "Delete" },
+    { title: "Delete this meeting?", message: "It is removed completely, with its notes and action items.", confirmLabel: "Delete" },
     async () => {
       try {
         await api.del(`/api/review-meetings/${id}/purge`);
@@ -396,9 +396,8 @@ export default function MeetingDetail() {
           {mayCancel && m.status !== "cancelled" && m.status !== "completed" ? (
             <Button label="Cancel meeting" variant="danger" loading={cancel.isPending} onPress={doCancel} icon={<Feather name="x-circle" size={15} color={palette.white} />} style={{ marginTop: spacing.lg }} />
           ) : null}
-          {/* The server deletes only a meeting with nothing recorded: not completed, no action items. */}
-          {mayCancel && m.status !== "completed" && !(Array.isArray(m.action_items) && m.action_items.length) ? (
-            <Button label="Delete — entered by mistake" variant="ghost" onPress={doPurge} style={{ marginTop: spacing.sm }} />
+          {mayCancel ? (
+            <Button label="Delete meeting" variant="ghost" onPress={doPurge} style={{ marginTop: spacing.sm }} />
           ) : null}
         </Animated.View>
       </ScrollView>

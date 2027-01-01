@@ -76,7 +76,8 @@ export function insuranceLeadSql(alias: string) {
   )`;
 }
 
-const seesInsuranceLeads = (s: SessionUser) => can(s.roles, "lead.view.insurance", s.permissions);
+/** Not for someone who sees only their own insurance work: their leads are the ones they own. */
+const seesInsuranceLeads = (s: SessionUser) => !s.insuranceOwnBook && can(s.roles, "lead.view.insurance", s.permissions);
 
 async function isInsuranceLead(tx: Tx, session: SessionUser, leadId: string): Promise<boolean> {
   if (!seesInsuranceLeads(session)) return false;
@@ -124,6 +125,16 @@ export async function loadEditableLead(tx: Tx, session: SessionUser, leadId: str
   if (canEditAllLeads(session)) return lead;
   if (lead.ownerId === session.userId || (await isInsuranceLead(tx, session, leadId))) return lead;
   throw Object.assign(new Error("forbidden: lead is not assigned to you"), { status: 403 });
+}
+
+/** The leads this person may change one by one: loadEditableLead's rule, for a query. */
+export function leadEditSql(session: SessionUser, alias = "leads"): SQL {
+  requireLeadEdit(session);
+  const col = (c: string) => sql.raw(`${alias}.${c}`);
+  const theirs = isBranchScoped(session) ? sql`${col("branch_id")} = ${session.branchId}::uuid`
+    : canEditAllLeads(session) ? sql`TRUE`
+    : sql`(${col("owner_id")} = ${session.userId}::uuid OR ${seesInsuranceLeads(session) ? insuranceLeadSql(alias) : sql`FALSE`})`;
+  return sql`(COALESCE(${col("lost_reason")}, '') <> ${DELETED_LEAD} AND ${theirs} AND ${ownLeadSql(session, alias)})`;
 }
 
 export async function loadViewableLead(tx: Tx, session: SessionUser, leadId: string) {

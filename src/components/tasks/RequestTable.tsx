@@ -59,6 +59,8 @@ export function RequestTable({
   sifSearch = false,
   transactionModes = false,
   noFinancialMode = false,
+  serviceStatus = false,
+  forLead = false,
 }: {
   /** The firm's moreServiceTypes flag. */
   more?: boolean;
@@ -94,6 +96,10 @@ export function RequestTable({
   transactionModes?: boolean;
   /** The firm's `taskNoFinancialMode` flag: a Financial row has no Mode column. */
   noFinancialMode?: boolean;
+  /** The firm's `taskServiceRowStatus` flag: a Non-financial row has a status too. */
+  serviceStatus?: boolean;
+  /** The rows are for a lead: no member, and every scheme is searched (a lead holds none here). */
+  forLead?: boolean;
 }) {
   const modes: ModeChoices = { transactionModes };
   const modeAsked = (r: RequestType | undefined) => asksMode(r, { noFinancialMode, redemptionRoute });
@@ -109,7 +115,7 @@ export function RequestTable({
     ...offered,
     ...[...new Set(lines.map((l) => l.requestKey))].map((k) => REQUEST_TYPE_BY_KEY[k]).filter((r): r is RequestType => !!r && !offered.some((o) => o.key === r.key)),
   ];
-  const searchable = (ownList && category === "non_financial") || (extraFinancial && category === "financial");
+  const searchable = (ownList && category === "non_financial") || (extraFinancial && category === "financial") || category === "equity";
   // A redemption, a SIP stop … picks from what the row's member already has.
   const held = useHeldSchemes(lines.filter((l) => heldKindOf(l.requestKey)).map((l) => l.investorId || defaultMember));
 
@@ -137,7 +143,7 @@ export function RequestTable({
     bank: lines.some(offersBank),
     platform: (platform || transactThrough) && picked.some((r) => asksPlatform(r.key)),
     payment: picked.some((r) => asksPaymentMode(r.key)),
-    status: category === "financial",
+    status: hasTxnStatus(undefined, category, serviceStatus),
   };
   /** One request's own label when every row using the column agrees, else the general one. */
   const head = (c: LineColumn, general: string) => {
@@ -166,7 +172,7 @@ export function RequestTable({
       ...(requestAsksBank(key) ? {} : { preferredBank: "" }),
       ...(asksPlatform(key) ? {} : { platform: "" }),
       ...(asksPaymentMode(key) ? {} : { paymentMode: "" as const }),
-      ...(hasTxnStatus(key, category) ? {} : { txnStatus: "" as const }),
+      ...(hasTxnStatus(key, category, serviceStatus) ? {} : { txnStatus: "" as const }),
       // Bank details never carry into an address change, or the other way.
       ...(key === l.requestKey ? {} : { oldDetails: "", newDetails: "" }),
       ...(cols.has("scheme") ? {} : { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }),
@@ -193,7 +199,7 @@ export function RequestTable({
         <div className="text-xs font-medium">
           Requests <span className="text-destructive">*</span>
           <span className="ml-1.5 font-normal text-muted-foreground">
-            · one row per {category === "financial" ? "transaction" : category === "insurance" ? "insurance request" : "service request"}
+            · one row per {category === "financial" ? "transaction" : category === "insurance" ? "insurance request" : category === "equity" ? "equity request" : "service request"}
             {family ? ", for anyone in the family" : ""}
           </span>
         </div>
@@ -300,7 +306,7 @@ export function RequestTable({
                           .filter((which) => cols.has(which))
                           .map((which) => {
                             const search = <SchemeCell which={which} req={req!} line={l} row={i} sifSearch={sifSearch} onChange={(p) => setLine(i, p)} />;
-                            if (heldColumnOf(l.requestKey) !== which) return <div key={which}>{search}</div>;
+                            if (forLead || heldColumnOf(l.requestKey) !== which) return <div key={which}>{search}</div>;
                             const member = l.investorId || defaultMember;
                             return (
                               <HeldSchemeCell
@@ -491,7 +497,7 @@ export function RequestTable({
                       );
                     })}
                   {show.status && <td className="px-2 py-1.5">
-                    {hasTxnStatus(l.requestKey, category) ? (
+                    {hasTxnStatus(l.requestKey, category, serviceStatus) ? (
                       <ThemeSelect
                         value={l.txnStatus || "pending"}
                         onChange={(v) => setLine(i, { txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}

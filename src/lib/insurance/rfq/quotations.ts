@@ -15,6 +15,8 @@ import { ownOpportunitySql } from "../staff-line";
 
 const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+/** A name without the branch written after it in brackets. */
+const shortName = (v: string | null): string | null => v?.replace(/\s*\([^)]*\)\s*$/, "") || null;
 const STAGE_NAME = new Map<string, string>(OPPORTUNITY_STAGES.map((s) => [s.key, s.name]));
 
 /** The insurers' quotes on the RFQ, else those the Quotation step recorded. */
@@ -36,7 +38,7 @@ export const loadClientQuotations = (tx: Tx, tenantId: string, investorId: strin
 
 async function quotationRows(tx: Tx, tenantId: string, which: SQL, issuance: boolean): Promise<QuotationRow[]> {
   const rows = (await tx.execute(sql`
-    SELECT o.id AS opportunity_id, r.rfq_no, COALESCE(r.direct, FALSE) AS direct, i.name AS client, r.policy_type, o.product, r.nature, r.sum_insured, o.status, o.lost_reason, o.owner_id, u.name AS owner_name,
+    SELECT o.id AS opportunity_id, r.rfq_no, COALESCE(r.direct, FALSE) AS direct, i.name AS client, r.policy_type, o.product, r.nature, r.sum_insured, o.status, o.lost_reason, o.owner_id, u.name AS owner_name, i.rm_id, rm.name AS rm_name,
            COALESCE(bi.current_stage_key, 'identified') AS stage, o.parked_at IS NOT NULL AS later, r.valid_till::text AS valid_till,
            (r.shared_at AT TIME ZONE 'Asia/Kolkata')::date::text AS shared_on, (COALESCE(o.won_at, o.lost_at) AT TIME ZONE 'Asia/Kolkata')::date::text AS closed_on,
            pol.policy_number, COALESCE(o.step_details->'gi_review'->'chosen', o.step_details->'li_quotation'->'chosen') AS chosen,
@@ -48,6 +50,7 @@ async function quotationRows(tx: Tx, tenantId: string, which: SQL, issuance: boo
       JOIN investors i ON i.id = o.investor_id AND i.tenant_id = o.tenant_id
       LEFT JOIN insurance_rfqs r ON r.opportunity_id = o.id AND r.tenant_id = o.tenant_id
       LEFT JOIN users u ON u.id = o.owner_id
+      LEFT JOIN users rm ON rm.id = i.rm_id
       LEFT JOIN blueprint_instances bi ON bi.tenant_id = o.tenant_id AND bi.subject_type = 'opportunity' AND bi.subject_id = o.id
       LEFT JOIN insurance_issuance s ON s.opportunity_id = o.id AND s.tenant_id = o.tenant_id
       LEFT JOIN LATERAL (
@@ -68,7 +71,7 @@ async function quotationRows(tx: Tx, tenantId: string, which: SQL, issuance: boo
     return {
       opportunityId: r.opportunity_id, rfqNo: r.rfq_no, direct: r.direct === true, client: r.client, policy: r.policy_type ? typeLabel(r.policy_type) : productLabel(r.product),
       nature: r.nature, sumInsured: num(r.sum_insured), status: r.status, stage: r.stage, stageName: STAGE_NAME.get(r.stage) ?? r.stage, lostReason: r.lost_reason, later: r.later === true,
-      ownerId: r.owner_id, ownerName: r.owner_name?.replace(/\s*\([^)]*\)\s*$/, "") || null, sharedOn: r.shared_on, validTill: r.valid_till, closedOn: r.closed_on,
+      ownerId: r.owner_id, ownerName: shortName(r.owner_name), rmId: r.rm_id, rmName: shortName(r.rm_name), sharedOn: r.shared_on, validTill: r.valid_till, closedOn: r.closed_on,
       policyNumber: r.policy_number, options: optionsOf(r.rfq_quotes, r.step_quotes), chosen: insurer ? { insurer, premium: num(r.chosen.premium) } : null,
       version: at.version, rejected: at.rejected, next: next?.step ? { text: next.text, on: next.on, step: next.step } : null,
     };

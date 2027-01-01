@@ -40,8 +40,9 @@ describe("a team member's insurance line", () => {
   it("never travels in the login token", async () => {
     process.env.NEXTAUTH_SECRET ||= "test-secret-test-secret-test-secret-00";
     const { signSession } = await import("@/lib/auth/jwt");
-    const token = await signSession({ tenantId: randomUUID(), userId: randomUUID(), branchId: null, roles: ["insurance_team"], insuranceLine: "personal" } as any);
-    expect(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString())).not.toHaveProperty("insuranceLine");
+    const token = await signSession({ tenantId: randomUUID(), userId: randomUUID(), branchId: null, roles: ["insurance_team"], insuranceLine: "personal", insuranceOwnBook: true } as any), claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
+    expect(claims).not.toHaveProperty("insuranceLine");
+    expect(claims).not.toHaveProperty("insuranceOwnBook");
   });
 });
 
@@ -74,7 +75,7 @@ describe.skipIf(!TEST_DB)("one line — database", () => {
 
   afterAll(async () => {
     if (!db) return;
-    for (const table of ["audit_log", "insurance_person_targets", "insurance_rfqs", "client_opportunities", "insurance_claims", "insurance_policies", "lead_stage_history", "leads", "investors", "subscriptions", "users"]) await q(sql`DELETE FROM ${sql.raw(table)} WHERE tenant_id = ${T}::uuid`).catch(() => {});
+    for (const table of ["waiting_owners", "audit_log", "insurance_person_targets", "insurance_rfqs", "client_opportunities", "insurance_claims", "insurance_policies", "lead_stage_history", "leads", "investors", "subscriptions", "users"]) await q(sql`DELETE FROM ${sql.raw(table)} WHERE tenant_id = ${T}::uuid`).catch(() => {});
     await q(sql`DELETE FROM tenants WHERE id = ${T}::uuid`).catch(() => {});
     await q(sql`DELETE FROM packages WHERE id = ${pkg}::uuid`).catch(() => {});
   }, 60_000);
@@ -99,6 +100,43 @@ describe.skipIf(!TEST_DB)("one line — database", () => {
     expect(await opens("personal")).toEqual([true, false, true, false, false, true, true, false]);
     expect(await opens("commercial")).toEqual([false, true, false, true, true, true, false, true]);
     expect(await opens()).toEqual(Array(8).fill(true));
+  });
+
+  it("keeps each person to their own work, and shows a head everything", async () => {
+    const { applyInsuranceLine } = await import("@/lib/auth/insurance-line"), { INSURANCE_DESK_PERMISSIONS: DESK } = await import("@/lib/auth/insurance-desk");
+    const reg = await import("@/lib/insurance/register-access"), { loadRfqRows } = await import("@/lib/insurance/rfq/list"), { loadBoardRows } = await import("@/lib/opportunities/board");
+    const { claimsAccess } = await import("@/lib/dashboard/claims/access"), { insuranceAccess } = await import("@/lib/dashboard/insurance/access"), { searchClaims } = await import("@/lib/dashboard/claims/search");
+    const { GET: policies } = await import("@/app/api/insurance/route"), { GET: claims } = await import("@/app/api/insurance-claims/route");
+    const login = async (permissions: string[]) => { session = { tenantId: T, userId: STAFF, branchId: null, roles: ["insurance_team"], permissions }; await applyInsuranceLine(session, null); return session; };
+    const sees = async () => {
+      const s = session, lists = JSON.stringify([await (await policies()).json(), await (await claims()).json()]);
+      return tx(async (t) => ({
+        policies: [LIFE, MOTOR].filter((id) => lists.includes(id)).length,
+        claims: [CLAIM_L, CLAIM_M].filter((id) => lists.includes(id)).length,
+        opens: [!!(await reg.loadViewablePolicy(t, s, LIFE)), !!(await reg.loadViewablePolicy(t, s, MOTOR)), !!(await reg.loadViewableClaim(t, s, CLAIM_L)), !!(await reg.loadViewableClaim(t, s, CLAIM_M))],
+        rfqs: (await loadRfqRows(t, s)).length, board: (await loadBoardRows(t, s, {})).length,
+        found: (await searchClaims(t, T, claimsAccess(s).scope, "Asha")).length,
+        dashboards: [insuranceAccess(s).scope.kind, claimsAccess(s).scope.kind],
+      }));
+    };
+    const all = { policies: 2, claims: 2, opens: [true, true, true, true], rfqs: 1, board: 2, found: 2, dashboards: ["firm", "firm"] };
+    const none = { policies: 0, claims: 0, opens: [false, false, false, false], rfqs: 0, board: 0, found: 0, dashboards: ["self", "self"] };
+    expect((await login([...DESK, "insurance.view.all"])).insuranceOwnBook).toBeUndefined();
+    expect(await sees()).toEqual(all);
+    expect((await login([...DESK])).insuranceOwnBook).toBe(true);
+    expect(await sees()).toEqual(none);
+    // One policy they sold: it, its claim, and nothing else of that client.
+    await q(sql`UPDATE insurance_policies SET sold_by_user_id = ${STAFF}::uuid WHERE id = ${MOTOR}::uuid`);
+    expect(await sees()).toEqual({ ...none, policies: 1, claims: 1, opens: [false, true, false, true], found: 1 });
+    // An opportunity of theirs brings its request.
+    await q(sql`UPDATE client_opportunities SET owner_id = ${STAFF}::uuid WHERE id = ${OPP_M}::uuid`);
+    expect(await sees()).toMatchObject({ policies: 1, rfqs: 1, board: 1 });
+    // Their own client: everything of it.
+    await q(sql`UPDATE investors SET rm_id = ${STAFF}::uuid WHERE id = ${C}::uuid`);
+    expect(await sees()).toEqual({ ...all, dashboards: ["self", "self"] });
+    await q(sql`UPDATE investors SET rm_id = ${OWNER}::uuid WHERE id = ${C}::uuid`);
+    await q(sql`UPDATE client_opportunities SET owner_id = ${OWNER}::uuid WHERE id = ${OPP_M}::uuid`);
+    await q(sql`UPDATE insurance_policies SET sold_by_user_id = NULL WHERE id = ${MOTOR}::uuid`);
   });
 
   it("lists only that line", async () => {
@@ -131,6 +169,14 @@ describe.skipIf(!TEST_DB)("one line — database", () => {
     expect((await lead.PATCH(await req("PATCH", { insuranceProduct: productOf("commercial") }), at(LEAD_P))).status).toBe(403);
     expect((await lead.PATCH(await req("PATCH", { name: "Renamed" }), at(LEAD_C))).status).toBe(403);
     expect((await q(sql`SELECT count(*)::int AS n FROM insurance_policies WHERE tenant_id = ${T}::uuid`)).rows[0]).toMatchObject({ n: 2 });
+  });
+
+  it("gives waiting imported work to its owner once the name is corrected", async () => {
+    const { PATCH } = await import("@/app/api/employees/[id]/route");
+    session = { tenantId: T, userId: OWNER, branchId: null, roles: ["owner"] };
+    await q(sql`INSERT INTO waiting_owners (tenant_id, record_type, record_id, owner_name, owner_key, held_by) VALUES (${T}::uuid, 'policy', ${LIFE}::uuid, 'Mina Rao', 'mina rao', NULL)`);
+    expect((await PATCH(await req("PATCH", { name: "Mina Rao" }), { params: Promise.resolve({ id: STAFF }) })).status).toBe(200);
+    expect((await q(sql`SELECT sold_by_user_id AS s FROM insurance_policies WHERE id = ${LIFE}::uuid`)).rows[0]).toEqual({ s: STAFF });
   });
 
   it("is set on the team member's page", async () => {

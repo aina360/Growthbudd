@@ -27,7 +27,7 @@ import { canViewAllTasks } from "@/lib/tasks/scope";
 import { TASK_CATEGORIES, TASK_CATEGORY_NAME } from "@/lib/tasks/category-sql";
 import { loadTaskMis, loadTaskMisMonths } from "@/lib/reports/task-mis";
 import { TASK_MIS_FLAG, misColumns, misLines, misTables, monthName, monthRows, parseCategory } from "@/lib/reports/task-mis-core";
-import { INSURANCE_TASKS_FLAG, type TaskCategory } from "@/lib/tasks/request-types";
+import { EQUITY_TASKS_FLAG, INSURANCE_TASKS_FLAG, type TaskCategory } from "@/lib/tasks/request-types";
 import { ADVANCED_FILTER_PARAM, encodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { indiaDay } from "@/lib/tasks/daily-report/core";
 
@@ -86,7 +86,7 @@ export default async function TaskMisPage({ searchParams }: { searchParams: Prom
   })();
   const total = misLines(rows, "total")[0];
   const monthly = monthRows(months, indiaDay().slice(0, 7)).map((m) => ({ ...m, name: monthName(m.month), amount: m.amount || null }));
-  const tabs = TASK_CATEGORIES.filter((c) => c !== "insurance" || flags[INSURANCE_TASKS_FLAG] === true);
+  const tabs = TASK_CATEGORIES.filter((c) => (c !== "insurance" || flags[INSURANCE_TASKS_FLAG] === true) && (c !== "equity" || flags[EQUITY_TASKS_FLAG] === true));
 
   return (
     <div className="space-y-6 max-w-7xl">

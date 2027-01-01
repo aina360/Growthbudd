@@ -65,6 +65,8 @@ export type SessionUser = {
   permissions?: string[];
   /** The one insurance line this person works on (lib/insurance/staff-line.ts). Filled per request by getSession, never in the token. */
   insuranceLine?: "personal" | "commercial";
+  /** Insurance staff who see only their own insurance work, not the team's (lib/auth/insurance-line.ts). Filled per request, never in the token. */
+  insuranceOwnBook?: boolean;
   /** Per-device session id — links this token to a `user_sessions` row so the
    *  device can be listed and logged out individually. Set at issue time. */
   sid?: string;
@@ -84,7 +86,7 @@ function secretKey(): Uint8Array {
 
 export async function signSession(user: SessionUser): Promise<string> {
   // Never persist a stale iat from a prior token into a freshly-signed one.
-  const { iat: _drop, insuranceLine: _line, ...claims } = user;
+  const { iat: _drop, insuranceLine: _line, insuranceOwnBook: _own, ...claims } = user;
   // The shared-book marker is decided per request from the firm's switch
   // (lib/auth/shared-book.ts) and must never be baked into a token.
   if (Array.isArray(claims.roles)) claims.roles = claims.roles.filter((r) => r !== "~shared_client_book");

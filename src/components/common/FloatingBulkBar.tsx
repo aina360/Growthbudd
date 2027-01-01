@@ -50,6 +50,7 @@ export function FloatingBulkBar({
   showReview = true,
   showStage = false,
   showDelete = true,
+  assignLabel = "Reassign RM",
   noun = "clients",
 }: {
   selectedCount: number;
@@ -70,6 +71,8 @@ export function FloatingBulkBar({
   showStage?: boolean;
   /** The red bin button. Off where a record can't simply be deleted (Families). */
   showDelete?: boolean;
+  /** The words for giving the records to someone else. */
+  assignLabel?: string;
   /** What the selected records are called in the pop-ups ("clients", "families"). */
   noun?: string;
 }) {
@@ -127,7 +130,7 @@ export function FloatingBulkBar({
             onClick={() => setActiveModal("assign")}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-secondary/80 hover:bg-secondary text-foreground hover:text-brand-cyan transition-colors"
           >
-            <UserCog className="size-3.5" /> Reassign RM
+            <UserCog className="size-3.5" /> {assignLabel}
           </button>
 
           {showReview && (
@@ -209,7 +212,7 @@ export function FloatingBulkBar({
         <div className="pointer-events-auto mt-2 bg-card border border-border rounded-xl shadow-2xl p-4 w-full max-w-md animate-scale-in text-xs">
           <div className="flex items-center justify-between pb-2 mb-3 border-b border-border">
             <span className="font-semibold text-foreground capitalize">
-              {activeModal === "assign" && "Reassign RM to Selected"}
+              {activeModal === "assign" && (assignLabel === "Reassign RM" ? "Reassign RM to Selected" : assignLabel)}
               {activeModal === "review" && "Set Next Review Date"}
               {activeModal === "tier" && "Set Service Tier"}
               {activeModal === "segment" && "Set Client Segment"}
@@ -228,11 +231,11 @@ export function FloatingBulkBar({
 
           {activeModal === "assign" && (
             <div className="space-y-3">
-              <p className="text-muted-foreground">Select the Relationship Manager for {selectedCount} records:</p>
+              <p className="text-muted-foreground">Select the {assignLabel === "Reassign RM" ? "Relationship Manager" : "owner"} for {selectedCount} records:</p>
               <RmSelector
                 value={assignRm}
                 onChange={setAssignRm}
-                placeholder="Select RM…"
+                placeholder={assignLabel === "Reassign RM" ? "Select RM…" : "Select owner…"}
                 className="w-full text-xs"
               />
               <div className="flex justify-end gap-2 pt-2">

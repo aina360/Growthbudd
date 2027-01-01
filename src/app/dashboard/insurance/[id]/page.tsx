@@ -35,6 +35,7 @@ import { mayRaiseRfq } from "@/lib/insurance/rfq/service";
 import { PREMIUM_YEARS_FLAG, PREMIUM_YEARS_LABEL, usesPremiumYears } from "@/lib/insurance/premium-years";
 import { ContactQuickActions } from "@/components/common/ContactQuickActions";
 import { loadPolicyCare, PolicyEndorsements, PolicyRenewal } from "@/components/insurance/policy-care/PolicyCare";
+import { zohoFilesOf } from "@/lib/insurance/policy-care/zoho-files";
 import { PolicyFiles } from "@/components/insurance/policy-care/PolicyFiles";
 import { careFieldsFor, filesOf, productOf } from "@/lib/insurance/policy-care/core";
 import { policyCareOn } from "@/lib/insurance/policy-care/service";
@@ -96,7 +97,7 @@ export default async function InsuranceDetailPage({
       ? (await tx.select({ id: families.id, name: families.familyName, head: families.headName }).from(families).where(eq(families.id, inv.familyId)).limit(1))[0]
       : undefined;
     const rfq = canRfq ? (await renewalRfqsOf(tx, session.tenantId, [p.id])).get(p.id) ?? null : null;
-    return { p, inv, fam, rfq, care: cares ? await loadPolicyCare(tx, session, p) : null, commission: showsCommission ? await loadPolicyCommission(tx, session, p.id) : null };
+    return { p, inv, fam, rfq, care: cares ? await loadPolicyCare(tx, session, p) : null, zoho: cares ? await zohoFilesOf(tx, p) : [], commission: showsCommission ? await loadPolicyCommission(tx, session, p.id) : null };
   });
   if (!data) notFound();
   const { p, inv, fam, commission, care } = data;
@@ -417,7 +418,7 @@ export default async function InsuranceDetailPage({
       )}
 
       {care && <PolicyEndorsements policyId={p.id} premium={p.annualPremium} rows={care.endorsements} canWrite={canWrite} />}
-      {care && <PolicyFiles policyId={p.id} files={filesOf(p.documents)} canWrite={canWrite} />}
+      {care && <PolicyFiles policyId={p.id} files={filesOf(p.documents)} zoho={data.zoho} canWrite={canWrite} />}
 
       {commission && <PolicyCommissions session={session} data={commission} />}
 

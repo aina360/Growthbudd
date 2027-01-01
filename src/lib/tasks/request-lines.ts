@@ -9,7 +9,8 @@
  * What the rest of the CRM sees:
  *  - tasks.type — the request's own key when every row is the same request, so
  *    a task of three SIPs is a `sip_registration` like any other. Mixed rows are
- *    `multi_financial` (any row moves money) or `multi_service` (none does).
+ *    `multi_financial` (any row moves money) or `multi_service` (none does);
+ *    only Equity Team requests are `multi_equity`.
  *  - meta.request.lines — the rows (RequestLine).
  *  - meta.boValue — the total amount; meta.boChannel — the mode, when every
  *    row that has one agrees.
@@ -21,6 +22,7 @@
 
 import {
   CATEGORY_LABEL,
+  MULTI_EQUITY,
   MULTI_FINANCIAL,
   MULTI_SERVICE,
   REDEMPTION_ROUTE_CHECKLISTS,
@@ -59,7 +61,7 @@ const MODE_WORDS: Record<LineMode, string> = { online: "Online", offline: "Offli
 
 /** One row as stored on the task (meta.request.lines). */
 export type RequestLine = {
-  /** The client the row is for — the task's client or a member of their family. */
+  /** The client the row is for — the task's client or a member of their family; "" for a lead (lib/tasks/lead-requests). */
   investorId: string;
   investorName: string;
   requestKey: string;
@@ -123,6 +125,7 @@ export function taskTypeForLines(lines: Pick<RequestLine, "requestKey">[]): stri
   const keys = [...new Set(lines.map((l) => l.requestKey).filter(Boolean))];
   if (keys.length === 1) return keys[0];
   if (keys.some((k) => REQUEST_TYPE_BY_KEY[k]?.category === "financial")) return MULTI_FINANCIAL;
+  if (keys.length && keys.every((k) => REQUEST_TYPE_BY_KEY[k]?.category === "equity")) return MULTI_EQUITY;
   return MULTI_SERVICE;
 }
 
@@ -186,11 +189,11 @@ export function channelOfLines(lines: Pick<RequestLine, "mode">[]): "online" | "
 }
 
 /** What a row is missing, in the table's own words — null when it is complete. */
-export function lineProblem(l: RequestLine, i: number): string | null {
+export function lineProblem(l: RequestLine, i: number, forLead = false): string | null {
   const req = REQUEST_TYPE_BY_KEY[l.requestKey];
   const n = `Row ${i + 1}`;
   if (!req) return `${n}: pick the request.`;
-  if (!l.investorId) return `${n}: pick who it is for.`;
+  if (!l.investorId && !forLead) return `${n}: pick who it is for.`;
   const cols = lineColumns(req);
   if (cols.has("scheme") && !l.schemeName?.trim()) return `${n}: pick the ${req.catalog === false ? "product" : "scheme"}.`;
   if (cols.has("fromScheme") && !l.fromSchemeName?.trim()) return `${n}: pick the scheme it moves from.`;

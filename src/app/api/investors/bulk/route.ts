@@ -15,6 +15,9 @@ import { handleApiError } from "@/lib/api/error-handler";
  * Tenant isolation is enforced by RLS (withTenant sets app.tenant_id) — we
  * scope by id only, exactly like the single-investor and leads/bulk routes.
  * Audited as a single bulk action.
+ *
+ * Needs "edit all clients". The insurance desk (lib/insurance/desk-bulk) may
+ * assign the insurance clients it can edit one by one.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -26,7 +29,8 @@ import { resolveCategory } from "@/lib/investors/client-categories-server";
 import { categoryIsAuto } from "@/lib/investors/category-rules-server";
 import { requireSession } from "@/lib/auth/session";
 import { requireRecordDelete } from "@/lib/auth/record-delete";
-import { require as requireCap } from "@/lib/auth/rbac";
+import { can, require as requireCap } from "@/lib/auth/rbac";
+import { deskClients, deskMayBulkClients } from "@/lib/insurance/desk-bulk";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { investors, users } from "@/db/schema";
 import { setFamilyRmFromClient } from "@/lib/families/head-rm";
@@ -60,13 +64,15 @@ export async function POST(req: NextRequest) {
     // Bulk reassign/retier/segment the book is a privileged mutation — gate it
     // exactly like the single-investor PATCH (investor.edit.all) instead of
     // letting any authenticated session through.
-    requireCap(session.roles, "investor.edit.all", session.permissions);
+    const editsAll = can(session.roles, "investor.edit.all", session.permissions);
+    if (!editsAll && !(await deskMayBulkClients(session))) requireCap(session.roles, "investor.edit.all", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const parsed = Body.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) {
       return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     }
     const { ids, action, value, scope: bodyScope } = parsed.data;
+    if (!editsAll && !(action === "assign" && value)) requireCap(session.roles, "investor.edit.all", session.permissions);
     if (action === "delete" || action === "purge") requireRecordDelete(session);
 
     // Permanent erasure and soft-delete are far more dangerous than a re-tag, so
@@ -172,11 +178,11 @@ export async function POST(req: NextRequest) {
           }
           const exists = await withTenant(session.tenantId, async (tx) => {
             const [u] = await tx
-              .select({ id: users.id })
+              .select({ id: users.id, status: users.status })
               .from(users)
               .where(and(eq(users.id, value), eq(users.tenantId, session.tenantId)))
               .limit(1);
-            return !!u;
+            return !!u && (editsAll || u.status === "active");
           });
           if (!exists) return NextResponse.json({ error: "selected RM is not a user in this firm" }, { status: 400 });
           patch.rmId = value;
@@ -223,6 +229,7 @@ export async function POST(req: NextRequest) {
       // A client who still holds money with the registrar is not deleted
       // (lib/investors/holds-money.ts) — the rest of the selection is.
       let targets = ids ?? [];
+      if (!editsAll) targets = await deskClients(tx, session, targets);
       if (action === "delete") {
         kept = await clientsHoldingMoney(tx, session.tenantId, await inScope(tx, targets));
         const keep = new Set(kept.map((k) => k.id));
@@ -265,6 +272,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       updated: count,
+      ...(editsAll ? {} : { skipped: new Set(ids).size - count }),
       ...(kept.length ? { kept: kept.map((k) => ({ id: k.id, name: k.name })), keptMessage: holdersMessage(kept) } : {}),
     });
   } catch (err: any) {

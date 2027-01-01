@@ -12,7 +12,8 @@
  *     anyone with `insurance.claims.view`, so this widens nothing.
  *   · Someone an admin shared the Claims Dashboard with, who has neither,
  *     sees the claims of their own clients and the claims they own — sharing
- *     a dashboard never widens what it shows.
+ *     a dashboard never widens what it shows. So does someone who sees only
+ *     their own insurance work (session.insuranceOwnBook).
  *   · Changing a claim needs `insurance.claims.write`, exactly as on the claim page;
  *     client details beyond the claim need the investor view caps.
  */
@@ -25,11 +26,11 @@ import type { ClaimScope } from "./window";
 export function claimsAccess(session: SessionUser) {
   const { roles, permissions } = session;
   const allBranches = can(roles, "dashboard.view.all_branches", permissions);
-  const wholeBook = can(roles, "dashboard.view.claims", permissions) || can(roles, "insurance.claims.view", permissions);
+  const wholeBook = !session.insuranceOwnBook && (can(roles, "dashboard.view.claims", permissions) || can(roles, "insurance.claims.view", permissions));
   const scope: ClaimScope =
     isBranchScoped(session) && !allBranches && session.branchId ? { kind: "branch", branchId: session.branchId }
     : wholeBook ? { kind: "firm" }
-    : { kind: "self", userId: session.userId };
+    : { kind: "self", userId: session.userId, ...(session.insuranceOwnBook ? { sold: true } : {}) };
   return {
     allowed: can(roles, "dashboard.view.claims", permissions),
     scope,

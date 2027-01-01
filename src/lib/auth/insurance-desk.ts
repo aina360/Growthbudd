@@ -3,9 +3,9 @@
  * its investment team — same clients, separate permissions.
  *
  * With the firm's "insuranceDesk" switch on, a login whose only role is
- * Insurance team starts with the list below instead of the role's defaults: the
- * whole insurance book, insurance clients and leads, their meetings and the
- * insurance reports, and no investment amounts. It is written to the person as
+ * Insurance team starts with the list below instead of the role's defaults: their
+ * insurance work, clients, leads, meetings and the insurance reports, and no
+ * investment amounts. A head is also ticked "See the whole firm's insurance book". It is written to the person as
  * ordinary custom permissions, so the owner sees every tick on their page and
  * can change it, and nothing else in the CRM has to know about desks.
  *
@@ -23,7 +23,6 @@ const GIVEN: Capability[] = [
   "lead.view.insurance",
   "lead.edit.assigned",
   "review_meeting.manage.assigned",
-  "insurance.view.all",
   "reports.insurance",
 ];
 
@@ -59,5 +58,7 @@ export function permissionsAfterChange(
   if (!after.permissions?.length) return start ?? after.permissions;
   const old = startingPermissions(before.roles, flags);
   const moved = !same(before.roles, after.roles);
-  return moved && old && same(after.permissions, old) ? start : after.permissions;
+  // A head's list is the same one with the whole team's book ticked.
+  const untouched = old && (same(after.permissions, old) || same(after.permissions, [...old, "insurance.view.all"]));
+  return moved && untouched ? start : after.permissions;
 }

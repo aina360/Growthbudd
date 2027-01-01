@@ -4940,6 +4940,13 @@ Claims Dashboard.
   existing manager caps. A branch-locked head sees their branch; anyone else
   sees their own book. The client drawer (`/api/insurance/command-centre/clients/:id`)
   loads through the same scope.
+- **Heads see the team, everyone else their own** (We Care, 2027-01-01; the
+  `insuranceTeamLines` switch). An insurance-team login without "See the whole
+  firm's insurance book" gets `session.insuranceOwnBook`
+  (`lib/auth/insurance-line.ts`): policies they sold, claims they handle,
+  opportunities and RFQs they own, those clients, and everything of a client
+  they are the RM of. The rule is `ownBookSql` (`lib/insurance/staff-line.ts`);
+  a new insurance list must go through `register-access` or use it.
 - **Targets** are firm-scope `annual_targets` keys (`insurance_business`,
   `insurance_personal`, `insurance_commercial`, `insurance_new`,
   `insurance_renewal`, `insurance_new_clients`, `insurance_policies`,

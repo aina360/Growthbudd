@@ -38,6 +38,9 @@ describe("what New task starts on", () => {
   it("never an Insurance request on a firm without it, nor a bare category", () => {
     expect(restoreTaskPrefs({ type: "motor_renewal", priority: "low" }, ctx())).toEqual({ priority: "low" });
     expect(restoreTaskPrefs({ type: "motor_renewal" }, ctx({ insuranceAllowed: true }))).toEqual({ category: "insurance", requestKey: "motor_renewal" });
+    const equity = { requestCategory: () => "equity" as const };
+    expect(restoreTaskPrefs({ type: "x" }, ctx(equity))).toEqual({});
+    expect(restoreTaskPrefs({ type: "x" }, ctx({ ...equity, equityAllowed: true }))).toEqual({ category: "equity", requestKey: "x" });
     expect(restoreTaskPrefs({ type: "financial" }, ctx())).toEqual({});
   });
   it("nothing when nothing was saved", () => {

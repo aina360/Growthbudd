@@ -7,7 +7,7 @@
 import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { REQUEST_TYPE_BY_KEY } from "./request-types";
 import { lineColumns, lineProblem, type LineMode } from "./request-lines";
-import { asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, redemptionRouteProblem, STORED_TXN_STATUS_KEYS, type PaymentMode, type StoredTxnStatus, type TableLine } from "./request-table-rules";
+import { asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, hasTxnStatus, redemptionRouteProblem, STORED_TXN_STATUS_KEYS, type PaymentMode, type StoredTxnStatus, type TableLine } from "./request-table-rules";
 
 /** A row as edited (strings, so a half-typed number survives). */
 export type LineValues = {
@@ -115,10 +115,10 @@ export function lineValuesOf(l: Partial<TableLine>): LineValues {
 /** The table's rows as the API takes them, or an error to show. */
 export function tableLinesOf(
   lines: LineValues[],
-  who: { clientId: string; clientName: string; members: Array<Pick<FamilyMember, "id" | "name">> },
+  who: { clientId: string; clientName: string; /** The rows are for a lead; clientName is its name. */ lead?: boolean; members: Array<Pick<FamilyMember, "id" | "name">> },
   firm: { sipStartDate?: boolean; bankChoice?: boolean; redemptionRoute?: boolean; platform?: boolean } = {},
 ): { lines: TableLine[] } | { error: string } {
-  if (!who.clientId) return { error: "Pick the client these requests are for." };
+  if (!who.clientId && !who.lead) return { error: "Pick the client these requests are for." };
   const used = lines.filter((l) => l.requestKey || l.schemeName.trim() || l.amount.trim());
   if (!used.length) return { error: "Add at least one request." };
   const out: TableLine[] = [];
@@ -129,7 +129,7 @@ export function tableLinesOf(
     if ((cols.has("amount") && l.amount.trim() && amount == null) || (cols.has("units") && !l.allUnits && l.units.trim() && units == null)) {
       return { error: `Row ${i + 1}: enter amounts and units as numbers.` };
     }
-    const id = l.investorId || who.clientId;
+    const id = who.lead ? "" : l.investorId || who.clientId;
     const line: TableLine = {
       investorId: id,
       investorName: who.members.find((m) => m.id === id)?.name ?? who.clientName,
@@ -160,9 +160,9 @@ export function tableLinesOf(
       ...(asksOldNewDetails(l.requestKey) && l.oldDetails.trim() ? { oldDetails: l.oldDetails.trim() } : {}),
       ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
       ...(l.note.trim() ? { note: l.note.trim() } : {}),
-      ...(l.txnStatus && REQUEST_TYPE_BY_KEY[l.requestKey]?.category === "financial" ? { txnStatus: l.txnStatus } : {}),
+      ...(l.txnStatus && hasTxnStatus(l.requestKey, "", true) ? { txnStatus: l.txnStatus } : {}),
     };
-    const problem = lineProblem(line, i) ?? (firm.redemptionRoute ? redemptionRouteProblem(line, i) : null);
+    const problem = lineProblem(line, i, who.lead) ?? (firm.redemptionRoute ? redemptionRouteProblem(line, i) : null);
     if (problem) return { error: problem };
     out.push(line);
   }

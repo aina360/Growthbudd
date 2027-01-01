@@ -37,7 +37,8 @@ import {
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
 import { clearedHeld } from "@/lib/tasks/held-schemes";
-import { EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, SIF_REQUESTS_FLAG, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { EQUITY_TASKS_FLAG, EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, SIF_REQUESTS_FLAG, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { LEAD_REQUESTS_FLAG, SERVICE_ROW_STATUS_FLAG } from "@/lib/tasks/lead-requests";
 import { ROW_STATUSES_FLAG, SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, TRANSACT_THROUGH_FLAG } from "@/lib/tasks/request-table-rules";
 import { SIF_SCHEMES_FLAG } from "@/lib/schemes/sif-flag";
 import { useFirmFlag } from "@/components/common/FirmFlags";
@@ -130,6 +131,7 @@ export default function NewTaskPage() {
   const [err, setErr] = useState<string | null>(null);
   // A picked meeting belongs to one client or lead: changing who drops it.
   const forId = forKind === "client" ? form.relatedInvestorId : form.relatedLeadId;
+  const whoName = forKind === "client" ? form.relatedInvestorName : form.relatedLeadName;
   useEffect(() => {
     setForm((s) => (s.relatedMeetingId ? { ...s, relatedMeetingId: "", relatedMeetingLabel: "" } : s));
   }, [forId]);
@@ -151,6 +153,8 @@ export default function NewTaskPage() {
   const [platformOn, setPlatformOn] = useState(false);
   const [transactThrough, setTransactThrough] = useState(false);
   const [rowStatuses, setRowStatuses] = useState(false);
+  const [serviceStatus, setServiceStatus] = useState(false);
+  const [leadRequests, setLeadRequests] = useState(false);
   /** The firm's `manualSubTasks` flag: a request brings no sub-tasks. */
   const manualSubTasks = useFirmFlag(MANUAL_SUB_TASKS_FLAG);
   /** The firm's `ownServiceList` flag: its own non-financial list. */
@@ -165,6 +169,8 @@ export default function NewTaskPage() {
   const [noFinancialMode, setNoFinancialMode] = useState(false);
   /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
   const [moreServices, setMoreServices] = useState(false);
+  /** The firm's `equityTasks` flag: Equity Team as a type of task. */
+  const [equityOn, setEquityOn] = useState(false);
   /** Files picked here go up once the task exists. */
   const [files, setFiles] = useState<File[]>([]);
   const [uploadNote, setUploadNote] = useState<string | null>(null);
@@ -192,6 +198,8 @@ export default function NewTaskPage() {
         setPlatformOn(j?.license?.featureFlags?.[TASK_PLATFORM_FLAG] === true);
         setTransactThrough(j?.license?.featureFlags?.[TRANSACT_THROUGH_FLAG] === true);
         setRowStatuses(j?.license?.featureFlags?.[ROW_STATUSES_FLAG] === true);
+        setServiceStatus(j?.license?.featureFlags?.[SERVICE_ROW_STATUS_FLAG] === true);
+        setLeadRequests(j?.license?.featureFlags?.[LEAD_REQUESTS_FLAG] === true);
         setTransactionModes(j?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true);
         setNoFinancialMode(j?.license?.featureFlags?.[NO_FINANCIAL_MODE_FLAG] === true);
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
@@ -200,6 +208,7 @@ export default function NewTaskPage() {
         setSifRequests(j?.license?.featureFlags?.[SIF_REQUESTS_FLAG] === true);
         setSifSearch(j?.license?.featureFlags?.[SIF_SCHEMES_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
+        setEquityOn(j?.license?.featureFlags?.[EQUITY_TASKS_FLAG] === true);
         setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
       } catch {
         /* the flag is optional — the ordinary form still works */
@@ -416,9 +425,10 @@ export default function NewTaskPage() {
     if (k === forKind) return;
     setForKind(k);
     if (k === "lead") {
-      // A lead has no account to transact on: the request types go, the task is a general one.
+      // A lead has no account to transact on: the request types go, the task is a general one,
+      // unless the firm takes a lead's requests too (lib/tasks/lead-requests).
       pickClient("", "");
-      if (category !== "general") changeCategory("general");
+      if (category !== "general" && !leadRequests) changeCategory("general");
     } else {
       setForm((s) => ({ ...s, relatedLeadId: "", relatedLeadName: "" }));
     }
@@ -469,7 +479,7 @@ export default function NewTaskPage() {
   useEffect(() => {
     if (!reqMode) return;
     const picked = lines.filter((l) => l.requestKey).map((l) => ({ investorId: l.investorId, requestKey: l.requestKey, mode: l.mode || undefined }));
-    const title = titleForLines(picked, form.relatedInvestorName);
+    const title = titleForLines(picked, whoName);
     setForm((s) => {
       if (titleTouched || (s.title.trim() && s.title !== lastAutoTitle.current)) return s;
       lastAutoTitle.current = title;
@@ -481,7 +491,7 @@ export default function NewTaskPage() {
       setAutoChecklistKey(items.length ? "table" : null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lineSig, form.relatedInvestorName, reqMode, redemptionRoute]);
+  }, [lineSig, whoName, reqMode, redemptionRoute]);
 
   const backHref = fromProposal ? `/dashboard/proposals/${fromProposal}` : backToClient ? `/dashboard/investors/${backToClient}` : "/dashboard/tasks";
 
@@ -502,7 +512,7 @@ export default function NewTaskPage() {
     const table = reqMode
       ? tableLinesOf(
           lines,
-          { clientId: form.relatedInvestorId, clientName: form.relatedInvestorName, members },
+          { clientId: form.relatedInvestorId, clientName: whoName, lead: forKind === "lead", members },
           { sipStartDate, bankChoice, redemptionRoute, platform: platformOn || transactThrough },
         )
       : null;
@@ -781,7 +791,7 @@ export default function NewTaskPage() {
         {!assignToLayout && titleField}
 
         <div className="space-y-3">
-          <TaskTypeChips category={category} onCategory={changeCategory} generalOnly={forKind === "lead"} />
+          <TaskTypeChips category={category} onCategory={changeCategory} generalOnly={forKind === "lead" && !leadRequests} equity={equityOn} />
           {leftOut && <p className="text-xs text-warning">{leftOut}</p>}
           {category !== "general" && (
             <RequestTable
@@ -799,6 +809,8 @@ export default function NewTaskPage() {
               trimFinancial={trimMoney}
               transactThrough={transactThrough}
               rowStatuses={rowStatuses}
+              serviceStatus={serviceStatus}
+              forLead={forKind === "lead"}
               sifRequests={sifRequests}
               sifSearch={sifSearch}
               transactionModes={transactionModes}

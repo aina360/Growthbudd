@@ -35,6 +35,7 @@ import type { FamilyPropagationResult } from "@/lib/reviews/family-propagation";
 import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { ATTENDEE_KINDS, hasUserAttendee } from "@/lib/review-meetings/attendees";
 import { cleanAttendees, notifyAddedTeam, syncActionItemTasks, type ActionItemIn } from "@/lib/review-meetings/sync";
+import { ReminderMinutes } from "@/lib/review-meetings/reminders";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
 import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders, restampCorrectedReview, unwindMeetingReview } from "@/lib/review-meetings/complete";
 import {
@@ -159,6 +160,8 @@ const Patch = z.object({
     .array(z.object({ name: z.string(), url: z.string(), size: z.number().optional(),
       fileId: z.string().uuid().optional(), uploadedAt: z.string().optional() }))
     .optional(),
+  reminderMinutes: ReminderMinutes.optional(),
+  remindAttendees: z.boolean().optional(),
   /** null clears it. */
   nextReviewDate: z.string().nullable().optional(),
   /** Post-meeting outcome — drives the lead-to-client funnel. */

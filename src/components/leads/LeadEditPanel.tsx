@@ -11,7 +11,7 @@
  * `convertedAt`, `lostAt`, `createdAt` stay read-only (set by the backend).
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Save, X, Loader2 } from "lucide-react";
 import { formatDate } from "@/lib/format";
@@ -22,6 +22,7 @@ import { LEAD_TYPE_KEYS, LEAD_TYPE_LABELS } from "@/lib/leads/conversion";
 import { panProblem } from "@/lib/leads/pan-field";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { RmSelector } from "@/components/common/RmSelector";
+import { LEAD_EDIT_EVENT } from "@/components/leads/LeadEditAssign";
 import { ProductOptions } from "@/components/leads/insurance/ProductOptions";
 import { INSURANCE_LEADS_FLAG, POLICY_NATURES } from "@/lib/insurance/leads/core";
 
@@ -45,12 +46,14 @@ const SOURCES = [
   ["manual", "Manual"],
 ] as const;
 
-export function LeadEditPanel({ lead, ownerName = null, canReassign = false }: {
+export function LeadEditPanel({ lead, ownerName = null, canReassign = false, keepsLead = true }: {
   lead: any;
   /** The assigned RM's name. */
   ownerName?: string | null;
-  /** May this person hand the lead to someone else (canEditAllLeads, as the API asks)? */
+  /** May this person hand the lead to someone else (lib/leads/assign-rule, as the API asks)? */
   canReassign?: boolean;
+  /** False for someone who sees only their own leads: once given away it is no longer theirs to open. */
+  keepsLead?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -88,6 +91,15 @@ export function LeadEditPanel({ lead, ownerName = null, canReassign = false }: {
     setForm(fromLead());
     setEditing(true);
   }
+
+  // The page header's Edit button. Already editing: keep what is typed.
+  const openRef = useRef(() => {});
+  openRef.current = () => { if (!isConverted && !editing) startEditing(); };
+  useEffect(() => {
+    const on = () => openRef.current();
+    window.addEventListener(LEAD_EDIT_EVENT, on);
+    return () => window.removeEventListener(LEAD_EDIT_EVENT, on);
+  }, []);
 
   function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
     setForm((s) => ({ ...s, [k]: v }));
@@ -135,7 +147,8 @@ export function LeadEditPanel({ lead, ownerName = null, canReassign = false }: {
         return;
       }
       setEditing(false);
-      router.refresh();
+      if (payload.ownerId && !keepsLead) router.push("/dashboard/leads");
+      else router.refresh();
     } finally {
       setBusy(false);
     }

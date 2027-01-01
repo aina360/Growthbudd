@@ -410,9 +410,15 @@ const dueRefundReminders = (p: Process, today: string, dayOf: (iso: string) => s
 
 /** Days a client has the form before its owner is reminded; once for each time it is sent. */
 const FORM_DAYS = 3;
+const formWaited = (since: string, today: string) => daysBetween(new Date(Date.parse(since) + 330 * 60_000).toISOString().slice(0, 10), today);
+/** The client's own reminder, when the owner has switched it on: once for a form, three days after it was last sent, while its link still works. */
+export function clientReminderDue(form: { status: string; sentAt: string | null; remindedAt: string | null; expiresAt: string } | null, since: string | null, now: Date, today: string): boolean {
+  return !!form && !!since && ["sent", "opened"].includes(form.status) && !form.remindedAt && !!form.sentAt && form.sentAt >= since
+    && form.expiresAt > now.toISOString() && formWaited(form.sentAt, today) >= FORM_DAYS;
+}
 export function formReminder(form: { status: string; since: string } | null, today: string): Reminder | null {
   if (!form || !["ready", "sent", "opened"].includes(form.status)) return null;
-  const days = daysBetween(new Date(Date.parse(form.since) + 330 * 60_000).toISOString().slice(0, 10), today);
+  const days = formWaited(form.since, today);
   return days >= FORM_DAYS ? { key: "form", stamp: form.since, title: form.status === "ready" ? `The client's form was not sent: ${days} days` : `Client has not filled the form: ${days} days` } : null;
 }
 
