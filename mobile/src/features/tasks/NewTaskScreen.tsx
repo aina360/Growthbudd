@@ -154,6 +154,8 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   const [client, setClient] = useState<{ id: string; name: string } | null>(() => (params.relatedInvestorId && params.name ? { id: params.relatedInvestorId, name: params.name } : null));
   const [lead, setLead] = useState<{ id: string; name: string } | null>(() => (params.relatedLeadId && params.name && !params.relatedInvestorId ? { id: params.relatedLeadId, name: params.name } : null));
   const [pick, setPick] = useState<null | "client" | "lead">(null);
+  // This firm takes a lead's requests too: with no client, the rows are for the lead.
+  const requestLead = !client && me?.license?.featureFlags?.taskLeadRequests === true ? lead : null;
   // A title passed in (a client card's "Follow up with …") counts as typed, so a request never replaces it.
   const [title, setTitle] = useState(params.title ?? "");
   const [titleTouched, setTitleTouched] = useState(!!params.title);
@@ -238,11 +240,11 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
 
   // The title a request suggests — "Redemption — Rajesh Patel" / "Online KYC — Rajesh Patel" — until the RM types one.
   const autoTitle = useMemo(() => {
-    if (tableMode) return titleForLines(pickedLines, client?.name ?? "");
+    if (tableMode) return titleForLines(pickedLines, (client ?? requestLead)?.name ?? "");
     if (!req) return "";
     const label = req.key === "kyc_renewal" && kycMode ? KYC_MODES.find((m) => m.key === kycMode)?.label ?? req.label : req.label;
     return client ? `${label} — ${client.name}` : label;
-  }, [req, kycMode, client, tableMode, pickedLines]);
+  }, [req, kycMode, client, requestLead, tableMode, pickedLines]);
   // An untouched title follows the request — and empties when it goes (General).
   useEffect(() => { if (!titleTouched) setTitle(autoTitle); }, [autoTitle, titleTouched]);
 
@@ -345,7 +347,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
     if (saving.current) return;
     if (title.trim().length < 2) return toast.error("Say what needs doing.");
     if (category === "general" && kind === "custom" && !customType.trim()) return toast.error("Name the kind of task.");
-    const table = tableMode ? tableLines(lines, client, members) : null;
+    const table = tableMode ? tableLines(lines, client, members, requestLead) : null;
     if (table && "error" in table) return toast.error(table.error);
     if (category !== "general" && !tableMode) {
       if (!req) return toast.error(`Pick the ${CATEGORY_LABEL[category].toLowerCase()} request.`);
