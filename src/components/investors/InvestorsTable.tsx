@@ -89,6 +89,7 @@ export function InvestorsTable({
   massUpdate,
   colOrder,
   extraCols = [],
+  ownerOnly = false,
 }: {
   rows: InvestorTableRow[];
   sort: string;
@@ -102,6 +103,8 @@ export function InvestorsTable({
   colOrder?: string[];
   /** The fields this person added, for their headings. */
   extraCols?: { key: string; label: string }[];
+  /** The insurance desk: it may give its clients another RM, and nothing else in bulk. */
+  ownerOnly?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -196,7 +199,12 @@ export function InvestorsTable({
       const j = await res.json();
       if (!res.ok) {
         setErr(j.error ?? `Failed (${res.status})`);
-        return;
+        return ownerOnly ? false : undefined;
+      }
+      if (ownerOnly) {
+        const n = (c: number) => `${c.toLocaleString("en-IN")} client${c === 1 ? "" : "s"}`;
+        if (j.skipped) notify.warning(`${n(Number(j.updated ?? 0))} changed. ${n(Number(j.skipped))} left as they were: another team looks after them or their family.`);
+        else notify.success(`${n(Number(j.updated ?? 0))} changed.`);
       }
       // Clients still holding money with the registrar are never deleted.
       if (j.keptMessage) notify.warning(j.keptMessage, "Some clients were kept");
@@ -513,6 +521,7 @@ export function InvestorsTable({
         onApplyAction={handleBulkApply}
         busy={busy}
         error={err}
+        {...(ownerOnly ? { showReview: false, showTier: false, showSegment: false, showCategory: false, showDelete: false } : {})}
         customActions={
           <>
             <BulkTagButton subject="investor" ids={[...selected]} onDone={() => { setSelected(new Set()); router.refresh(); }} />
@@ -525,7 +534,7 @@ export function InvestorsTable({
                 <PencilLine className="size-3.5" /> Update a field
               </button>
             )}
-            <button
+            {!ownerOnly && <button
               type="button"
               disabled={selected.size !== 2}
               title={selected.size === 2 ? "Move folios from one of these clients to the other" : "Select exactly two clients to merge"}
@@ -533,7 +542,7 @@ export function InvestorsTable({
               className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-secondary/80 hover:bg-secondary text-foreground transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <GitMerge className="size-3.5" /> Merge
-            </button>
+            </button>}
           </>
         }
       />

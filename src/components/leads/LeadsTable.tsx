@@ -22,6 +22,8 @@ import { LeadSidePeek } from "@/components/leads/LeadSidePeek";
 import { RowPeekButtons } from "@/components/common/RowPeekButtons";
 import { BulkTagButton } from "@/components/tags/BulkTagButton";
 import type { QuickViewTab } from "@/components/common/QuickViewPanel";
+import { BulkLeadStatus } from "./insurance/BulkLeadStatus";
+import { notify } from "@/components/ui/Toast";
 import { leadSourceLabel } from "@/lib/leads/sources";
 import type { LeadExtraColumn } from "@/lib/leads/table-columns";
 
@@ -46,6 +48,9 @@ type Row = {
   /** Values of the fields this person added from the column menu (`x:<field>` columns). */
   extra?: Record<string, string>;
 };
+
+/** The most leads one request changes. */
+const BULK_MAX = 500;
 
 /** The built-in columns in their default order (the extra lead fields follow, then Actions). */
 const BASE_COLUMN_KEYS = ["score", "name", "stage", "intendedAmount", "source", "nextFollowUpAt", "lastContactAt", "owner", "createdAt"];
@@ -82,6 +87,7 @@ export function LeadsTable({
   colOrder,
   addedCols = [],
   toolbar,
+  insuranceBulk,
 }: {
   rows: Row[];
   extraColumns: LeadExtraColumn[];
@@ -93,6 +99,8 @@ export function LeadsTable({
   addedCols?: { key: string; label: string }[];
   /** Controls drawn above the table, beside the density switch ("Manage columns"). */
   toolbar?: ReactNode;
+  /** Insurance leads' status and owner, several at once. `stages`: also the investment steps. `allIds`: every lead in the list. */
+  insuranceBulk?: { stages: boolean; allIds: string[] };
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -105,7 +113,7 @@ export function LeadsTable({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const allSelected = rows.length > 0 && selected.size === rows.length;
+  const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
 
   function toggle(id: string) {
     setSelected((s) => {
@@ -142,22 +150,31 @@ export function LeadsTable({
       if (action === "assign") value = payload.rmId ?? null;
       if (action === "stage") value = payload.stage ?? "call_done";
 
-      const res = await fetch("/api/leads/bulk", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ids, action, value }),
-      });
-      const j = await res.json();
-      if (!res.ok) {
-        setErr(j.error ?? `Failed (${res.status})`);
-        return;
+      let updated = 0, skipped = 0;
+      for (let i = 0; i < ids.length; i += BULK_MAX) {
+        const res = await fetch("/api/leads/bulk", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ids: ids.slice(i, i + BULK_MAX), action, value }),
+        });
+        const j = await res.json();
+        if (!res.ok) {
+          setErr(j.error ?? `Failed (${res.status})`);
+          return false;
+        }
+        updated += Number(j.updated ?? 0);
+        skipped += Number(j.skipped ?? 0);
       }
+      const n = (c: number) => `${c.toLocaleString("en-IN")} lead${c === 1 ? "" : "s"}`;
       // A lead whose journey is finished cannot be moved; say so rather than imply it moved.
-      if (j.skipped) setErr(`${j.skipped} lead${j.skipped === 1 ? "" : "s"} not moved — the journey is already completed.`);
+      if (action === "stage" && skipped) notify.warning(`${n(skipped)} not moved — the journey is already completed.`);
+      else if (insuranceBulk && skipped) notify.warning(`${n(updated)} changed. ${n(skipped)} left as they were: another line's, or not yours to change.`);
+      else if (insuranceBulk) notify.success(`${n(updated)} changed.`);
       setSelected(new Set());
       router.refresh();
     } catch (e: any) {
       setErr(e?.message ?? "Bulk action failed");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -371,12 +388,18 @@ export function LeadsTable({
         onApplyAction={handleBulkApply}
         busy={busy}
         error={err}
-        showStage={true}
+        showStage={!insuranceBulk || insuranceBulk.stages}
+        assignLabel={insuranceBulk ? "Change owner" : undefined}
+        totalMatching={insuranceBulk?.allIds.length || undefined}
+        onSelectAllMatching={insuranceBulk?.allIds.length ? () => setSelected(new Set(insuranceBulk.allIds)) : undefined}
         showReview={false}
         showTier={false}
         showSegment={false}
         showCategory={false}
-        customActions={<BulkTagButton subject="lead" ids={[...selected]} onDone={() => { setSelected(new Set()); router.refresh(); }} />}
+        customActions={<>
+          {insuranceBulk && <BulkLeadStatus ids={[...selected]} onDone={() => { setSelected(new Set()); router.refresh(); }} />}
+          <BulkTagButton subject="lead" ids={[...selected]} onDone={() => { setSelected(new Set()); router.refresh(); }} />
+        </>}
       />
 
       {/* The side panel; ‹ › walks the rows on this page. */}

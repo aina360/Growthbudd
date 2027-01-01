@@ -8,9 +8,14 @@ import { handleApiError } from "@/lib/api/error-handler";
  *          = "stage"      value = stage key               → move stage (override)
  *          = "lost"       value = lost reason (optional)  → mark not_qualified
  *          = "delete"     (no value)                      → soft-delete (hidden)
+ *          = "insurance_status"  value = status key, reason → an insurance lead's own status
  *
  * Tenant-scoped via withTenant + RLS; only leads in the caller's tenant are
  * touched. Audited as a single bulk action.
+ *
+ * Needs "edit all leads". The insurance desk (lib/insurance/desk-bulk) may
+ * assign, delete and change the status of the insurance leads it can edit one
+ * by one; the others are left and counted in `skipped`.
  *
  * "stage" and "lost" move each lead's journey (blueprint) the way a Kanban
  * drag does — an admin override, recorded in its history — so the journey
@@ -24,14 +29,16 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireRecordDelete } from "@/lib/auth/record-delete";
-import { require as requireCap } from "@/lib/auth/rbac";
+import { can, require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { leads, users, eventsOutbox } from "@/db/schema";
 import { scoreFields } from "@/lib/leads/score";
 import { CANONICAL_LEAD_STAGES } from "@/lib/leads/normalize";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { transitionTo } from "@/lib/blueprints/engine";
-import { MOVABLE_STAGES } from "@/lib/insurance/leads/core";
+import { MOVABLE_STAGES, PICKABLE_STATUSES, statusProblem } from "@/lib/insurance/leads/core";
+import { hasInsuranceLeads } from "@/lib/insurance/leads/service";
+import { deskLeads, deskMayBulkLeads, leadsForOwner, setLeadStatuses } from "@/lib/insurance/desk-bulk";
 import { ownLeadSql } from "@/lib/insurance/staff-line";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,8 +47,10 @@ export const dynamic = "force-dynamic";
 
 const Body = z.object({
   ids: z.array(z.string().uuid()).min(1).max(500),
-  action: z.enum(["assign", "follow_up", "stage", "lost", "delete"]),
+  action: z.enum(["assign", "follow_up", "stage", "lost", "delete", "insurance_status"]),
   value: z.string().nullable().optional(),
+  /** insurance_status only: why the leads were lost. */
+  reason: z.string().max(300).nullable().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -49,7 +58,9 @@ export async function POST(req: NextRequest) {
     const session = await requireSession();
     // Bulk acts on arbitrary lead ids (no per-row ownership re-check), so it's a
     // manager-level capability — RMs do single-lead edits via their own routes.
-    requireCap(session.roles, "lead.edit.all", session.permissions);
+    // The insurance desk's ids are re-checked row by row below.
+    const editsAll = can(session.roles, "lead.edit.all", session.permissions);
+    if (!editsAll && !(await deskMayBulkLeads(session))) requireCap(session.roles, "lead.edit.all", session.permissions);
     // A lapsed tenant must not be able to mutate the pipeline in bulk (the
     // single-lead PATCH already enforces this; bulk skipped it).
     await assertActiveLicense(session.tenantId, session.roles);
@@ -59,8 +70,20 @@ export async function POST(req: NextRequest) {
     }
     const { action, value } = parsed.data;
     let { ids } = parsed.data;
+    if (!editsAll && !["assign", "delete", "insurance_status"].includes(action)) requireCap(session.roles, "lead.edit.all", session.permissions);
     if (action === "delete") requireRecordDelete(session);
+    const insurance = await hasInsuranceLeads(session);
     const meta = clientMetaFromHeaders(req.headers);
+
+    if (action === "insurance_status") {
+      const status = PICKABLE_STATUSES.find((s) => s.key === value)?.key;
+      if (!insurance || !status) return NextResponse.json({ error: "Choose a status." }, { status: 400 });
+      const reason = parsed.data.reason ?? null;
+      const problem = statusProblem(status, reason);
+      if (problem) return NextResponse.json({ error: problem }, { status: 400 });
+      const changed = await withTenant(session.tenantId, (tx) => setLeadStatuses(tx, session, ids, { status, reason }, meta));
+      return NextResponse.json({ ok: true, updated: changed, skipped: new Set(ids).size - changed });
+    }
 
     const patch: Record<string, any> = { updatedAt: new Date() };
     switch (action) {
@@ -118,6 +141,10 @@ export async function POST(req: NextRequest) {
     const { count, skipped } = await withTenant(session.tenantId, async (tx) => {
       // Someone on one insurance line never touches the other line's leads.
       if (session.insuranceLine) ids = (await tx.select({ id: leads.id }).from(leads).where(and(inArray(leads.id, ids), ownLeadSql(session, "leads")))).map((l) => l.id);
+      const asked = new Set(parsed.data.ids).size;
+      if (!editsAll) ids = await deskLeads(tx, session, ids);
+      if (insurance && action === "assign" && patch.ownerId) ids = await leadsForOwner(tx, session, ids, patch.ownerId);
+      const left = insurance ? asked - new Set(ids).size : 0;
       // Move the journey first; only leads it moved get the rest of the patch.
       let targetIds = ids;
       const refused: string[] = [];
@@ -138,6 +165,8 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // Whose each was, so a mistaken hand-over can be put right.
+      const owners = action === "assign" ? await tx.select({ id: leads.id, ownerId: leads.ownerId }).from(leads).where(inArray(leads.id, targetIds)) : [];
       // Where each stood, so Trash can put it back there.
       const stood = action === "delete" ? await tx.select({ id: leads.id, stage: leads.stage }).from(leads).where(inArray(leads.id, targetIds)) : [];
 
@@ -204,10 +233,11 @@ export async function POST(req: NextRequest) {
         entityType: "lead",
         entityId: session.tenantId,
         ...(stood.length ? { before: { stages: Object.fromEntries(stood.map((l) => [l.id, l.stage])) } as any } : {}),
+        ...(owners.length ? { before: { owners: Object.fromEntries(owners.map((l) => [l.id, l.ownerId])) } as any } : {}),
         after: { action, value: value ?? null, count: updated.length, ids, skipped: refused } as any,
         ...meta,
       });
-      return { count: updated.length, skipped: refused.length };
+      return { count: updated.length, skipped: refused.length + left };
     });
 
     return NextResponse.json({ ok: true, updated: count, skipped });
