@@ -15,7 +15,7 @@
 import { bulkGet, bulkSet } from "../../lib/bulkStorage";
 import { getAccountScope } from "../../lib/accountScope";
 
-export type TaskCategoryKey = "general" | "financial" | "non_financial" | "insurance";
+export type TaskCategoryKey = "general" | "financial" | "non_financial" | "insurance" | "equity";
 
 export interface TaskPrefs {
   type?: string;
@@ -53,7 +53,7 @@ export function parseTaskPrefs(raw: string | null | undefined): TaskPrefs | null
 /** What New task should start on, from the saved prefs (see the header for the rules). */
 export function restoreTaskPrefs(
   saved: TaskPrefs | null,
-  ctx: { prefilled: boolean; insuranceAllowed: boolean; requestCategory: (key: string) => TaskCategoryKey | null }
+  ctx: { prefilled: boolean; insuranceAllowed: boolean; equityAllowed?: boolean; requestCategory: (key: string) => TaskCategoryKey | null }
 ): RestoredTaskPrefs {
   if (!saved) return {};
   const out: RestoredTaskPrefs = {};
@@ -63,6 +63,7 @@ export function restoreTaskPrefs(
   const cat = ctx.requestCategory(type);
   if (cat && cat !== "general") {
     if (cat === "insurance" && !ctx.insuranceAllowed) return out;
+    if (cat === "equity" && !ctx.equityAllowed) return out;
     return { ...out, category: cat, requestKey: type };
   }
   if (type === "follow_up") return { ...out, category: "general", kind: "follow_up" };

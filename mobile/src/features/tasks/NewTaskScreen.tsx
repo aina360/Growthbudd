@@ -295,6 +295,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
     const r = restoreTaskPrefs(prefs, {
       prefilled: !!(params.title || params.description),
       insuranceAllowed: insuranceTasks,
+      equityAllowed: equityTasks,
       requestCategory: (k) => REQUEST_TYPE_BY_KEY[k]?.category ?? null,
     });
     if (templateId) return;
