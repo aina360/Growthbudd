@@ -272,6 +272,28 @@ export const WCFW_STAGE_ACTIONS: Record<string, StageAction[]> = {
   ],
 };
 
+/** The main line of the lead's journey: what "Skip" can jump to (no call-back loops, rejections or paper-form steps). */
+export const WCFW_MAIN_LINE: readonly string[] = [
+  "new", "call_done", "meeting_scheduled", "meeting_done", "proposal_sent",
+  "request_documents", "documents_pending", "documents_received", "kyc_pending", "kyc_validated",
+  "ucc_create", "ucc_activated", "mandate_create", "mandate_activated",
+  "make_transaction", "transaction_successful", "won_lead",
+];
+
+/**
+ * The steps "Skip" offers from here (the firm's request, 2027-01-01): every
+ * later main step, and which one it starts on — the one AFTER the next step,
+ * since the next step is what is being skipped (a lead waiting on a call skips
+ * the call). A closed lead is reopened with
+ * its own button, and an insurance lead has no such journey.
+ */
+export function wcfwSkipSteps(current: string, pipeline?: string | null): { steps: string[]; start: string } | null {
+  if (pipeline === "insurance" || current === "not_qualified" || wcfwPhase(current) !== "lead") return null;
+  const steps = WCFW_MAIN_LINE.filter((k) => wcfwIndex(k) > wcfwIndex(current));
+  const waitingOnCall = ["call_back_later", "call_not_connected", "contact_in_future"].includes(current);
+  return steps.length ? { steps, start: (waitingOnCall ? undefined : steps[1]) ?? steps[0] } : null;
+}
+
 /** Whether `from → to` is one of the moves added for We Care. */
 export function wcfwAllowsMove(from: string, to: string): { name: string } | null {
   const t = WCFW_EXTRA_TRANSITIONS.find((x) => x.from === from && x.to === to);

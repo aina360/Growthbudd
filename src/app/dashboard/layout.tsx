@@ -98,6 +98,7 @@ import { MobileNav } from "@/components/layout/MobileNav";
 import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
+import { ENTRY_STATUS_FLAG } from "@/lib/business/entry-options";
 import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
 import { TASK_ALL_WORK_STATUS_FLAG, workScopeOf } from "@/lib/tasks/status-choices";
 import { TASK_ASSIGN_TO_FLAG, TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
@@ -859,6 +860,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <CanDeleteProvider allowed={can(session.roles, "records.delete", session.permissions)}>
     <FirmFlagsProvider flags={{
       ...Object.fromEntries(TASK_FORM_FLAGS.map((k) => [k, license.featureFlags?.[k] === true])),
+      [ENTRY_STATUS_FLAG]: license.featureFlags?.[ENTRY_STATUS_FLAG] === true,
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
       [TASK_ALL_WORK_STATUS_FLAG]: workScopeOf(license.featureFlags) === "all",
       [NOMINEE_FOUR_ID_TYPES_FLAG]: license.featureFlags?.[NOMINEE_FOUR_ID_TYPES_FLAG] === true,
