@@ -2,7 +2,8 @@
  * Changing a task's status from the Tasks list and its Sheet view (We Care, 2026-12-31; flags
  * `taskListStatus` and `taskSheetView`). Both offer exactly what the task page's Status box offers:
  * the plain statuses, or a Financial task's work steps where the firm has them (lib/tasks/work-status).
- * With `taskAllWorkStatus` every other task offers the plain statuses AND the steps.
+ * With `taskAllWorkStatus` every other task offers the steps beside Open, Completed and Cancelled:
+ * In Process stands in for In Progress, and Blocked is not offered.
  * Plain module, safe on both sides.
  */
 import {
@@ -40,9 +41,13 @@ export function statusBoxOf(t: TaskLike, scope: WorkScope): { value: string; opt
   if (scope === "none" || (!financial && scope !== "all")) return { value: t.status, options: [...PLAIN_STATUSES] };
   if (!financial) {
     // Beside the plain statuses, the steps. "Rejected" is Financial's: it shows only where it already stands.
+    // In Process is this firm's word for In Progress, so one replaces the other. Blocked is not
+    // offered either: it shows only where the CRM put the task there (a "Need information" question).
     const step = stepShown(t);
+    const value = step ?? (t.status === "in_progress" ? "in_process" : t.status);
+    const plain = PLAIN_STATUSES.filter((p) => p.value !== "in_progress" && (p.value !== "blocked" || value === "blocked"));
     const added = WORK_STATUSES.filter((w) => w.key !== "rejected" || step === "rejected").map((w) => ({ value: w.key, label: w.label }));
-    return { value: step ?? t.status, options: [...PLAIN_STATUSES, ...added] };
+    return { value, options: [...plain, ...added] };
   }
   const value = workStatusOf(t);
   const steps = WORK_STATUSES.map((w) => ({ value: w.key, label: w.label }));

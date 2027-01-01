@@ -421,8 +421,8 @@ function byNameOf(w: WcaRow, hits: AinaClient[]): AinaClient | null {
   return near.length === 1 ? near[0] : null;
 }
 
-export type AinaClient = { id: string; name: string; pan: string | null; phone: string | null; email: string | null; dob: string | null; rm_id: string | null; branch_id: string | null };
-export type ClientMatch = { client: AinaClient; how: "PAN" | "name + mobile" | "name + date of birth" | "name + email" | "only client with the name" } | { why: string };
+export type AinaClient = { id: string; name: string; pan: string | null; phone: string | null; email: string | null; dob: string | null; rm_id: string | null; branch_id: string | null; zoho?: string | null };
+export type ClientMatch = { client: AinaClient; how: "Zoho record" | "PAN" | "name + mobile" | "name + date of birth" | "name + email" | "only client with the name" } | { why: string };
 
 /**
  * Which Aina client each WCA client is. PAN decides when both have one: two
@@ -481,12 +481,27 @@ export type ClientFind = (Extract<ClientMatch, { client: AinaClient }> & { trash
  * live client has it. Two that fit are left for a person: never a new record.
  * Where several live clients carry the PAN and none has the name, the one in the
  * Trash with both is the one (a firm whose owner is still a client).
+ *
+ * The Zoho record a client came from (`zoho_id` in the file) beats all of it: it
+ * is an id, not a guess. Only a PAN that says otherwise is stronger.
  */
 export function findWcaClients(wca: WcaRow[], live: AinaClient[], trashed: AinaClient[]): Map<string, ClientFind> {
   const inBook = matchWcaClients(wca, live), inTrash = matchWcaClients(wca, trashed);
   const out = new Map<string, ClientFind>();
+  const byZoho = (list: AinaClient[]) => {
+    const m = new Map<string, AinaClient | null>();
+    for (const c of list) if (c.zoho) m.set(c.zoho, m.has(c.zoho) ? null : c);
+    return (w: WcaRow) => {
+      const c = m.get(txt(w.zoho_id)), pan = cleanPan(w.pan_no);
+      return c && !(pan && cleanPan(c.pan) && cleanPan(c.pan) !== pan) ? c : null;
+    };
+  };
+  const zohoLive = byZoho(live), zohoTrash = byZoho(trashed);
   for (const w of wca) {
     const id = txt(w.id), a = inBook.get(id)!, b = inTrash.get(id)!;
+    const here = zohoLive(w), gone = zohoTrash(w);
+    if (here) { out.set(id, { client: here, how: "Zoho record", trashed: false }); continue; }
+    if (gone && !("client" in a && a.how !== "only client with the name")) { out.set(id, { client: gone, how: "Zoho record", trashed: true }); continue; }
     const both = "client" in b && b.how === "PAN" && personKey(b.client.name) === personKey(w.client_name);
     const sure = "client" in b && b.how !== "only client with the name";
     if ("client" in a) {

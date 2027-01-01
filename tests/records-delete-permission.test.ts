@@ -116,8 +116,8 @@ describe("which requests need it", () => {
 
   it("every bulk route that can delete checks it", () => {
     const bulk = routes()
-      // Goals' "delete" is Archive and meetings' is cancel.
-      .filter((f) => /[\\/]bulk[\\/]route\.ts$/.test(f) && !/super-admin|[\\/](goals|review-meetings)[\\/]/.test(f))
+      // Goals' "delete" is Archive.
+      .filter((f) => /[\\/]bulk[\\/]route\.ts$/.test(f) && !/super-admin|[\\/]goals[\\/]/.test(f))
       .filter((f) => /z\.(enum\(\[[^\]]*|literal\()"(delete|purge|trash)"/.test(readFileSync(f, "utf8")));
     expect(bulk.length).toBeGreaterThanOrEqual(8);
     for (const f of bulk) expect(readFileSync(f, "utf8"), urlOf(f)).toMatch(/requireRecordDelete\(session\)/);

@@ -497,8 +497,10 @@ export default async function TasksPage({
                 label: "Status",
                 options: [
                   { value: "open", label: "Open" },
-                  { value: "in_progress", label: "In progress" },
-                  { value: "blocked", label: "Blocked" },
+                  // We Care: In Process stands for In Progress, and Blocked is not offered.
+                  ...(workScopeOf(tenantFlags) === "all"
+                    ? [{ value: "in_progress", label: "In Process" }]
+                    : [{ value: "in_progress", label: "In progress" }, { value: "blocked", label: "Blocked" }]),
                   { value: "completed", label: "Completed" },
                   { value: "cancelled", label: "Cancelled" },
                 ],

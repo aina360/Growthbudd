@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Circle, ExternalLink, Download, Loader2, Plus, Trash2, Paperclip, Upload } from "lucide-react";
 import { useCanDelete } from "@/components/common/CanDelete";
 import { DownloadButton } from "@/components/common/SecureLinkButtons";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { FileDrop } from "@/components/ui/FileDrop";
@@ -21,6 +22,7 @@ import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
 import { checklistFor, DOC_LABEL } from "@/lib/insurance/claim-checklist";
 import { POLICY_FILE_ACCEPT } from "@/lib/insurance/policy-care/core";
+import type { ZohoPolicyFile } from "@/lib/insurance/policy-care/zoho-files";
 import { messageOf, send } from "./commission/api";
 
 type ClaimDoc = { name: string; docType?: string; url?: string; uploadedAt?: string; fileId?: string; size?: number };
@@ -35,6 +37,7 @@ export function ClaimDocuments({
   claimType,
   policyType,
   claimMode,
+  zoho = [],
   linksOnly = false,
   uploads = false,
   canWrite = true,
@@ -44,6 +47,8 @@ export function ClaimDocuments({
   claimType?: string;
   policyType?: string;
   claimMode?: string;
+  /** Kept with the client, copied from this claim's Zoho record. */
+  zoho?: ZohoPolicyFile[];
   /** The claim process ticks the papers itself, so this lists only the files. */
   linksOnly?: boolean;
   /** Files can be stored on the claim (insuranceClaimProcess). */
@@ -194,7 +199,7 @@ export function ClaimDocuments({
       </ul>}
 
       {/* Current documents */}
-      {docs.length > 0 && (
+      {docs.length + zoho.length > 0 && (
         <ul className="space-y-2 mb-4">
           {docs.map((d, i) => (
             <li
@@ -234,6 +239,14 @@ export function ClaimDocuments({
                   <Trash2 className="size-4" />
                 </button>
               )}
+            </li>
+          ))}
+          {zoho.map((f) => (
+            <li key={f.id} className="flex items-center gap-3 rounded-lg border border-border/70 bg-background px-3 py-2 text-sm">
+              <Paperclip className="size-4 text-muted-foreground shrink-0" />
+              <div className="min-w-0 flex-1 truncate font-medium" title={f.name}>{f.name}</div>
+              <Badge>From Zoho</Badge>
+              <DownloadButton url={`${files}/${f.id}`} filename={f.name} className="btn-icon" title="Download" ariaLabel={`Download ${f.name}`}><Download className="size-4" /></DownloadButton>
             </li>
           ))}
         </ul>

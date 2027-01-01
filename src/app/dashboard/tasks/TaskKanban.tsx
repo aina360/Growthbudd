@@ -17,6 +17,7 @@ import { formatDate } from "@/lib/format";
 import { isPastDue } from "@/lib/tasks/due";
 import { CollaboratorCount } from "@/components/tasks/CollaboratorNames";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { TASK_ALL_WORK_STATUS_FLAG } from "@/lib/tasks/status-choices";
 import { TASK_BOARD_BLOCKED_LAST_FLAG, orderBoardColumns } from "@/lib/tasks/board-order";
 
 interface TaskRow {
@@ -133,7 +134,12 @@ export function TaskKanban({ initialRows, currentUserId, showPan = false }: { in
 
   // Akshar Invest: Blocked stands after Completed (lib/tasks/board-order.ts).
   const blockedLast = useFirmFlag(TASK_BOARD_BLOCKED_LAST_FLAG);
-  const grouped = orderBoardColumns(COLUMNS, blockedLast).map((c) => ({ ...c, items: rows.filter((r) => r.task.status === c.key) }));
+  // We Care: In Process stands for In Progress, and Blocked is not a column to drag into. A task
+  // the CRM itself blocked (a "Need information" question) still shows, under its own column.
+  const allSteps = useFirmFlag(TASK_ALL_WORK_STATUS_FLAG);
+  const grouped = orderBoardColumns(COLUMNS, blockedLast)
+    .map((c) => ({ ...c, label: allSteps && c.key === "in_progress" ? "In Process" : c.label, items: rows.filter((r) => r.task.status === c.key) }))
+    .filter((c) => !(allSteps && c.key === "blocked" && !c.items.length));
 
   return (
     <>

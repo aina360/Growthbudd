@@ -196,6 +196,7 @@ export async function setAttachmentJob(
         last_error = NULL,
         updated_at = now()
     `);
+    if (action === "rescan") await reopenInsurance(tx, tenantId);
     if (action === "retry") {
       await tx.execute(sql`
         UPDATE zoho_attachments SET status = 'pending', attempts = 0, reason = NULL, updated_at = now()
@@ -268,6 +269,29 @@ async function ainaByZohoId(tx: Tx, tenantId: string, ids: string[]) {
      WHERE tenant_id = ${tenantId}::uuid AND custom_fields->>'cf_zoho_record_id' = ANY(${arr(ids)}::text[])
   `))) leads.set(r.z, r.id);
   return { clients, leads };
+}
+
+/** Zoho's insurance records, which Aina keeps as policies and claims that name the record they came from. */
+const INSURANCE_MODULES = ["Insurance", "WCA_Insurance", "WCFW_Claim", "Personal_Claim"];
+
+/** Whose a Zoho insurance record is when Zoho itself does not say: the client its policy or claim stands under here. */
+export async function clientOfImported(tx: Tx, tenantId: string, zohoId: string): Promise<string | null> {
+  const like = `%#${zohoId}%`;
+  const found = rowsOf(await tx.execute(sql`
+    SELECT i.id FROM investors i WHERE i.tenant_id = ${tenantId}::uuid AND i.merged_into_id IS NULL AND i.id IN (
+      SELECT investor_id FROM insurance_policies WHERE tenant_id = ${tenantId}::uuid AND remarks LIKE ${like}
+      UNION SELECT investor_id FROM insurance_claims WHERE tenant_id = ${tenantId}::uuid AND comments LIKE ${like}) LIMIT 2
+  `));
+  return found.length === 1 ? String(found[0].id) : null;
+}
+
+/** Files left behind because their policy or claim was not in Aina yet, and now is: they are looked at again. */
+export async function reopenInsurance(tx: Tx, tenantId: string): Promise<void> {
+  await tx.execute(sql`
+    UPDATE zoho_attachments a SET status = 'pending', attempts = 0, reason = NULL, updated_at = now()
+     WHERE a.tenant_id = ${tenantId}::uuid AND a.status = 'skipped' AND a.target_id IS NULL AND a.reason LIKE '% with no client in Aina'
+       AND a.parent_module IN (${sql.join(INSURANCE_MODULES.map((m) => sql`${m}`), sql`, `)})
+  `);
 }
 
 async function savePlacement(tenantId: string, parent: string, p: Placement): Promise<void> {
@@ -377,8 +401,9 @@ async function placeParents(ctx: Ctx): Promise<void> {
       const known = await withTenant(ctx.tenantId, (tx) => ainaByZohoId(tx, ctx.tenantId, ids));
       const client = ids.map((i) => known.clients.get(i)).find(Boolean);
       const lead = ids.map((i) => known.leads.get(i)).find(Boolean);
+      const imported = !client && !lead && INSURANCE_MODULES.includes(m) ? await withTenant(ctx.tenantId, (tx) => clientOfImported(tx, ctx.tenantId, p)) : null;
       const label = recordLabel(m, rec);
-      if (client) await savePlacement(ctx.tenantId, p, { module: m, targetType: "investor", targetId: client, label });
+      if (client || imported) await savePlacement(ctx.tenantId, p, { module: m, targetType: "investor", targetId: client ?? imported!, label });
       else if (lead) await savePlacement(ctx.tenantId, p, { module: m, targetType: "lead", targetId: lead, label });
       else await savePlacement(ctx.tenantId, p, { module: m, skip: `${moduleLabel(m)} with no client in Aina` });
     }

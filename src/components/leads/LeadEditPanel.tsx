@@ -21,6 +21,7 @@ import { leadSourceLabel } from "@/lib/leads/sources";
 import { LEAD_TYPE_KEYS, LEAD_TYPE_LABELS } from "@/lib/leads/conversion";
 import { panProblem } from "@/lib/leads/pan-field";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { RmSelector } from "@/components/common/RmSelector";
 import { LEAD_EDIT_EVENT } from "@/components/leads/LeadEditAssign";
 import { ProductOptions } from "@/components/leads/insurance/ProductOptions";
 import { INSURANCE_LEADS_FLAG, POLICY_NATURES } from "@/lib/insurance/leads/core";
@@ -45,7 +46,15 @@ const SOURCES = [
   ["manual", "Manual"],
 ] as const;
 
-export function LeadEditPanel({ lead }: { lead: any }) {
+export function LeadEditPanel({ lead, ownerName = null, canReassign = false, keepsLead = true }: {
+  lead: any;
+  /** The assigned RM's name. */
+  ownerName?: string | null;
+  /** May this person hand the lead to someone else (lib/leads/assign-rule, as the API asks)? */
+  canReassign?: boolean;
+  /** False for someone who sees only their own leads: once given away it is no longer theirs to open. */
+  keepsLead?: boolean;
+}) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -55,6 +64,7 @@ export function LeadEditPanel({ lead }: { lead: any }) {
 
   const fromLead = () => ({
     name: lead.name ?? "",
+    ownerId: lead.ownerId ?? "",
     leadType: lead.leadType ?? "",
     insuranceProduct: lead.insuranceProduct ?? "",
     policyNature: lead.policyNature ?? "New",
@@ -103,6 +113,8 @@ export function LeadEditPanel({ lead }: { lead: any }) {
       if (badPan) { setErr(badPan); return; }
       const payload: any = {
         name: form.name,
+        // Sent only when changed, so a save never undoes someone else's reassignment.
+        ...(canReassign && form.ownerId && form.ownerId !== (lead.ownerId ?? "") ? { ownerId: form.ownerId } : {}),
         leadType: form.leadType || null,
         email: form.email || "",
         phone: form.phone || undefined,
@@ -135,7 +147,8 @@ export function LeadEditPanel({ lead }: { lead: any }) {
         return;
       }
       setEditing(false);
-      router.refresh();
+      if (payload.ownerId && !keepsLead) router.push("/dashboard/leads");
+      else router.refresh();
     } finally {
       setBusy(false);
     }
@@ -203,6 +216,17 @@ export function LeadEditPanel({ lead }: { lead: any }) {
               />
             ) : (
               <span className="font-medium">{lead.name}</span>
+            )}
+          </Row>
+
+          <Row label="Assigned RM">
+            {editing && canReassign ? (
+              <RmSelector value={form.ownerId} onChange={(id) => set("ownerId", id ?? "")} allowClear={false} placeholder="Choose an RM" className="w-full text-sm" />
+            ) : (
+              <span>
+                {ownerName ?? "—"}
+                {editing && <span className="ml-2 text-xs text-muted-foreground">Only someone who can edit all leads can reassign it.</span>}
+              </span>
             )}
           </Row>
 

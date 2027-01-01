@@ -115,6 +115,24 @@ describe("matching a client", () => {
   });
 });
 
+describe("the Zoho record a client came from", () => {
+  const who = (id: string, o: Partial<AinaClient> = {}): AinaClient => ({ id, name: "Ravi Shah", pan: null, phone: null, email: null, dob: null, rm_id: null, branch_id: null, ...o });
+  const find = (w: Record<string, unknown>, live: AinaClient[], trash: AinaClient[] = []) => findWcaClients([{ id: 1, client_name: "Ravi Shah", zoho_id: "900", ...w }], live, trash).get("1");
+
+  it("says who it is, whatever the names", () => {
+    expect(find({}, [who("a"), who("b", { zoho: "900" })])).toMatchObject({ client: { id: "b" }, how: "Zoho record", trashed: false });
+    expect(find({ client_name: "R. Shah (HUF)" }, [who("a"), who("b", { zoho: "900" })])).toMatchObject({ client: { id: "b" } });
+  });
+  it("gives way to a different PAN, and to nobody when two carry it", () => {
+    expect(find({ pan_no: "ABCPS1234F" }, [who("a", { pan: "ABCPS1234F" }), who("b", { pan: "ZZZPS1234F", zoho: "900" })])).toMatchObject({ client: { id: "a" }, how: "PAN" });
+    expect(find({}, [who("a", { zoho: "900" }), who("b", { zoho: "900" })])).toEqual({ why: "several clients have this name" });
+  });
+  it("finds the one in the Trash only when no live client is surely them", () => {
+    expect(find({}, [who("a")], [who("t", { zoho: "900" })])).toMatchObject({ client: { id: "t" }, trashed: true });
+    expect(find({ mobile: "9825011111" }, [who("a", { phone: "9825011111" })], [who("t", { zoho: "900" })])).toMatchObject({ client: { id: "a" }, trashed: false });
+  });
+});
+
 describe("a name written another way", () => {
   const who = (id: string, name: string, o: Partial<AinaClient> = {}): AinaClient => ({ id, name, pan: null, phone: null, email: null, dob: null, rm_id: null, branch_id: null, ...o });
   const one = (w: Record<string, unknown>, aina: AinaClient[]) => matchWcaClients([{ id: 1, ...w }], aina).get("1");
@@ -278,5 +296,34 @@ describe.skipIf(!TEST_DB)("the import on a database", () => {
     expect((await rows(`SELECT rm_id FROM investors WHERE id = '${asha}'`))[0].rm_id).toBe(U);
     expect((await run(false, his)).policies).toMatchObject({ created: 0, keptAsEdited: 0, already: 2 });
     expect(await holders()).toEqual([ravi, ravi, ravi, ravi]);
+  });
+
+  it("moves a policy and its claim to the client the file names, and says so once", async () => {
+    const joined = crypto.randomUUID(), rmA = crypto.randomUUID(), rmB = crypto.randomUUID(), own = crypto.randomUUID();
+    await rows(`INSERT INTO users (id, tenant_id, email, name, status) VALUES ('${rmA}', '${T}', 'a@example.com', 'Rm One', 'active'), ('${rmB}', '${T}', 'b@example.com', 'Rm Two', 'active')`);
+    await rows(`INSERT INTO investors (id, tenant_id, rm_id, name, email, custom_fields) VALUES
+      ('${joined}', '${T}', '${rmA}', 'Joined Works', 'same@example.com', '{"cf_zoho_record_id":"700"}'), ('${own}', '${T}', '${rmB}', 'Leela Nair', 'same@example.com', '{"cf_zoho_record_id":"701"}')`);
+    const d = (client: number): WcaExport => ({ ...data,
+      clients: [{ id: 70, client_name: "Joined Works", zoho_id: "700" }, { id: 71, client_name: "Leela Nair", zoho_id: "701" }],
+      policies: [policy({ id: 70, client_id: client, insured_name: "Leela Nair", policy_number: "P/70", assigned_to: "Nobody Yet" }), policy({ id: 71, client_id: client, insured_name: "Leela Nair", policy_number: "P/71", assigned_to: "Rm One" })],
+      claims: [{ id: 70, client_id: client, policy_id: 70, status: "Pending", claim_amount: 10, owner: "Rm One" }] });
+    await run(false, d(70));
+    // A person has worked on one of them since: it still goes to the right client, with their words.
+    await rows(`UPDATE insurance_policies SET remarks = 'Mine', updated_at = now() + interval '1 minute' WHERE tenant_id = '${T}' AND policy_number = 'P/71'`);
+    const state = () => rows(`SELECT policy_number AS no, investor_id AS client, sold_by_user_id AS seller, remarks, updated_at > created_at AS edited FROM insurance_policies WHERE tenant_id = '${T}' AND policy_number IN ('P/70', 'P/71') ORDER BY 1`);
+    const before = await state();
+    expect(before.map((b) => [b.client, b.seller])).toEqual([[joined, rmA], [joined, rmA]]);
+
+    const preview = await run(true, d(71));
+    expect([preview.policies, preview.claims]).toMatchObject([{ created: 0, moved: 2, keptAsEdited: 1, skipped: 0 }, { created: 0, moved: 1 }]);
+    expect(await state()).toEqual(before);
+
+    await run(false, d(71));
+    // P/70 waits for its owner, so it stands with the new client's RM; P/71 stays with its seller.
+    expect(await state()).toEqual([{ ...before[0], client: own, seller: rmB }, { ...before[1], client: own }]);
+    expect(await rows(`SELECT investor_id AS client, proposer_name AS name, rm_id AS rm FROM insurance_claims WHERE tenant_id = '${T}' AND details->>'wcaId' = '70'`)).toEqual([{ client: own, name: "Leela Nair", rm: rmA }]);
+    expect((await rows(`SELECT held_by FROM waiting_owners w JOIN insurance_policies p ON p.id = w.record_id WHERE p.tenant_id = '${T}' AND p.policy_number = 'P/70'`))[0].held_by).toBe(rmB);
+    expect((await rows(`SELECT count(*)::int n FROM audit_log WHERE tenant_id = '${T}' AND action IN ('insurance.policy_client_corrected', 'insurance.claim_client_corrected')`))[0].n).toBe(3);
+    expect((await run(false, d(71))).policies).toMatchObject({ created: 0, updated: 0, moved: 0, already: 1, keptAsEdited: 1 });
   });
 });

@@ -18,7 +18,6 @@ import { BulkTable, type BulkColumn, type BulkAction } from "@/components/common
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Pager } from "@/components/common/Pager";
 import { useToast } from "@/components/ui/Toast";
-import { DeleteMeetingButton } from "./DeleteMeetingButton";
 import { RowActions } from "@/components/common/RowActions";
 import { MEETING_STATUS_CHOICES, statusOptions } from "@/lib/review-meetings/status-choices";
 
@@ -144,18 +143,23 @@ function actionsFor(rmOptions: { value: string; label: string }[]): BulkAction[]
   return [
     { kind: "status", label: "Set status", options: statusOptions(MEETING_STATUS_CHOICES) },
     ...(rmOptions.length ? [{ kind: "assign", label: "Reassign RM", options: rmOptions } as BulkAction] : []),
+    { kind: "delete" },
   ];
 }
 
 const cancelColumn: BulkColumn<Row> = {
   key: "cancel", header: "", thClass: "text-right py-2 w-28", tdClass: "py-2.5 pr-3 text-right whitespace-nowrap",
-  // Cancel a meeting that was called off; delete one keyed by mistake (a
-  // completed one only where the firm allows it: lib/review-meetings/delete-rule).
+  // Cancel a meeting that was called off; Delete (in the ⋯ menu) removes it for good.
   render: (m) => (
     <span className="inline-flex items-center justify-end gap-0.5">
       <CancelMeetingButton id={m.id} disabled={!CANCELLABLE.has(m.status)} />
-      <DeleteMeetingButton id={m.id} status={m.status} />
-      <RowActions itemLabel="meeting" items={[{ label: "Clone", href: `/dashboard/review-meetings/new?clone=${m.id}` }]} />
+      <RowActions
+        itemLabel="meeting"
+        items={[{ label: "Clone", href: `/dashboard/review-meetings/new?clone=${m.id}` }]}
+        deleteUrl={`/api/review-meetings/${m.id}/purge`}
+        permanent
+        confirmNote="Its notes and action items go with it; tasks already made from the action items stay."
+      />
     </span>
   ),
 };

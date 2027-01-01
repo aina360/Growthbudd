@@ -99,11 +99,11 @@ import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
 import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
+import { TASK_ALL_WORK_STATUS_FLAG, workScopeOf } from "@/lib/tasks/status-choices";
 import { TASK_ASSIGN_TO_FLAG, TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
 import { TASK_FORM_FLAGS } from "@/lib/tasks/request-flags";
 import { NO_FOLLOW_UP_MEETING_FLAG } from "@/lib/review-meetings/type-choices";
 import { MEETING_REMINDERS_FLAG } from "@/lib/review-meetings/reminders";
-import { MEETING_DELETE_FLAG } from "@/lib/review-meetings/delete-rule";
 import { CLIENT_GSTIN_FLAG } from "@/lib/investors/client-types";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
 import { SeesAmountsProvider } from "@/components/common/SeesAmounts";
@@ -860,6 +860,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <FirmFlagsProvider flags={{
       ...Object.fromEntries(TASK_FORM_FLAGS.map((k) => [k, license.featureFlags?.[k] === true])),
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
+      [TASK_ALL_WORK_STATUS_FLAG]: workScopeOf(license.featureFlags) === "all",
       [NOMINEE_FOUR_ID_TYPES_FLAG]: license.featureFlags?.[NOMINEE_FOUR_ID_TYPES_FLAG] === true,
       [COMMISSION_FLOW_FLAG]: license.featureFlags?.[COMMISSION_FLOW_FLAG] === true,
       [POLICY_CARE_FLAG]: license.featureFlags?.[POLICY_CARE_FLAG] === true,
@@ -879,7 +880,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [TASK_TIMES_FLAG]: license.featureFlags?.[TASK_TIMES_FLAG] === true,
       [TASK_ASSIGN_TO_FLAG]: license.featureFlags?.[TASK_ASSIGN_TO_FLAG] === true,
       [TASK_CLEAR_DESCRIPTION_FLAG]: license.featureFlags?.[TASK_CLEAR_DESCRIPTION_FLAG] === true,
-      [MEETING_DELETE_FLAG]: license.featureFlags?.[MEETING_DELETE_FLAG] === true,
       [MEETING_REMINDERS_FLAG]: license.featureFlags?.[MEETING_REMINDERS_FLAG] === true,
       [CLIENT_GSTIN_FLAG]: license.featureFlags?.[CLIENT_GSTIN_FLAG] === true,
       [NO_FOLLOW_UP_MEETING_FLAG]: license.featureFlags?.[NO_FOLLOW_UP_MEETING_FLAG] === true,

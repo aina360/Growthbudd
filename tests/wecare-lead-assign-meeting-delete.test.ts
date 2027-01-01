@@ -1,10 +1,9 @@
-/** Firm flags leadAssign and meetingDelete (We Care Freedom Wealth, 2027-01-01): an RM hands over a lead; any meeting can be deleted. */
+/** Flag leadAssign (We Care Freedom Wealth, 2027-01-01): an RM hands over a lead. Any meeting can be deleted, at every firm. */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type SQL } from "drizzle-orm";
 import { mayChangeLeadOwner } from "@/lib/leads/assign-rule";
-import { meetingHasRecord } from "@/lib/review-meetings/delete-rule";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const now = vi.hoisted(() => ({ session: null as any, flags: {} as Record<string, boolean> }));
@@ -21,13 +20,6 @@ describe("who may give a lead to someone else", () => {
     expect(mayChangeLeadOwner({ editsAll: false, editsOwn: true, flag: false })).toBe(false);
     expect(mayChangeLeadOwner({ editsAll: false, editsOwn: true, flag: true })).toBe(true);
     expect(mayChangeLeadOwner({ editsAll: false, editsOwn: false, flag: true })).toBe(false);
-  });
-});
-
-describe("a meeting with a record of what happened", () => {
-  it("is a completed one, or one with an outcome, notes or action items", () => {
-    expect(meetingHasRecord({ status: "scheduled", meetingNotes: "  ", actionItems: [] })).toBe(false);
-    for (const m of [{ status: "completed" }, { outcome: "won" }, { meetingNotes: "x" }, { outcomeNotes: "x" }, { actionItems: [{}] }]) expect(meetingHasRecord(m)).toBe(true);
   });
 });
 
@@ -102,12 +94,10 @@ describe.skipIf(!TEST_DB)("through the routes, on a database", () => {
     expect((await ownerOf(id)).owner_id).toBe(MATE);
   });
 
-  it("deletes a completed meeting only with the switch, and only one's own", async () => {
+  it("deletes a completed meeting at any firm, and only one's own", async () => {
     as(RM);
     const mine = await newMeeting(RM), theirs = await newMeeting(MATE);
     now.flags = {};
-    expect([await del(mine), await there(mine)]).toEqual([409, true]);
-    now.flags = { meetingDelete: true };
     expect([await del(theirs), await there(theirs)]).toEqual([403, true]);
     expect([await del(mine), await there(mine)]).toEqual([200, false]);
     const [a] = await q(sql`SELECT before->>'meetingNotes' AS n FROM audit_log WHERE entity_id = ${mine} AND action = 'review_meeting.delete'`);
