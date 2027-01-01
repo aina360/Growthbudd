@@ -182,7 +182,8 @@ export async function GET(req: NextRequest) {
           .select()
           .from(investors)
           .where(where as any)
-          .orderBy(dir(sortCol))
+          // The id settles ties, or a page could repeat a client and skip another.
+          .orderBy(dir(sortCol), investors.id)
           .limit(limit)
           .offset(offset);
 

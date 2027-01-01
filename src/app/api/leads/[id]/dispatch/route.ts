@@ -15,7 +15,7 @@ import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap } from "@/lib/auth/rbac";
+import { loadEditableLead, requireLeadEdit } from "@/lib/leads/access";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { handleApiError } from "@/lib/api/error-handler";
 import { templates, templateVersions, leads } from "@/db/schema";
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const session = await requireSession();
     // Messaging a prospect is a lead-facing action — gate it the same way an
     // edit to the lead would be.
-    requireCap(session.roles, "lead.edit.assigned", session.permissions);
+    requireLeadEdit(session);
     await assertActiveLicense(session.tenantId, session.roles);
     const { id } = await params;
 
@@ -81,12 +81,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // Bad input is the caller's problem, not a server fault — resolve first and
     // map to a real status code, rather than throwing into a generic 500.
     const result = await withTenant(session.tenantId, async (tx) => {
-      const [lead] = await tx
-        .select()
-        .from(leads)
-        .where(and(eq(leads.id, id), eq(leads.tenantId, session.tenantId)))
-        .limit(1);
-      if (!lead) return { error: "Lead not found", status: 404 } as const;
+      const lead = await loadEditableLead(tx, session, id);
 
       // A lead has a single phone/email — no separate WhatsApp number.
       const recipient = channel === "email" ? (lead.email ?? "") : (lead.phone ?? "");

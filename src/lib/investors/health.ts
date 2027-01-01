@@ -119,7 +119,7 @@ export function clientHealth(
       key: "contact",
       label: "No contact recorded",
       deduction: 20,
-      why: "Set last_contact_at when you call/meet/WA the client",
+      why: "Log a call, meeting or WhatsApp with the client",
     });
     score -= 20;
   } else if (contactGap > 90) {

@@ -17,6 +17,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { leads, eventsOutbox, users } from "@/db/schema";
 import { canEditAllLeads, loadEditableLead, loadViewableLead } from "@/lib/leads/access";
 import { scoreFields } from "@/lib/leads/score";
+import { leadAmountInput } from "@/lib/leads/amount";
 import { transitionTo } from "@/lib/blueprints/engine";
 import {
   normalizeEmail,
@@ -144,6 +145,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           });
           if (!moved.ok) throw Object.assign(new Error(moved.reason ?? "The journey cannot move to that stage."), { status: 409 });
           patch.stageChangedAt = new Date();
+        }
+      }
+      // An amount already on file goes back as it is; a changed one must be a number.
+      if ("intendedAmount" in patch) {
+        if ((patch.intendedAmount ?? "") === (before.intendedAmount ?? "")) delete patch.intendedAmount;
+        else {
+          patch.intendedAmount = leadAmountInput(patch.intendedAmount);
+          // The pipeline reads expected_business_amount first, so it follows the edit.
+          if (before.expectedBusinessAmount != null) patch.expectedBusinessAmount = patch.intendedAmount;
         }
       }
       if (Object.prototype.hasOwnProperty.call(patch, "nextFollowUpAt")) {

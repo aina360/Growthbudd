@@ -1,3 +1,4 @@
+import { shortenKycNumbers } from "@/lib/onboarding/short-numbers";
 import { FileText, IdCard, Phone, MapPin, Landmark, IndianRupee } from "lucide-react";
 
 /**
@@ -47,7 +48,7 @@ export function KycDataViewer({
 }) {
   if (!kycData) return null;
 
-  const entries = Object.entries(kycData)
+  const entries = Object.entries(shortenKycNumbers(kycData))
     .filter(([, value]) => value != null && String(value).trim() !== "")
     .sort(([a], [b]) => a.localeCompare(b));
 

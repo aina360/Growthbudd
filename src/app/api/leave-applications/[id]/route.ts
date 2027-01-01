@@ -18,6 +18,7 @@ import { requireSession } from "@/lib/auth/session";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { leaveApplications, notifications, users } from "@/db/schema";
 import { leaveCancelCheck } from "@/lib/leave/cancel";
+import { leaveDates } from "@/lib/leave/words";
 import { indiaToday } from "@/lib/dashboards/system/period";
 
 export const dynamic = "force-dynamic";
@@ -75,7 +76,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           userId: before.employeeUserId,
           kind: "leave.decided",
           title: `Leave ${next}`,
-          body: `Your ${before.leaveType.replace(/_/g, " ")} leave (${before.fromDate}${before.toDate !== before.fromDate ? `–${before.toDate}` : ""}) was ${next}.${decisionNotes ? ` Note: ${decisionNotes}` : ""}`,
+          body: `Your ${before.leaveType.replace(/_/g, " ")} leave (${leaveDates(before.fromDate, before.toDate)}) was ${next}.${decisionNotes ? ` Note: ${decisionNotes}` : ""}`,
           linkUrl: "/dashboard/leave-applications?mine=1",
           severity: next === "approved" ? "success" : "warning",
           meta: { leave_id: id } as any,
@@ -92,7 +93,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         // when the applicant cancels an APPROVED leave, whoever approved it and
         // their reporting manager, who are still counting on the absence.
         const ownCancel = before.employeeUserId === session.userId;
-        const leaveText = `${before.leaveType.replace(/_/g, " ")} leave (${before.fromDate}${before.toDate !== before.fromDate ? `–${before.toDate}` : ""})`;
+        const leaveText = `${before.leaveType.replace(/_/g, " ")} leave (${leaveDates(before.fromDate, before.toDate)})`;
         let recipients: string[] = ownCancel ? [] : [before.employeeUserId];
         let applicantName = session.name;
         if (ownCancel && before.status === "approved") {

@@ -18,6 +18,14 @@ const EMAIL_RX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const str = (v: unknown) => (v == null ? "" : String(v).trim());
 const masked = (v: string) => v.includes("*");
 
+/** What is wrong with a figure, if anything. Commas and ₹ are fine; words were counted as 0. */
+function figure(v: unknown): string | null {
+  const t = str(v).replace(/[₹,\s]/g, "");
+  if (!t) return null;
+  const x = Number(t);
+  return !Number.isFinite(x) ? "Enter a number" : x < 0 ? "Cannot be negative" : null;
+}
+
 function indiaToday(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 }
@@ -62,15 +70,20 @@ export function checkDiscovery(d: DiscoveryData, opts?: { today?: string }): Dis
   if (dep && (!/^\d+$/.test(dep) || Number(dep) > 20)) e["identification.dependents"] = "Enter a whole number";
 
   for (const [k, v] of Object.entries(d.expenses ?? {})) {
-    if (Number(v) < 0) e[`expenses.${k}`] = "Cannot be negative";
+    const bad = figure(v);
+    if (bad) e[`expenses.${k}`] = bad;
   }
   for (const k of ["estimatedTax", "annualLoanEmis", "annualInsurancePremiums"] as const) {
-    if (Number((d.surplusInputs as any)?.[k]) < 0) e[`surplusInputs.${k}`] = "Cannot be negative";
+    const bad = figure((d.surplusInputs as any)?.[k]);
+    if (bad) e[`surplusInputs.${k}`] = bad;
   }
   for (const [list, fields] of Object.entries(MONEY_LISTS)) {
     const rows = ((d as any)[list] ?? []) as Record<string, unknown>[];
     rows.forEach((r, i) => {
-      for (const f of fields) if (Number(r?.[f]) < 0) e[`${list}.${i}.${f}`] = "Cannot be negative";
+      for (const f of fields) {
+        const bad = figure(r?.[f]);
+        if (bad) e[`${list}.${i}.${f}`] = bad;
+      }
     });
   }
   (d.goals ?? []).forEach((g, i) => {

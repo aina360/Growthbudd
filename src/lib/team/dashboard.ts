@@ -17,6 +17,7 @@
 
 import { sql } from "drizzle-orm";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { leadAmountSql } from "@/lib/leads/amount";
 
 type Tx = { execute: (q: any) => Promise<{ rows: any[] }> };
 
@@ -50,8 +51,7 @@ export type TeamDashboard = {
 };
 
 // Parse the free-text lead "intended amount" into numeric rupees.
-const AMT = (col: string) =>
-  sql.raw(`COALESCE(SUM(NULLIF(regexp_replace(COALESCE(${col},''),'[^0-9.]','','g'),'')::numeric),0)`);
+const AMT = (col: string) => sql`COALESCE(SUM(${leadAmountSql(col)}),0)`;
 
 const OPEN_LEAD_STAGES = sql.raw(
   `stage NOT IN ('not_qualified','lost','not_interested','converted')`
@@ -225,10 +225,10 @@ export async function getTeamDashboard(
     await tx.execute(sql`
       SELECT owner_id,
         count(*) FILTER (WHERE converted_investor_id IS NULL AND ${OPEN_LEAD_STAGES})::int AS open_leads,
-        COALESCE(SUM(NULLIF(regexp_replace(COALESCE(intended_amount,''),'[^0-9.]','','g'),'')::numeric)
+        COALESCE(SUM(${leadAmountSql()})
           FILTER (WHERE converted_investor_id IS NULL AND ${OPEN_LEAD_STAGES}), 0) AS open_amt,
         count(*) FILTER (WHERE converted_at IS NOT NULL AND converted_at >= ${fromISO} AND converted_at < ${toEndISO})::int AS converted,
-        COALESCE(SUM(NULLIF(regexp_replace(COALESCE(intended_amount,''),'[^0-9.]','','g'),'')::numeric)
+        COALESCE(SUM(${leadAmountSql()})
           FILTER (WHERE converted_at IS NOT NULL AND converted_at >= ${fromISO} AND converted_at < ${toEndISO}), 0) AS converted_amt
       FROM leads WHERE owner_id IS NOT NULL
       GROUP BY owner_id

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FEATURE_FLAGS, sanitizeFeatureFlagOverride } from "@/config/feature-flags";
 import { TASK_CLIENT_COLUMN_FIRST_FLAG, clientColumnWidth } from "@/lib/tasks/client-column-first";
+import { taskColumns } from "@/lib/list-columns/task-columns";
 
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
 
@@ -23,8 +24,11 @@ describe("Client / Lead column first", () => {
     expect(read("src/app/dashboard/layout.tsx")).toContain("[TASK_CLIENT_COLUMN_FIRST_FLAG]");
     const list = read("src/app/dashboard/tasks/TaskList.tsx");
     expect(list).toContain("useFirmFlag(TASK_CLIENT_COLUMN_FIRST_FLAG)");
-    expect(list.match(/\{clientFirst && \(/g)?.length).toBe(2);
-    expect(list.match(/\{!clientFirst && \(/g)?.length).toBe(2);
+    // The page orders the columns by the switch, and the list draws header and rows in that order.
+    expect(read("src/app/dashboard/tasks/page.tsx")).toContain("taskColumns({ clientFirst, showPan, statusColumn })");
+    expect(list.match(/columns\.map\(/g)?.length).toBe(2);
+    expect(taskColumns({ clientFirst: true, showPan: true }).slice(0, 3).map((c) => c.key)).toEqual(["client", "pan", "title"]);
+    expect(taskColumns({ clientFirst: false, showPan: false }).slice(0, 2).map((c) => c.key)).toEqual(["title", "client"]);
   });
   it("is switched on by migration 0386 for ARN-173086 only", () => {
     const sql = read("drizzle/migrations/0386_shah_task_client_column_first.sql");

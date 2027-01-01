@@ -6,21 +6,29 @@
  * record's page applies here unchanged.
  */
 import { maskPan } from "@/lib/investors/pan-display";
-import { clientRequests, leadRequests } from "./cells";
+import { COMPLETING } from "@/lib/tasks/status-choices";
+import { clientRequests, leadRequests, type SheetRequest } from "./cells";
 import type { SheetModule } from "./core";
 import type { Row, SheetModel } from "./model";
+import { taskRequests } from "./tasks";
 
 /** Which cell a field of the API's body belongs to. */
 const CELL_OF: Record<string, string> = { address: "city", addressAsOpened: "city", reviewFrequencyDays: "reviewFrequency" };
 
-type Reply = { error?: string; code?: string; field?: string; issues?: Array<{ path?: Array<string | number> }>; conflicts?: Record<string, string>; by?: string | null };
+type Reply = { approvalStatus?: string; status?: string; error?: string; code?: string; field?: string; issues?: Array<{ path?: Array<string | number> }>; conflicts?: Record<string, string>; by?: string | null };
 
-export type RowResult = "saved" | "clash" | "refused" | "failed" | "signed_out";
+/** "approval": saved, but the task now waits for sign-off instead of completing. */
+export type RowResult = "saved" | "approval" | "clash" | "refused" | "failed" | "signed_out";
+
+function requestsOf(module: SheetModule, row: Row, to: Record<string, string>, was: Record<string, string>): SheetRequest[] {
+  if (module === "tasks") return taskRequests(row.id, to, row);
+  return (module === "leads" ? leadRequests : clientRequests)(row.id, to, was);
+}
 
 export async function saveRow(model: SheetModel, module: SheetModule, row: Row, send: typeof fetch = fetch): Promise<RowResult> {
   const { to, was } = model.changesOf(row);
   let result: RowResult = "saved";
-  const queue = (module === "leads" ? leadRequests : clientRequests)(row.id, to, was);
+  const queue = requestsOf(module, row, to, was);
   let again = false;
   for (let i = 0; i < queue.length; i++) {
     const q = queue[i];
@@ -32,7 +40,16 @@ export async function saveRow(model: SheetModel, module: SheetModule, row: Row, 
     }
     if (res.ok) {
       const sent = Object.fromEntries(q.keys.map((k) => [k, to[k]]));
-      model.saved(row, sent, sent.pan ? { ...sent, pan: maskPan(sent.pan) } : sent);
+      let shown = sent.pan ? { ...sent, pan: maskPan(sent.pan) as string } : sent;
+      // A task that needs approval is submitted, not completed: the status stays as it was.
+      if (module === "tasks" && COMPLETING.has(sent.status ?? "")) {
+        const j = (await res.json().catch(() => ({}))) as Reply;
+        if (j.approvalStatus === "pending" && j.status !== "completed") {
+          shown = { ...shown, status: row.was.status };
+          result = "approval";
+        }
+      }
+      model.saved(row, sent, shown);
       continue;
     }
     const j = (await res.json().catch(() => ({}))) as Reply;
@@ -71,7 +88,7 @@ export async function saveRow(model: SheetModel, module: SheetModule, row: Row, 
 export async function saveRows(
   model: SheetModel, module: SheetModule, rows: Row[], onEach: (done: number) => void, send: typeof fetch = fetch,
 ): Promise<Record<RowResult, number>> {
-  const out: Record<RowResult, number> = { saved: 0, clash: 0, refused: 0, failed: 0, signed_out: 0 };
+  const out: Record<RowResult, number> = { saved: 0, approval: 0, clash: 0, refused: 0, failed: 0, signed_out: 0 };
   const queue = [...rows];
   let done = 0;
   const lanes = module === "clients" && rows.some((r) => "rmId" in model.changesOf(r).to) ? 1 : 3;

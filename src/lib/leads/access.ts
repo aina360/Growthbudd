@@ -100,10 +100,13 @@ export function leadScopeSql(session: SessionUser, alias = "leads") {
   return seesInsuranceLeads(session) ? sql`(${own} OR ${insuranceLeadSql(alias)})` : own;
 }
 
-export async function loadEditableLead(tx: Tx, session: SessionUser, leadId: string) {
+/** A deleted lead keeps its row with this lost_reason; only Trash (lib/leads/restore.ts) may open it. */
+export const DELETED_LEAD = "__deleted__";
+
+export async function loadEditableLead(tx: Tx, session: SessionUser, leadId: string, opts?: { deleted?: boolean }) {
   requireLeadEdit(session);
   const [lead] = await tx.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, session.tenantId))).limit(1);
-  if (!lead) throw Object.assign(new Error("lead not found"), { status: 404 });
+  if (!lead || (lead.lostReason === DELETED_LEAD && !opts?.deleted)) throw Object.assign(new Error("lead not found"), { status: 404 });
   if (isBranchScoped(session)) {
     if (lead.branchId === session.branchId) return lead;
     throw Object.assign(new Error("forbidden: lead is in another branch"), { status: 403 });
@@ -116,7 +119,7 @@ export async function loadEditableLead(tx: Tx, session: SessionUser, leadId: str
 export async function loadViewableLead(tx: Tx, session: SessionUser, leadId: string) {
   requireLeadView(session);
   const [lead] = await tx.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, session.tenantId))).limit(1);
-  if (!lead) return null;
+  if (!lead || lead.lostReason === DELETED_LEAD) return null;
   if (isBranchScoped(session)) return lead.branchId === session.branchId ? lead : null;
   if (canViewAllLeads(session) || lead.ownerId === session.userId || (await isInsuranceLead(tx, session, leadId))) return lead;
   return null;

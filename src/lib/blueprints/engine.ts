@@ -424,6 +424,11 @@ export async function transitionTo(
     })
     .where(eq(leadBlueprintInstances.id, inst.id));
 
+  // A lost lead that moves on again is no longer lost: its reason goes with it.
+  if (stageDisposition(currentStageKey) === "lost" && disposition !== "lost") {
+    await tx.execute(sql`UPDATE leads SET lost_reason = NULL, lost_at = NULL WHERE id = ${leadId}::uuid AND tenant_id = ${tenantId}::uuid AND lost_reason IS DISTINCT FROM '__deleted__'`);
+  }
+
   // Mirror the new stage back onto leads.stage so the Kanban + filters + any
   // other consumer that still reads the legacy column stays in sync. Explicit
   // tenant_id predicate (not RLS-only) for defense-in-depth.

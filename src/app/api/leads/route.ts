@@ -27,20 +27,23 @@ import {
 } from "@/lib/leads/normalize";
 import { leads, eventsOutbox, tasks } from "@/db/schema";
 import { scoreFields } from "@/lib/leads/score";
+import { leadAmountInput } from "@/lib/leads/amount";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
 import { LEAD_PIPELINE_STAGE_VALUES } from "@/lib/leads/stages";
 import { WCFW_PIPELINE_STAGE_VALUES } from "@/lib/blueprints/wcfw-flow";
 import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
+import { dayTileSql, parseDayTile } from "@/lib/mobile/day-list";
 import { panInput } from "@/lib/leads/pan-field";
 import { LEAD_PRODUCTS, POLICY_NATURES } from "@/lib/insurance/leads/core";
 import { clientForLead } from "@/lib/insurance/leads/cross-sell";
 import { hasInsuranceLeads } from "@/lib/insurance/leads/service";
 import { leadFieldFilterConds } from "@/lib/leads/field-filters";
 import { fieldDefs } from "@/lib/mobile/list-filters";
-import { leadWhere } from "@/lib/metrics";
+import { leadOpenSql, leadWhere } from "@/lib/metrics";
 import { autoTasksOn } from "@/lib/tasks/auto";
 import { leadTeamStripEnabled } from "@/lib/leads/team-strip";
 import { teamCountChips } from "@/lib/mobile/team-counts";
+import { nameMatches, orPhoneMatches } from "@/lib/search/match";
 
 export const dynamic = "force-dynamic";
 
@@ -117,7 +120,7 @@ export async function GET(req: NextRequest) {
     };
     const createdFrom = g("created_from"), createdTo = g("created_to");
     const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
-    const sortKey = g("sort") === "recent" ? "recent" : "score";
+    const sortKey = g("sort") === "recent" ? "recent" : g("sort") === "created" ? "created" : "score";
     const dirSql = sql.raw(g("dir") === "asc" ? "ASC" : "DESC");
     const page = Math.max(1, Number(g("page") || "1") || 1);
     const limit = Math.min(400, Math.max(1, Number(g("limit") || "50") || 50));
@@ -136,7 +139,7 @@ export async function GET(req: NextRequest) {
           sql`leads.converted_investor_id IS NULL`,
           leadScopeSql(session, "leads"),
         ];
-        if (q) conds.push(sql`(leads.name ILIKE ${`%${q}%`} OR leads.phone ILIKE ${`%${q}%`} OR leads.email ILIKE ${`%${q}%`} OR leads.company_name ILIKE ${`%${q}%`} OR leads.insurance_product ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`);
+        if (q) conds.push(sql`(${nameMatches(sql`leads.name`, q)} OR leads.phone ILIKE ${`%${q}%`}${orPhoneMatches(sql`leads.phone`, q)} OR leads.email ILIKE ${`%${q}%`} OR leads.company_name ILIKE ${`%${q}%`} OR leads.insurance_product ILIKE ${`%${q}%`} OR users.name ILIKE ${`%${q}%`})`);
         if (stageFilter.length) conds.push(sql`leads.stage IN (${sql.join(stageFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (sourceFilter.length) conds.push(sql`leads.source IN (${sql.join(sourceFilter.map((v) => sql`${v}`), sql`, `)})`);
         if (ownerFilter.length && !wantTeam) conds.push(sql`leads.owner_id IN (${sql.join(ownerFilter.map((v) => sql`${v}::uuid`), sql`, `)})`);
@@ -144,11 +147,18 @@ export async function GET(req: NextRequest) {
         if (qf.unassigned) conds.push(sql`leads.owner_id IS NULL`);
         if (qf.hot) conds.push(sql`leads.score_band = 'hot'`);
         if (qf.stuck) conds.push(sql`COALESCE(leads.stage_changed_at, leads.updated_at, leads.created_at) < now() - interval '14 days'`);
-        if (qf.followup_today) conds.push(sql`leads.next_follow_up_at::date = current_date`);
+        // A lost lead has no follow-up left to do.
+        if (qf.followup_today || qf.followup_overdue) conds.push(leadOpenSql("leads"));
+        if (qf.followup_today) conds.push(sql`(leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`);
+        // The app Home's "Open Leads" (1) and "Follow-ups due" (due), by the rule of getOpenLeads (lib/metrics/leads).
+        if (g("open") === "1" || g("open") === "due") conds.push(leadOpenSql("leads"));
+        if (g("open") === "due") conds.push(sql`(leads.next_follow_up_at AT TIME ZONE 'Asia/Kolkata')::date <= (now() AT TIME ZONE 'Asia/Kolkata')::date`);
         if (qf.followup_overdue) conds.push(sql`leads.next_follow_up_at IS NOT NULL AND leads.next_follow_up_at < now()`);
         if (qf.new_week) conds.push(sql`leads.created_at >= now() - interval '7 days'`);
         if (isDate(createdFrom)) conds.push(sql`leads.created_at >= ${createdFrom}::date`);
         if (isDate(createdTo)) conds.push(sql`leads.created_at < (${createdTo}::date + interval '1 day')`);
+        const day = parseDayTile(g("my_day"), "leads");
+        if (day) conds.push(await dayTileSql(tx, session, day.tile, day.date, "leads"));
         // Every other lead field's filter, under the page's own keys (GET /api/mobile/filters lists them).
         const sp = Object.fromEntries(url.searchParams);
         const branchIds = csv(g("branch")).filter((v) => /^[0-9a-f-]{36}$/i.test(v));
@@ -161,7 +171,7 @@ export async function GET(req: NextRequest) {
           return { team: await teamCountChips(tx, session.tenantId, perPerson), rows: [], total: 0 };
         }
 
-        const orderBy = sortKey === "recent" ? sql`leads.updated_at ${dirSql}` : sql`leads.lead_score ${dirSql}, leads.updated_at DESC`;
+        const orderBy = sortKey === "recent" ? sql`leads.updated_at ${dirSql}, leads.id` : sortKey === "created" ? sql`leads.created_at ${dirSql}, leads.id` : sql`leads.lead_score ${dirSql}, leads.updated_at DESC, leads.id`;
 
         const totalRes = await tx.select({ c: sql<number>`count(*)::int` }).from(leads).leftJoin(users, eq(users.id, leads.ownerId)).where(whereClause as any);
         const rows = await tx
@@ -267,7 +277,7 @@ export async function POST(req: NextRequest) {
       // Canonical pipeline value wins; keep intended_amount populated (from it)
       // so legacy scoring + old readers keep working.
       const intendedAmount =
-        body.intendedAmount ??
+        leadAmountInput(body.intendedAmount) ??
         (body.expectedBusinessAmount != null ? String(body.expectedBusinessAmount) : null);
       const followUpAt =
         body.followUpDate && body.followUpDate !== "" ? new Date(body.followUpDate) : null;

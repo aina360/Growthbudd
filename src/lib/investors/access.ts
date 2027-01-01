@@ -30,6 +30,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { withTenant, type Tx } from "@/db/client";
 import { investors } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
+import type { MetricScope } from "@/lib/metrics/scope";
 import { can, requireAny, SHARED_BOOK_MARKER } from "@/lib/auth/rbac";
 // Session-level helper — its canonical home is the leads access module (its
 // first caller). Branch scoping is identical for clients and leads.
@@ -236,6 +237,21 @@ export async function investorScopeSql(tx: any, session: SessionUser, alias = "i
   }
   if (canViewAllInvestors(session)) return sql`TRUE`;
   return assignedSql(tx, session, alias);
+}
+
+/**
+ * The clients on this person's list in the app, for the figures above it
+ * (Home's AUM, clients and SIP), so a tile counts the rows it opens. Null =
+ * they may not see clients at all.
+ */
+export async function mobileBookScope(tx: any, session: SessionUser): Promise<MetricScope | null> {
+  if (!can(session.roles, "investor.view.all", session.permissions) && !can(session.roles, "investor.view.assigned", session.permissions)) return null;
+  if ((await investorScopeCondition(tx, session)) === undefined) return { tenantId: session.tenantId };
+  const mine = await investorScopeSql(tx, session, "book_i");
+  return {
+    tenantId: session.tenantId,
+    clientSql: (alias) => sql`${sql.raw(alias)}.id IN (SELECT book_i.id FROM investors book_i WHERE book_i.tenant_id = ${session.tenantId}::uuid AND ${mine})`,
+  };
 }
 
 /** Authorize the parent before returning any child records or private files. */

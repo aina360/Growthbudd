@@ -22,15 +22,16 @@ import { mobileMeetingScope } from "@/lib/mobile/access";
 import { attendeeIs, attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { MeetingCreateBody, createMeeting } from "@/lib/review-meetings/create";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
+import { dayTileSql, parseDayTile } from "@/lib/mobile/day-list";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
-    // Was wide-open to any session. Require the meeting capability, and scope
-    // RMs (manage.assigned, not .all) to their OWN meetings.
-    requireAny(session.roles, ["review_meeting.manage.all", "review_meeting.manage.assigned"], session.permissions);
+    // Own and attended meetings for everyone; the rest only with manage.all
+    // (meetingScopeSql). A teammate without a meeting capability can be asked to a
+    // meeting, and gets a notification that opens it.
 
     // Full filter set, mirroring the web list page (/dashboard/review-meetings).
     const url = req.nextUrl;
@@ -78,6 +79,8 @@ export async function GET(req: NextRequest) {
         if (rmFilter.length) filters.push(sql`(m.rm_id IN (${sql.join(rmFilter.map((v) => sql`${v}::uuid`), sql`, `)}) OR ${attendeeIsAnyUser(rmFilter)})`);
         if (isDate(mFrom)) filters.push(sql`m.meeting_date >= ${mFrom}::date`);
         if (isDate(mTo)) filters.push(sql`m.meeting_date < (${mTo}::date + interval '1 day')`);
+        const day = parseDayTile(g("my_day"), "meetings");
+        if (day) filters.push(await dayTileSql(tx, session, day.tile, day.date, "m"));
         const whereSql = sql.join(filters, sql` AND `);
 
         const meetings = await tx.execute(sql`
@@ -89,7 +92,7 @@ export async function GET(req: NextRequest) {
           LEFT JOIN leads l ON l.id = m.lead_id
           LEFT JOIN users u ON u.id = m.rm_id
           WHERE ${whereSql}
-          ORDER BY ${sortAsc ? sql`m.meeting_date ASC` : sql`m.meeting_date DESC`}
+          ORDER BY ${sortAsc ? sql`m.meeting_date ASC, m.id` : sql`m.meeting_date DESC, m.id`}
           LIMIT 500
         `);
 

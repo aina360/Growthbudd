@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
       const lock = reportBranchLock(session);
       const branches = (await listBranches(tx)).filter((b) => !lock || b.id === lock);
       const branchId = boardBranch(session, req.nextUrl.searchParams.get("branch"), branches);
-      const health = await loadSipHealth(tx, period, { branchId });
+      const health = await loadSipHealth(tx, period, { tenantId: session.tenantId, branchId });
       return { ...health, branches, branchId };
     });
     return NextResponse.json(data);

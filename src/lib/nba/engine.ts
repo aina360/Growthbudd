@@ -16,6 +16,7 @@
 
 import { sql } from "drizzle-orm";
 import { reviewCountedSql } from "@/lib/investors/review-clients";
+import { leadAmountSql } from "@/lib/leads/amount";
 import { riskExpiresOnSql } from "@/lib/risk-profile/expiry";
 
 type Tx = { execute: (q: any) => Promise<{ rows: any[] }> };
@@ -219,7 +220,7 @@ export async function buildNextBestActions(
     const leadScope = firmWide ? sql`` : sql` AND l.owner_id = ${userId}::uuid`;
     const r = await tx.execute(sql`
       SELECT l.id, l.name, l.avatar_url, l.phone, l.email, l.stage, l.next_follow_up_at, u.name AS rm_name,
-             COALESCE(NULLIF(regexp_replace(COALESCE(l.intended_amount,''),'[^0-9.]','','g'),'')::numeric, 0) AS amt
+             COALESCE(${leadAmountSql("l.intended_amount")}, 0) AS amt
       FROM leads l LEFT JOIN users u ON u.id = l.owner_id
       WHERE l.converted_investor_id IS NULL AND l.stage NOT IN ('not_qualified','lost','not_interested','converted')
         AND l.next_follow_up_at IS NOT NULL AND l.next_follow_up_at < now() ${leadScope}

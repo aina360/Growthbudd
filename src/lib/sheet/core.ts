@@ -1,5 +1,5 @@
 /**
- * Sheet view (Leads and Clients) — what a cell may hold.
+ * Sheet view (Leads, Clients and Tasks) — what a cell may hold.
  *
  * Every value in the sheet is a string, "" for blank: a date is YYYY-MM-DD, an
  * amount is plain digits, a choice is its stored value (never its label).
@@ -10,10 +10,11 @@
  *
  * Plain module (no DB, no React): the page, the grid and the tests share it.
  */
+import { parseTypedTime } from "@/lib/dates/typed-date";
 import type { StageTone } from "@/lib/leads/stages";
 
-export type SheetModule = "leads" | "clients";
-export type SheetKind = "text" | "long" | "phone" | "email" | "pan" | "date" | "money" | "number" | "choice";
+export type SheetModule = "leads" | "clients" | "tasks";
+export type SheetKind = "text" | "long" | "phone" | "email" | "pan" | "date" | "time" | "money" | "number" | "choice";
 
 export type SheetOption = {
   value: string;
@@ -24,6 +25,8 @@ export type SheetOption = {
   retired?: true;
   /** Offered nowhere in the sheet: why, and where it is done instead. */
   blocked?: string;
+  /** Not a choice for this row (see `rowColumn`): left out of its menu. */
+  hide?: true;
 };
 
 export type SheetColumn = {
@@ -44,6 +47,11 @@ export type SheetColumn = {
   person?: true;
   /** A past date here is late (unless the row is closed). */
   due?: true;
+  /** The longest text the record takes (120 when not said). */
+  max?: number;
+  /** Open only while another cell of the row is filled (with one of `in`, when given):
+   *  `why` it is locked otherwise, `need` what to say when that cell is newly so and this is blank. */
+  openWhen?: { key: string; in?: readonly string[]; why: string; need?: string };
 };
 
 export type SheetRow = {
@@ -52,7 +60,16 @@ export type SheetRow = {
   cells: Record<string, string>;
   /** Locked on this row only: column key → why. "*" locks the whole row. */
   locks?: Record<string, string>;
+  /** Choice columns where this row takes only some of the options: column key → values. */
+  allow?: Record<string, readonly string[]>;
 };
+
+/** A column as one row sees it. */
+export function rowColumn(row: { allow?: SheetRow["allow"] }, col: SheetColumn): SheetColumn {
+  const allow = row.allow?.[col.key];
+  if (!allow || !col.options) return col;
+  return { ...col, options: col.options.map((o) => (allow.includes(o.value) ? o : { ...o, hide: true as const, blocked: `${o.label} is not a choice for this one` })) };
+}
 
 export const LOST_STAGE = "not_qualified";
 
@@ -89,6 +106,11 @@ export function showDate(iso: string): string {
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : iso;
 }
 
+export function showTime(v: string): string {
+  const m = /^(\d{2}):(\d{2})$/.exec(v);
+  return m ? `${Number(m[1]) % 12 || 12}:${m[2]} ${Number(m[1]) < 12 ? "AM" : "PM"}` : v;
+}
+
 export function showMoney(v: string): string {
   return v === "" || Number.isNaN(Number(v)) ? v : `₹${Number(v).toLocaleString("en-IN")}`;
 }
@@ -108,6 +130,7 @@ export function showValue(col: SheetColumn, v: string): string {
   if (col.options) return col.options.find((o) => o.value === v)?.label ?? v;
   if (col.kind === "date") return showDate(v);
   if (col.kind === "money") return showMoney(v);
+  if (col.kind === "time") return showTime(v);
   return v;
 }
 
@@ -139,6 +162,8 @@ export function cleanValue(col: SheetColumn, raw: string): string {
       return v.toLowerCase();
     case "pan":
       return v.toUpperCase().replace(/\s/g, "");
+    case "time":
+      return parseTypedTime(v) ?? v;
     case "money": {
       const n = v.replace(/₹|rs\.?|inr|,|\s/gi, "").replace(/\/-$/, "");
       const m = /^(\d+(?:\.\d+)?)(k|l|lac|lakhs?|cr|crores?)$/i.exec(n);
@@ -170,6 +195,8 @@ export function cleanValue(col: SheetColumn, raw: string): string {
 export function checkCell(col: SheetColumn, value: string, was: string, row: Record<string, string>, wasRow: Record<string, string>): string {
   // A lead newly marked Lost needs its reason, as on the board.
   if (col.key === "lostReason" && row.stage === LOST_STAGE && wasRow.stage !== LOST_STAGE && !value) return "Give a reason for Lost";
+  const w = col.openWhen;
+  if (w?.need && !value && w.in?.includes(row[w.key] ?? "") && row[w.key] !== wasRow[w.key]) return w.need;
   if (value === was) return "";
   if (!value) return col.needed ?? (was ? col.keep ?? "" : "");
   if (col.options && !col.free) {
@@ -189,11 +216,13 @@ export function checkCell(col: SheetColumn, value: string, was: string, row: Rec
       return /^[A-Z]{5}\d{4}[A-Z]$/.test(value) ? "" : "PAN looks like ABCDE1234F";
     case "date":
       return isRealDate(value) ? "" : "Not a date. Try 25 Dec 2026";
+    case "time":
+      return /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? "" : "Not a time. Try 4:30 PM";
     case "money":
       return /^\d{1,13}(\.\d{1,2})?$/.test(value) ? "" : "Numbers only";
     default:
       if (col.key === "name" && value.length < 2) return "Name is too short";
-      if (value.length > (col.kind === "long" ? 5000 : 120)) return "This is too long";
+      if (value.length > (col.max ?? (col.kind === "long" ? 5000 : 120))) return "This is too long";
       return "";
   }
 }

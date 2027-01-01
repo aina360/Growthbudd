@@ -32,6 +32,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { formatDate } from "@/lib/format";
+import { leadAmountSql } from "@/lib/leads/amount";
 import { isDateOnly, momentLabel } from "@/lib/tasks/due-label";
 import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
@@ -1061,7 +1062,7 @@ export async function loadLeadActions(tx: Tx, w: MyWindow, staleDays: number): P
     SELECT l.id, l.name, l.source, l.created_at, l.stage, l.next_follow_up_at,
            NULLIF(${touch}, to_timestamp(0)) AS last_activity,
            COALESCE(l.expected_business_amount,
-             NULLIF(regexp_replace(COALESCE(l.intended_amount, ''), '[^0-9.]', '', 'g'), '')::numeric) AS potential,
+             ${leadAmountSql("l.intended_amount")}) AS potential,
            (lower(btrim(COALESCE(l.stage,'new'))) = 'new' AND l.last_contact_at IS NULL AND l.last_follow_up_at IS NULL) AS not_contacted,
            (lower(btrim(COALESCE(l.stage,''))) IN (${CONTACTED}) AND ${noMeeting}) AS no_meeting,
            (${touch} < now() - (${staleDays} || ' days')::interval) AS stale,

@@ -22,6 +22,7 @@ import { clientFilterFromParams, clientFilterWhere } from "@/lib/dashboard/my/wi
 import { expandLeadSources } from "@/lib/leads/sources";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
+import { orPhoneMatches, phoneTail } from "@/lib/search/match";
 
 export type InvestorListParams = Record<string, string | undefined>;
 
@@ -105,7 +106,11 @@ export function buildInvestorConditions(
     //
     // Email is included because a family member is often identified by the
     // shared household address when the name is spelled differently on the folio.
-    const tokens = q.split(/\s+/).filter(Boolean).slice(0, 6);
+    // A whole phone number, however it is spaced or prefixed ("+91 98123 45610",
+    // "09812345610"), is one thing to look for, not several words.
+    const phone = phoneTail(q);
+    if (phone) conditions.push(sql`(${investors.phone} ILIKE ${`%${q}%`}${orPhoneMatches(sql`${investors.phone}`, q)}${orPhoneMatches(sql`${investors.whatsappPhone}`, q)} OR ${investors.pan} ILIKE ${`%${q}%`})`);
+    const tokens = phone ? [] : q.split(/\s+/).filter(Boolean).slice(0, 6);
     for (const tok of tokens) {
       const like = `%${tok}%`;
       conditions.push(
@@ -245,6 +250,8 @@ export function buildInvestorConditions(
     conditions.push(sql`(COALESCE(${investors.aum}, 0) > 0 AND NOT EXISTS (
       SELECT 1 FROM sips s WHERE s.investor_id = ${investors.id} AND s.status = 'active'))`);
   }
+  // sip=active: the clients behind the "Monthly SIP" figure.
+  if (sp.sip === "active") conditions.push(sql`COALESCE(${investors.activeSipAmount}, 0) > 0`);
 
   // A birthday or anniversary within the next N days, by NEXT occurrence —
   // the action centre's rule, so the week of Christmas does not empty out.

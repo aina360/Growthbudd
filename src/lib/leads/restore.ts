@@ -10,9 +10,9 @@ import type { Tx } from "@/db/client";
 import { eventsOutbox, leads } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import type { SessionUser } from "@/lib/auth/session";
-import { leadScopeSql, loadEditableLead } from "./access";
+import { DELETED_LEAD, leadScopeSql, loadEditableLead } from "./access";
 
-export const DELETED_LEAD = "__deleted__";
+export { DELETED_LEAD };
 
 export type DeletedLead = { id: string; name: string; phone: string | null; deletedAt: string | null; deletedBy: string | null };
 
@@ -29,7 +29,7 @@ export async function deletedLeads(tx: Tx, s: SessionUser, limit: number): Promi
 
 /** Back in the lists at the stage it was deleted from; a new lead when nobody wrote that down. */
 export async function restoreLead(tx: Tx, s: SessionUser, id: string): Promise<void> {
-  const lead = await loadEditableLead(tx, s, id);
+  const lead = await loadEditableLead(tx, s, id, { deleted: true });
   const [open] = (await tx.execute(sql`SELECT 1 FROM leads l WHERE l.id = ${id}::uuid AND l.tenant_id = ${s.tenantId}::uuid AND ${DELETED}`)).rows;
   if (!open) throw Object.assign(new Error("This lead is not in Trash."), { status: 404 });
   const [was] = (await tx.execute(sql`

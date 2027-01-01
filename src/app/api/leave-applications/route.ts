@@ -19,6 +19,7 @@ import { requireSession } from "@/lib/auth/session";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { leaveApplications, users, notifications, eventsOutbox, LEAVE_TYPES, LEAVE_DURATIONS } from "@/db/schema";
 import { leaveWorkingDays } from "@/lib/leave/working-days";
+import { dayCount, leaveDates, leaveWords } from "@/lib/leave/words";
 
 export const dynamic = "force-dynamic";
 
@@ -138,7 +139,7 @@ export async function POST(req: NextRequest) {
           userId: a.id,
           kind: "leave.requested",
           title: `Leave request — ${emp.name}`,
-          body: `${days} day(s) · ${body.leaveType.replace(/_/g, " ")} · ${fromDate}${toDate !== fromDate ? `–${toDate}` : ""}`,
+          body: `${dayCount(days)} · ${leaveWords(body.leaveType)} · ${leaveDates(fromDate, toDate)}`,
           linkUrl: "/dashboard/leave-applications?status=requested",
           severity: "info",
           meta: { leave_id: id, employee_user_id: employeeUserId } as any,

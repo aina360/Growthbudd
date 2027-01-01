@@ -3,6 +3,7 @@
  * when it is shown, that a stored import key never is, how the page keeps it from
  * the browser otherwise, and that migration 0331 is for that firm.
  */
+import { taskColumns } from "@/lib/list-columns/task-columns";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,8 +86,9 @@ describe("the screens", () => {
     const board = read("src/app/dashboard/tasks/TaskKanban.tsx");
     expect(board).toContain("{showPan && row.investorPan && (");
     const list = read("src/app/dashboard/tasks/TaskList.tsx");
-    expect(list.indexOf("Client / Lead</span>")).toBeLessThan(list.indexOf(">PAN</span>"));
-    expect(list.indexOf(">PAN</span>")).toBeLessThan(list.indexOf("Due</span>"));
+    const keys = taskColumns({ clientFirst: false, showPan: true }).map((c) => c.key);
+    expect(keys.slice(keys.indexOf("client"), keys.indexOf("due") + 1)).toEqual(["client", "pan", "due"]);
+    expect(taskColumns({ clientFirst: false, showPan: false }).some((c) => c.key === "pan")).toBe(false);
     expect(list).toContain("{row.investorPan ?? \"—\"}");
   });
 });

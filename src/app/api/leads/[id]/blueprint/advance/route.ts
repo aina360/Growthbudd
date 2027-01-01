@@ -28,6 +28,7 @@ import { transitionTo } from "@/lib/blueprints/engine";
 import { leads, tasks } from "@/db/schema";
 import { v4 as uuid } from "uuid";
 import { loadEditableLead } from "@/lib/leads/access";
+import { leadAmountInput } from "@/lib/leads/amount";
 import { CLOSED_STAGES } from "@/lib/insurance/leads/core";
 import { assertInsuranceStage } from "@/lib/insurance/leads/service";
 import {
@@ -269,11 +270,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // and just move directly. No walk, no intermediate history rows. The move
       // is audit-logged (forced=true) by transitionTo.
       // An insurance lead has a plain status, no SOP graph to walk.
-      if (lead.insuranceProduct && lead.lostReason && !CLOSED_STAGES.includes(toStageKey)) {
+      // A lead that is reopened is no longer lost: its reason goes with it.
+      const clearLost = async () => {
+        if (!lead.lostReason || lead.lostReason === "__deleted__" || toStageKey === "not_qualified" || CLOSED_STAGES.includes(toStageKey)) return;
         await tx.update(leads).set({ lostReason: null, lostAt: null }).where(and(eq(leads.id, id), eq(leads.tenantId, session.tenantId)));
-      }
+      };
       if (force || lead.insuranceProduct) {
-        return await transitionTo(tx, session.tenantId, id, toStageKey, {
+        const moved = await transitionTo(tx, session.tenantId, id, toStageKey, {
           actorUserId: session.userId,
           actorRoles: session.roles ?? [],
           remarks: remarks ?? `Forced move via Kanban drag.`,
@@ -281,6 +284,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           task: journeyTask,
           ...clientMeta,
         });
+        if (moved.ok) await clearLost();
+        return moved;
       }
 
       // 1. Try the direct one-hop transition first — the cheap path.
@@ -292,6 +297,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         ...clientMeta,
       });
       if (first.ok) {
+        await clearLost();
+        const nextAt = callBackAt ? new Date(callBackAt) : null;
+        if (nextAt && !isNaN(nextAt.getTime())) {
+          // The date they picked is the lead's next follow-up, with or without a task.
+          await tx.update(leads).set({ nextFollowUpAt: nextAt }).where(and(eq(leads.id, id), eq(leads.tenantId, session.tenantId)));
+        }
         if (NEXT_TOUCH_STAGES.includes(toStageKey) && callBackAt) {
           await scheduleNextTouchReminder(tx, session.tenantId, id, session.userId, callBackAt, toStageKey);
         }
@@ -421,7 +432,7 @@ function sanitizeLeadFields(fields?: Record<string, any>) {
   if (typeof fields.city === "string") out.city = fields.city.trim() || null;
   if (typeof fields.pincode === "string") out.pincode = fields.pincode.trim() || null;
   if (typeof fields.intendedAmount === "string" || typeof fields.intendedAmount === "number") {
-    out.intendedAmount = String(fields.intendedAmount).trim() || null;
+    out.intendedAmount = leadAmountInput(fields.intendedAmount);
   }
   if (typeof fields.source === "string") out.source = normalizeLeadSource(fields.source);
   if (typeof fields.nextFollowUpAt === "string") out.nextFollowUpAt = new Date(fields.nextFollowUpAt);

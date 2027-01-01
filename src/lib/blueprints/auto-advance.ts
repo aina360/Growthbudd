@@ -176,6 +176,9 @@ export async function autoAdvance(
   }
 }
 
+/** Waiting to reach the person: a call that connects ends the wait. */
+const CALL_WAITING: readonly string[] = ["call_back_later", "call_not_connected", "contact_in_future"];
+
 /**
  * True when moving to `targetStage` is forward progress for this lead's
  * journey — or when there is no journey yet (the transition creates one).
@@ -196,6 +199,9 @@ async function isAheadOf(tx: Tx, leadId: string, targetStage: string, flow: Lead
   `);
   const row = r.rows[0] as { cur_order: number; tgt_order: number; cur_key: string } | undefined;
   if (!row) return true;
+  // The waiting steps sit after Call Done in the order, but reaching the person
+  // at last IS progress: back to Call Done.
+  if (targetStage === "call_done" && CALL_WAITING.includes(row.cur_key)) return true;
   if (flow === "wcfw") {
     // Not asked for forward-only: the call / meeting loops before Meeting Done move freely.
     if (!asked && wcfwIndex(row.cur_key) <= wcfwIndex("meeting_done")) return true;

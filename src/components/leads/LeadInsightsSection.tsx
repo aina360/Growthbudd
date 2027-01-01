@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { formatINR } from "@/lib/utils";
+import { leadAmountSql } from "@/lib/leads/amount";
 import type { SessionUser } from "@/lib/auth/session";
 
 /**
@@ -83,7 +84,7 @@ export async function LeadInsightsSection({ session }: { session: SessionUser })
             stage,
             COUNT(*)::int AS lead_count,
             COALESCE(SUM(
-              NULLIF(regexp_replace(COALESCE(intended_amount, ''), '[^0-9.]', '', 'g'), '')::numeric
+              ${leadAmountSql()}
             ), 0)::numeric AS intended_total
           FROM leads
           WHERE converted_investor_id IS NULL
@@ -98,7 +99,7 @@ export async function LeadInsightsSection({ session }: { session: SessionUser })
             COUNT(*)::int AS total,
             COUNT(*) FILTER (WHERE converted_investor_id IS NOT NULL)::int AS converted,
             COALESCE(SUM(
-              NULLIF(regexp_replace(COALESCE(intended_amount, ''), '[^0-9.]', '', 'g'), '')::numeric
+              ${leadAmountSql()}
             ) FILTER (WHERE converted_investor_id IS NOT NULL), 0)::numeric AS converted_value
           FROM leads
           WHERE created_at >= ${startOfMonth}
@@ -185,7 +186,7 @@ export async function LeadInsightsSection({ session }: { session: SessionUser })
               WHERE EXTRACT(DAY FROM (now() - COALESCE(l.last_contact_at, l.last_follow_up_at, l.updated_at))) > 7
             )::int AS silent_leads,
             COALESCE(SUM(
-              NULLIF(regexp_replace(COALESCE(l.intended_amount, ''), '[^0-9.]', '', 'g'), '')::numeric
+              ${leadAmountSql("l.intended_amount")}
             ), 0)::numeric AS pipeline_value
           FROM users u
           INNER JOIN leads l ON l.owner_id = u.id

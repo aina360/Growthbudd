@@ -62,8 +62,9 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: "50mb" },
     // The middleware keeps only the first 10 MB of an API request's body by
     // default. A written email carries up to 10 MB of files as base64 (~14 MB),
-    // see lib/comms/attachment-limits.ts.
-    middlewareClientMaxBodySize: "15mb",
+    // see lib/comms/attachment-limits.ts; a file on a task, a chat, a meeting or
+    // a client is up to 25 MB, and a body cut short reaches the route unreadable.
+    middlewareClientMaxBodySize: "27mb",
     // Scale the build's static-analysis workers to available memory instead of
     // spawning one per CPU — prevents the page-data collection phase from
     // OOM-killing a worker on memory-constrained machines. Build-time only.

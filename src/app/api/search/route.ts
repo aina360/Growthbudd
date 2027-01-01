@@ -23,9 +23,12 @@ import { maskAmounts, seesAmounts } from "@/lib/investors/amounts";
 import { can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 import { leadScopeSql } from "@/lib/leads/access";
+import { serviceRequestScopeSql } from "@/lib/service-requests/access";
 import { captureError } from "@/lib/observability/capture";
 import { displayPan, isMinorKey } from "@/lib/investors/pan-display";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { mobileMeetingScope, mobileTaskScope } from "@/lib/mobile/access";
+import { nameMatches, orPhoneMatches } from "@/lib/search/match";
 import { customFieldDefs } from "@/db/schema";
 
 export const dynamic = "force-dynamic";
@@ -72,8 +75,9 @@ export async function GET(req: NextRequest) {
       const invScope = investorAllowed ? await investorScopeSql(tx, session, "i") : sql`FALSE`;
       const listScope = investorAllowed ? await investorScopeSql(tx, session, "investors") : sql`FALSE`;
       const leadScope = leadAllowed ? leadScopeSql(session) : sql`FALSE`;
-      const requestScope = cap("service_request.view.all") ? sql`TRUE`
-        : cap("service_request.view.assigned") ? sql`sr.assigned_to_user_id = ${session.userId}` : sql`FALSE`;
+      // The requests the Service Requests list shows this person.
+      const requestScope = cap("service_request.view.all") || cap("service_request.view.assigned")
+        ? await serviceRequestScopeSql(tx, session, "sr") : sql`FALSE`;
       const docScope = cap("document.view") ? sql`(
         (d.related_entity_type = 'investor' AND EXISTS (SELECT 1 FROM investors i
           WHERE i.id = d.related_entity_id AND i.deleted_at IS NULL AND ${invScope})) OR
@@ -106,8 +110,8 @@ export async function GET(req: NextRequest) {
           FROM investors LEFT JOIN users u ON u.id = investors.rm_id
           WHERE investors.tenant_id = ${session.tenantId}::uuid AND ${listScope} AND investors.deleted_at IS NULL
             AND investors.merged_into_id IS NULL
-            AND (investors.name ILIKE ${like} OR investors.pan ILIKE ${likeUpper}
-             OR investors.phone ILIKE ${like} OR investors.email ILIKE ${like}${customMatch("investors", "investor")})
+            AND (${nameMatches(sql`investors.name`, q)} OR investors.pan ILIKE ${likeUpper}
+             OR investors.phone ILIKE ${like}${orPhoneMatches(sql`investors.phone`, q)} OR investors.email ILIKE ${like}${customMatch("investors", "investor")})
           ORDER BY (investors.name ILIKE ${prefix}) DESC, investors.aum DESC NULLS LAST, investors.name
           LIMIT ${lim}
         `);
@@ -116,7 +120,7 @@ export async function GET(req: NextRequest) {
                  COUNT(*) OVER () AS total
           FROM leads LEFT JOIN users u ON u.id = leads.owner_id
           WHERE leads.tenant_id = ${session.tenantId}::uuid AND ${leadScope} AND leads.lost_reason IS DISTINCT FROM '__deleted__'
-            AND (leads.name ILIKE ${like} OR leads.phone ILIKE ${like} OR leads.email ILIKE ${like} OR leads.pan ILIKE ${likeUpper}${customMatch("leads", "lead")})
+            AND (${nameMatches(sql`leads.name`, q)} OR leads.phone ILIKE ${like}${orPhoneMatches(sql`leads.phone`, q)} OR leads.email ILIKE ${like} OR leads.pan ILIKE ${likeUpper}${customMatch("leads", "lead")})
             AND leads.converted_investor_id IS NULL
           ORDER BY (leads.name ILIKE ${prefix}) DESC, leads.created_at DESC
           LIMIT ${lim}
@@ -174,7 +178,8 @@ export async function GET(req: NextRequest) {
             AND (p.policy_number ILIKE ${like} OR p.insurer ILIKE ${like} OR p.plan_name ILIKE ${like} OR i.name ILIKE ${like})
           LIMIT 5
         `);
-      const taskScope = cap("task.view.all")
+      // The app searches what its lists show; anything else would open as "not found".
+      const taskScope = session.mobile ? mobileTaskScope(session, "t") : cap("task.view.all")
         ? sql`TRUE`
         : cap("task.view.assigned")
           ? sql`(${worksOnSql(session.userId, "t")} OR t.created_by_id = ${session.userId})`
@@ -218,9 +223,9 @@ export async function GET(req: NextRequest) {
           LEFT JOIN leads ON leads.id = m.lead_id
           LEFT JOIN users u ON u.id = m.rm_id
           WHERE m.tenant_id = ${session.tenantId}::uuid
-            AND (m.rm_id = ${session.userId}::uuid
+            AND ${session.mobile ? mobileMeetingScope(session, "m") : sql`(m.rm_id = ${session.userId}::uuid
                  OR (i.id IS NOT NULL AND ${invScope})
-                 OR (leads.id IS NOT NULL AND ${leadScope}))
+                 OR (leads.id IS NOT NULL AND ${leadScope}))`}
             AND (i.name ILIKE ${like} OR leads.name ILIKE ${like} OR m.with_name ILIKE ${like} OR m.subject ILIKE ${like})
           ORDER BY (m.meeting_date >= now()) DESC,
                    CASE WHEN m.meeting_date >= now() THEN m.meeting_date END ASC,

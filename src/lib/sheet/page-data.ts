@@ -15,11 +15,18 @@ import { categoryLabels, categoryOptions } from "@/lib/investors/client-categori
 import { loadCategoryRows } from "@/lib/investors/client-categories-server";
 import { isMinorKey, ownPan } from "@/lib/investors/pan-display";
 import { canEditAllLeads, isBranchScoped } from "@/lib/leads/access";
+import { collaboratorsOf, worksOnTask } from "@/lib/tasks/collaborators";
+import { TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
+import { OWN_STEP_FLAG, isStepOnly } from "@/lib/tasks/own-step";
+import { statusBoxOf } from "@/lib/tasks/status-choices";
+import { TASK_WORK_STATUS_FLAG } from "@/lib/tasks/work-status";
+import { taskChecklist } from "@/db/schema";
 import type { StageTone } from "@/lib/leads/stages";
 import { seesAmounts } from "@/lib/auth/money-access";
 import { clientCells, leadCells } from "./cells";
 import { clientSheetColumns, leadSheetColumns, type ClientColumnKey, type SheetPerson } from "./columns";
-import type { SheetColumn, SheetModule, SheetRow } from "./core";
+import { indiaDate, type SheetColumn, type SheetModule, type SheetRow } from "./core";
+import { taskCells, taskSheetColumns, type TaskLike } from "./tasks";
 
 /** Rows on one page of a sheet. */
 export const SHEET_PAGE_SIZE = 100;
@@ -28,6 +35,7 @@ export const SHEET_PAGE_SIZE = 100;
 export function canUseSheet(session: SessionUser, module: SheetModule): boolean {
   const has = (c: Parameters<typeof can>[1]) => can(session.roles, c, session.permissions);
   if (!has("data.sheet")) return false;
+  if (module === "tasks") return has("task.edit.all") || has("task.edit.assigned");
   return module === "leads" ? has("lead.edit.all") || has("lead.edit.assigned") : has("investor.edit.all") || has("investor.edit.assigned");
 }
 
@@ -118,7 +126,47 @@ export async function clientSheet(tx: Tx, session: SessionUser, clients: ClientR
   return { columns, rows };
 }
 
-/** Same filters, sort and page → the same key: the grid then refreshes its rows instead of replacing them. */
-export function sheetPageKey(sp: Record<string, string | undefined>): string {
-  return JSON.stringify(Object.entries(sp).filter(([k, v]) => !!v && k !== "view").sort(([a], [b]) => (a < b ? -1 : 1)));
+type TaskRecord = {
+  task: TaskLike & { id: string; createdById: string | null; collaboratorIds?: unknown; entryDate?: string | null; createdAt?: Date | string | null };
+  createdBy: string | null;
+  investorName: string | null;
+  leadName: string | null;
+};
+
+/** A page of the Tasks list as a sheet. A row is locked where the task's own save would refuse it. */
+export async function taskSheet(tx: Tx, session: SessionUser, records: TaskRecord[], flags: Record<string, unknown>): Promise<SheetData> {
+  const editsAll = can(session.roles, "task.edit.all", session.permissions);
+  const workStatusOn = flags[TASK_WORK_STATUS_FLAG] === true;
+  const me = session.userId;
+  const rows = records.map((r): SheetRow => {
+    const t = r.task;
+    const mine = t.assigneeId === me || t.createdById === me;
+    const shared = worksOnTask(t as never, me) || taskChecklist(t.meta).some((c) => c.assigneeId === me);
+    const locks: Record<string, string> = {};
+    if (!editsAll && !mine && !shared) locks["*"] = "This task is not yours to change";
+    else if (!editsAll && flags[OWN_STEP_FLAG] === true && isStepOnly(t as never, me)) locks["*"] = "Only your own sub-task is yours here. Open the task";
+    if (!editsAll && !mine && collaboratorsOf(t as never).includes(me)) locks.assigneeId = "Only the assigned person or the creator can change it";
+    return {
+      id: t.id,
+      href: `/dashboard/tasks/${t.id}`,
+      cells: {
+        ...taskCells(t, workStatusOn),
+        client: r.investorName ?? r.leadName ?? "",
+        assignedBy: r.createdBy ?? "System",
+        entryDate: t.entryDate ?? indiaDate(t.createdAt),
+      },
+      allow: { status: statusBoxOf(t, workStatusOn).options.map((o) => o.value) },
+      ...(Object.keys(locks).length ? { locks } : {}),
+    };
+  });
+  const columns = taskSheetColumns({ rows, ...(await loadPeople(tx, session.tenantId)), workStatusOn, clearDescription: flags[TASK_CLEAR_DESCRIPTION_FLAG] === true });
+  const shown = new Set(columns.map((c) => c.key));
+  for (const row of rows) row.cells = Object.fromEntries(Object.entries(row.cells).filter(([k]) => shown.has(k)));
+  return { columns, rows };
+}
+
+/** Same filters, sort and page → the same key: the grid then refreshes its rows instead of replacing them.
+ *  `viewParam` is the one that says "sheet", left out of the key. */
+export function sheetPageKey(sp: Record<string, string | undefined>, viewParam = "view"): string {
+  return JSON.stringify(Object.entries(sp).filter(([k, v]) => !!v && k !== viewParam).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
