@@ -207,6 +207,8 @@ export type Capability =
   /** The insurance reports (Insurance → Reports), without the firm's other reports. */
   | "reports.insurance"
   | "reports.manage"
+  /** The Equity desk alone: daily brokerage and DMAT accounts. Business reports opens it too. */
+  | "equity.desk"
   // Practice finances — the firm's OWN books (P&L, net profit, margin, the
   // expense ledger incl. team salaries). Owner-confidential; distinct from
   // reports.commission (which is broader, for commission MIS / reconciliation).
@@ -405,6 +407,7 @@ const MATRIX: Record<Capability, Role[]> = {
   // hard-case in can(). RMs are intentionally excluded (firm-level economics).
   "reports.commission": ["back_office", "ops", "branch_head", "compliance"],
   "reports.insurance": ["branch_head", "compliance"],
+  "equity.desk": [],
   // Practice finances (firm P&L + salaries) — owner-grade. Back-office keeps
   // access as the bookkeeper who maintains the expense ledger; ops / branch_head
   // / compliance are deliberately excluded (the firm's profit + team salaries are

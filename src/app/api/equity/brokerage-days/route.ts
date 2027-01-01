@@ -20,7 +20,7 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kol
 export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
-    requireAny(session.roles, ["reports.business", "reports.manage"], session.permissions);
+    requireAny(session.roles, ["equity.desk", "reports.business", "reports.manage"], session.permissions);
     await assertEquityDesk(session);
     const m = req.nextUrl.searchParams.get("month");
     const month = m && /^\d{4}-\d{2}$/.test(m) ? m : today().slice(0, 7);
@@ -46,7 +46,7 @@ const Body = z.object({
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
-    requireAny(session.roles, ["reports.business", "reports.manage"], session.permissions);
+    requireAny(session.roles, ["equity.desk", "reports.business", "reports.manage"], session.permissions);
     await assertEquityDesk(session);
     const parsed = Body.safeParse(await req.json().catch(() => ({})));
     if (!parsed.success) return NextResponse.json({ error: "invalid input", issues: parsed.error.issues }, { status: 400 });
