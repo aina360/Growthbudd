@@ -99,6 +99,7 @@ import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
 import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
+import { TASK_ALL_WORK_STATUS_FLAG, workScopeOf } from "@/lib/tasks/status-choices";
 import { TASK_ASSIGN_TO_FLAG, TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
 import { NO_FOLLOW_UP_MEETING_FLAG } from "@/lib/review-meetings/type-choices";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
@@ -853,6 +854,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <CanDeleteProvider allowed={can(session.roles, "records.delete", session.permissions)}>
     <FirmFlagsProvider flags={{
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
+      [TASK_ALL_WORK_STATUS_FLAG]: workScopeOf(license.featureFlags) === "all",
       [NOMINEE_FOUR_ID_TYPES_FLAG]: license.featureFlags?.[NOMINEE_FOUR_ID_TYPES_FLAG] === true,
       [COMMISSION_FLOW_FLAG]: license.featureFlags?.[COMMISSION_FLOW_FLAG] === true,
       [POLICY_CARE_FLAG]: license.featureFlags?.[POLICY_CARE_FLAG] === true,

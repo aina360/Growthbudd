@@ -2051,7 +2051,8 @@ We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for 
 
 We Care, 2027-01-01. Firm switch `taskAllWorkStatus` (on for ARN-249212 by migration 0482; needs `taskFinancialWorkStatus`): the
 Status box of a task that is not Financial offers Started, In Process, Link Sent, Link Approved, Link Not Approved and Not Solved
-beside its plain statuses (not Rejected). `statusBoxOf` (`lib/tasks/status-choices.ts`) is the one list for the task page, the Tasks
+beside Open, Completed and Cancelled (not Rejected). In Process replaces In Progress (an in-progress task reads In Process) and
+Blocked is not offered: it shows only where the CRM blocked the task (Need information). The list filter and board say the same. `statusBoxOf` (`lib/tasks/status-choices.ts`) is the one list for the task page, the Tasks
 list and Sheet view. On such a task a step shows only while the task's status is the step's own (`stepShown`); a plain status picked
 over a step is sent with `workStatus: null`. Zoho write-back sends what the box shows. Web only.
 
@@ -2161,6 +2162,10 @@ keeps showing it in its Status box (`withCurrentStatus`).
   which the API returns so a second save never duplicates. Assignees are
   notified (`task.assigned`), and team attendees newly added get
   `meeting.attendee_added`.
+
+**Delete** (2027-01-01, every firm; `lib/review-meetings/purge.ts`): any meeting, completed or recorded too, from its page, the
+list's ⋯ menu or the selection bar (bulk `delete`, all or nothing). Needs Delete records and the right to manage that meeting. A
+completed one gives back the review it recorded and its booked next review; tasks stay, unlinked. Cancel keeps the meeting.
 
 **Upcoming and Past page on their own** (2026-11-25): the page splits them in SQL (upcoming = scheduled / confirmed
 and still to happen), counts each, and reads 25 rows of each (`upage`, `ppage`; `Pager param=`). The old read took 200
