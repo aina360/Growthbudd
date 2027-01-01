@@ -26,9 +26,10 @@ type Column = { title: string; width: number; value: (r: BirthdayRow) => string 
 function columnsOf({ show }: BirthdayList): Column[] {
   const cols: Column[] = [
     { title: "Name", width: 0, value: (r) => r.name },
-    ...(show.mobile ? [{ title: "Mobile", width: 90, value: (r: BirthdayRow) => r.mobile ?? "" }] : []),
-    ...(show.email ? [{ title: "Email", width: 180, value: (r: BirthdayRow) => r.email ?? "" }] : []),
-    { title: show.year ? "Date of Birth" : "Birthday", width: 75, value: (r) => showDob(r.dob, show.year) },
+    ...(show.mobile ? [{ title: "Mobile", width: 68, value: (r: BirthdayRow) => r.mobile ?? "" }] : []),
+    ...(show.email ? [{ title: "Email", width: 150, value: (r: BirthdayRow) => r.email ?? "" }] : []),
+    { title: show.year ? "Date of Birth" : "Birthday", width: 72, value: (r) => showDob(r.dob, show.year) },
+    { title: "CFE", width: 92, value: (r) => r.cfe ?? "" },
   ];
   cols[0].width = 523 - cols.reduce((n, c) => n + c.width, 0);
   return cols;
