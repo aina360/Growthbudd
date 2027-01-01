@@ -17,7 +17,7 @@ import {
 import { withTenant } from "@/db/client";
 import { users, tasks, communications, riskProfileResponses, proposals, activities, reviewMeetings } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
-import { loadViewableLead } from "@/lib/leads/access";
+import { canEditAllLeads, loadViewableLead } from "@/lib/leads/access";
 import { formatDate, formatRelative, formatPhone } from "@/lib/utils";
 import { formatDueIn, formatMoney } from "@/lib/format";
 import { fromActivities, fromCommunications, fromLeadNotes, fromMeetings, fromTasks, mergeTimeline } from "@/lib/timeline";
@@ -408,7 +408,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           last changed it. */}
       <RelatedListSection moduleKey="leads-detail" sectionKey="edit_panel">
         <div className="space-y-3">
-          <LeadEditPanel lead={JSON.parse(JSON.stringify(l))} />
+          <LeadEditPanel lead={JSON.parse(JSON.stringify(l))} ownerName={data.owner?.name ?? null} canReassign={canEditAllLeads(session)} />
           <RecordProvenance
             entityType="lead"
             entityId={l.id}
