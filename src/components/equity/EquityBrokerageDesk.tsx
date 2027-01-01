@@ -16,6 +16,7 @@ import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { useToast } from "@/components/ui/Toast";
 import { TableSkeleton } from "@/components/common/Skeleton";
 import { formatDate } from "@/lib/format";
+import { BrokerageImport } from "./BrokerageImport";
 
 type Day = {
   id: string;
@@ -25,6 +26,7 @@ type Day = {
   activeClients: number | null;
   notes: string | null;
   fromZoho: boolean;
+  fromReport: boolean;
   createdByName: string | null;
 };
 type MonthTotal = { period: string; amount: number; days: number | null };
@@ -139,7 +141,10 @@ export function EquityBrokerageDesk() {
     <div className="space-y-4">
       {/* Entry */}
       <div className="card-surface p-4 space-y-3">
-        <div className="text-sm font-semibold">{editing ? "Correct a trading day" : "Add today's brokerage"}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm font-semibold">{editing ? "Correct a trading day" : "Add today's brokerage"}</div>
+          <BrokerageImport onDone={() => load(month)} />
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
           <Field label="Trading date" required>
             {(id) => <DateField id={id} value={draft.tradeDate} max={today()} onChange={(e) => setDraft((d) => ({ ...d, tradeDate: e.target.value }))} className={inputCls} />}
@@ -230,7 +235,7 @@ export function EquityBrokerageDesk() {
                     <td className="text-right tabular-nums">{rupees(d.turnover)}</td>
                     <td className="text-right tabular-nums">{d.activeClients ?? "—"}</td>
                     <td className="text-muted-foreground">{d.notes ?? ""}</td>
-                    <td className="text-muted-foreground whitespace-nowrap">{d.fromZoho ? "Zoho" : d.createdByName ?? "—"}</td>
+                    <td className="text-muted-foreground whitespace-nowrap">{d.fromReport ? "IIFL report" : d.fromZoho ? "Zoho" : d.createdByName ?? "—"}</td>
                     <td className="text-right whitespace-nowrap">
                       <button type="button" className="btn-icon" aria-label={`Edit ${d.tradeDate}`} onClick={() => edit(d)}>
                         <Pencil className="size-4" />
