@@ -18,7 +18,7 @@ import { DateField } from "@/components/ui/DateField";
 import { SchemeAutocomplete } from "@/components/mf/SchemeAutocomplete";
 import { useToast } from "@/components/ui/Toast";
 import { classifyAssetClass } from "@/lib/business/asset-class";
-import { COB_TYPE, SIF_TYPES, ZOHO_TYPES, isSifType, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
+import { COB_TYPE, SIF_TYPES, WEEKLY_SIP_TYPE, ZOHO_TYPES, isSifType, zohoTypeFromValue, zohoValue } from "@/lib/business/zoho-types";
 import { failureReason } from "@/lib/business/failure-reason";
 import { SIP_ENTRY_DATES_FLAG, SIP_START_DATE_FLAG } from "@/lib/tasks/request-table-rules";
 import { ENTRY_PAN_FLAG } from "@/lib/business/entry-pan";
@@ -30,7 +30,7 @@ import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { formatDate } from "@/lib/format";
 import { isSipPause, SIP_PAUSE_MONTHS, sipResumeDate } from "@/lib/business/sip-pause";
 import {
-  newEntryStatus, ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, SIP_NO_ASSET_CLASS_FLAG,
+  newEntryStatus, ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, ENTRY_BUSINESS_TYPES, ENTRY_BUSINESS_TYPE_FLAG, BUSINESS_TYPE_LABEL, SIP_NO_ASSET_CLASS_FLAG,
   TRANSACTION_TYPE_LABEL, isSipLine, takesUnits, ENTRY_ASSOCIATE_FLAG, ENTRY_SHORT_FORM_FLAG, moveSifLines, offersTxnType,
 } from "@/lib/business/entry-options";
 import { useFirmFlag } from "@/components/common/FirmFlags";
@@ -177,6 +177,7 @@ type InitialEntry = {
   pan?: string | null;
   chequeDate?: string | null;
   transactionType?: string | null;
+  businessType?: string | null;
   associateName?: string | null;
   businessDate: string;
   status: string;
@@ -231,6 +232,8 @@ export function BusinessEntryForm({
   const [txnTypeOn, setTxnTypeOn] = useState(false);
   const [noSipClass, setNoSipClass] = useState(false);
   const [transactionType, setTransactionType] = useState(initial?.transactionType ?? "");
+  const [businessTypeOn, setBusinessTypeOn] = useState(false);
+  const [businessType, setBusinessType] = useState(initial?.businessType ?? "");
   // The shorter form (flag entryShortForm) and the Associate Name box (flag entryAssociateName).
   const [shortForm, setShortForm] = useState(false);
   const [associateOn, setAssociateOn] = useState(false);
@@ -258,6 +261,7 @@ export function BusinessEntryForm({
         setReminderDateOn(entryDates);
         setBankOn(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
         setTxnTypeOn(j?.license?.featureFlags?.[ENTRY_TXN_TYPE_FLAG] === true);
+        setBusinessTypeOn(j?.license?.featureFlags?.[ENTRY_BUSINESS_TYPE_FLAG] === true);
         setNoSipClass(j?.license?.featureFlags?.[SIP_NO_ASSET_CLASS_FLAG] === true);
         setShortForm(j?.license?.featureFlags?.[ENTRY_SHORT_FORM_FLAG] === true);
         setAssociateOn(j?.license?.featureFlags?.[ENTRY_ASSOCIATE_FLAG] === true);
@@ -421,6 +425,7 @@ export function BusinessEntryForm({
         ...(entryBankOn ? { clientBank: clientBank || null } : {}),
         ...(txnTypeOn ? { transactionType: transactionType || null } : {}),
         ...(associateOn ? { associateName: associateName || null } : {}),
+        ...(businessTypeOn ? { businessType: businessType || null } : {}),
         ...(panOn && panChanged ? { pan: typedPan || null } : {}),
         amcName: headerAmc(first.cleaned),
         // One product: the first row's folio stands for the entry. Several products: each row carries its own.
@@ -497,6 +502,15 @@ export function BusinessEntryForm({
             <SelectField value={transactionType} onChange={(e) => setTransactionType(e.target.value)} className="w-full">
               <option value="">Not set</option>
               {ENTRY_TRANSACTION_TYPES.map((v) => <option key={v} value={v}>{TRANSACTION_TYPE_LABEL[v]}</option>)}
+            </SelectField>
+          </div>
+        )}
+        {businessTypeOn && (
+          <div>
+            <Label>Business Type</Label>
+            <SelectField value={businessType} onChange={(e) => setBusinessType(e.target.value)} className="w-full">
+              <option value="">Not set</option>
+              {ENTRY_BUSINESS_TYPES.map((v) => <option key={v} value={v}>{BUSINESS_TYPE_LABEL[v]}</option>)}
             </SelectField>
           </div>
         )}
@@ -660,7 +674,7 @@ function ProductLines({
           // A SIF strategy is not in the Scheme Master: its name is typed.
           const catalog = cfg.catalog && !isSifType(l.typeLabel);
           const offerSif = (shortForm && (productType === "mutual_fund" || productType === "sif")) || isSifType(l.typeLabel);
-          const otherLabel = l.typeLabel && l.typeLabel !== COB_TYPE.label && !isSifType(l.typeLabel) && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) ? l.typeLabel : "";
+          const otherLabel = l.typeLabel && l.typeLabel !== COB_TYPE.label && !isSifType(l.typeLabel) && l.typeLabel !== WEEKLY_SIP_TYPE.label && !ZOHO_TYPES.some((t) => t.label === l.typeLabel) ? l.typeLabel : "";
           return (
           <div key={l.key} className="rounded-lg border border-border p-3 bg-secondary/20">
             <div className="grid lg:grid-cols-12 gap-2.5">
@@ -704,13 +718,21 @@ function ProductLines({
                     patchLine(i, {
                       ...(z ? { txnType: z.txnType, typeLabel: z.label } : { txnType: e.target.value, typeLabel: "" }),
                       ...(z?.label === "Daily SIP" ? { frequency: "daily" } : {}),
+                      // Weekly SIP sets its frequency, and takes it away again when another type is picked.
+                      ...(z?.label === WEEKLY_SIP_TYPE.label ? { frequency: "weekly" } : l.typeLabel === WEEKLY_SIP_TYPE.label ? { frequency: "" } : {}),
                       // A mutual fund scheme picked earlier is not a SIF strategy's code.
                       ...(z && isSifType(z.label) ? { schemeCode: "", amcName: "", assetCategory: "" } : {}),
                     });
                   }}
                   className="w-full"
                 >
-                  {TXN_OPTS.filter(([v]) => cfg.txnTypes.includes(v) && (offersTxnType(shortForm, v) || (v === l.txnType && !l.typeLabel))).map(([v, lab]) => <option key={v} value={v}>{cfg.txnLabels?.[v] ?? lab}</option>)}
+                  {TXN_OPTS.filter(([v]) => cfg.txnTypes.includes(v) && (offersTxnType(shortForm, v) || (v === l.txnType && !l.typeLabel))).flatMap(([v, lab]) => [
+                    <option key={v} value={v}>{cfg.txnLabels?.[v] ?? lab}</option>,
+                    // Weekly SIP sits under SIP (the short form).
+                    ...(v === "sip" && productType === "mutual_fund" && (shortForm || l.typeLabel === WEEKLY_SIP_TYPE.label)
+                      ? [<option key="weekly_sip" value={zohoValue(WEEKLY_SIP_TYPE.label)}>{WEEKLY_SIP_TYPE.label}</option>]
+                      : []),
+                  ])}
                   {productType === "mutual_fund" && (!shortForm || l.typeLabel === COB_TYPE.label) && <option value={zohoValue(COB_TYPE.label)}>{COB_TYPE.label}</option>}
                   {offerSif && SIF_TYPES.map((t) => <option key={t.label} value={zohoValue(t.label)}>{t.label}</option>)}
                   {(zohoTypes && productType === "mutual_fund") || otherLabel ? (

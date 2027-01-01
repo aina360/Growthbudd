@@ -9,7 +9,7 @@
  * Values come back as display text (dates in India time).
  */
 import { sql, type SQL } from "drizzle-orm";
-import { ENTRY_ASSOCIATE_FLAG, ENTRY_TXN_TYPE_FLAG } from "@/lib/business/entry-options";
+import { ENTRY_ASSOCIATE_FLAG, ENTRY_BUSINESS_TYPE_FLAG, ENTRY_TXN_TYPE_FLAG, businessTypeSql } from "@/lib/business/entry-options";
 import { formatINR } from "@/lib/utils";
 import type { ExtraFieldDef } from "./types";
 
@@ -43,6 +43,7 @@ export const BUSINESS_ENTRY_EXTRA_FIELDS: Def[] = [
   { key: "folio", label: "Folio no.", group: "Entry", expr: `COALESCE(NULLIF(e.folio_no, ''), ${LINES("folio_no")})` },
   { key: "platform", label: "Platform", group: "Entry", expr: "NULLIF(e.platform, '')" },
   { key: "txn_type", label: "Transaction type", group: "Entry", expr: "initcap(e.transaction_type)", flag: ENTRY_TXN_TYPE_FLAG },
+  { key: "business_type", label: "Business type", group: "Entry", expr: businessTypeSql("e.business_type"), flag: ENTRY_BUSINESS_TYPE_FLAG },
   { key: "associate", label: "Associate name", group: "Entry", expr: "NULLIF(e.associate_name, '')", flag: ENTRY_ASSOCIATE_FLAG },
   { key: "cheque_no", label: "Cheque no.", group: "Entry", expr: "NULLIF(e.cheque_no, '')", flag: "businessEntryPhysical" },
   { key: "cheque_date", label: "Cheque date", group: "Entry", expr: DAY("e.cheque_date"), flag: "businessEntryPhysical" },

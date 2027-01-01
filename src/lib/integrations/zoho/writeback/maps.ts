@@ -27,6 +27,7 @@ import { REQUEST_TYPE_BY_KEY, categoryOfType } from "@/lib/tasks/request-types";
 import type { ZohoRecord } from "./api";
 import { isBlank, longText, mmss, norm, pick, splitName, text, zDate, zDateTime, zNum } from "./values";
 import { COB_TYPE } from "@/lib/business/zoho-types";
+import { BUSINESS_TYPE_LABEL, type EntryBusinessType } from "@/lib/business/entry-options";
 
 export type MapCtx = {
   /** Aina user → Zoho user id (by email, then name). */
@@ -601,6 +602,7 @@ export type EntryRow = {
   platform: string | null;
   cheque_no: string | null;
   transaction_type?: string | null;
+  business_type?: string | null;
   associate_name?: string | null;
   business_date: string;
   rm_id: string | null;
@@ -642,7 +644,9 @@ function lineStatus(l: EntryLineRow): string {
 export type MftSub = { sip: ZohoRecord[]; purchase: ZohoRecord[]; unresolved: string[] };
 
 /** The lines of one MF Transaction → its two Zoho subforms. */
-export function mftSubforms(lines: EntryLineRow[], ctx: MapCtx): MftSub {
+export function mftSubforms(lines: EntryLineRow[], ctx: MapCtx, businessType?: string | null): MftSub {
+  // The Business Type picked on the entry wins over what its lines say.
+  const picked = businessType ? BUSINESS_TYPE_LABEL[businessType as EntryBusinessType] : undefined;
   const out: MftSub = { sip: [], purchase: [], unresolved: [] };
   const scheme = (name: string | null, notes: string | null) => {
     if (!name) return undefined;
@@ -689,7 +693,7 @@ export function mftSubforms(lines: EntryLineRow[], ctx: MapCtx): MftSub {
     const fromName = transfer ? l.from_scheme_name || l.scheme_name : l.scheme_name;
     out.purchase.push(compact({
       Purchase_Redemption: kind,
-      Type_C: product === "mutual_fund" ? typeC : undefined,
+      Type_C: product === "mutual_fund" ? picked ?? typeC : undefined,
       Options_C: options,
       Scheme: scheme(fromName, l.notes),
       To_Scheme: transfer && l.from_scheme_name ? scheme(l.scheme_name, null) : undefined,
@@ -801,7 +805,7 @@ export function mapMft(entries: EntryRow[], lines: EntryLineRow[], ctx: MapCtx):
   if (main.investor_id && !ctx.contact(main.investor_id)) return { waitFor: "The client is not in Zoho yet" };
   const own = lines.filter((l) => MFT_PRODUCTS.includes(l.product_type));
   if (!own.length) return { skip: "No mutual fund, SIF, PMS or AIF lines" };
-  const sub = mftSubforms(own, ctx);
+  const sub = mftSubforms(own, ctx, main.business_type);
   const platform = main.platform ?? "";
   const physical = /physical|cheque/i.test(platform) || !!main.cheque_no;
   const through = PLATFORM_TO_ZOHO.find(([re]) => re.test(platform))?.[1];

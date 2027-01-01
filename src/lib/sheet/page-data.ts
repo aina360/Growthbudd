@@ -9,7 +9,7 @@ import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { associateOptions, platformOptions } from "@/lib/business/dropdowns";
 import { loadBusinessDropdowns } from "@/lib/business/dropdowns-server";
-import { ENTRY_ASSOCIATE_FLAG, ENTRY_STATUS_FLAG, ENTRY_TXN_TYPE_FLAG, offeredStatuses } from "@/lib/business/entry-options";
+import { ENTRY_ASSOCIATE_FLAG, ENTRY_STATUS_FLAG, ENTRY_BUSINESS_TYPE_FLAG, ENTRY_TXN_TYPE_FLAG, offeredStatuses } from "@/lib/business/entry-options";
 import { RTA_STATUS_LABEL, entryRtaStatus } from "@/lib/business/rta-status";
 import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { lineTypeLabel } from "@/lib/investors/business-entry-types";
@@ -211,6 +211,7 @@ export async function entrySheet(
     platforms: platformOptions(lists.platforms),
     associates: flags[ENTRY_ASSOCIATE_FLAG] === true ? associateOptions(lists.associates) : null,
     transactionType: flags[ENTRY_TXN_TYPE_FLAG] === true,
+    businessType: flags[ENTRY_BUSINESS_TYPE_FLAG] === true,
     cheque: flags.businessEntryPhysical === true,
   });
   const shown = new Set(columns.map((c) => c.key));
