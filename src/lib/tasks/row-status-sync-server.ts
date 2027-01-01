@@ -43,7 +43,8 @@ export async function rowsFollowTask(
   // Nothing typed inside: the one row it shows reads as the task does.
   if (!(before.meta as Meta | null)?.request) return null;
   const held = syncLines(before);
-  const rows = rowsAfterTask(rowsRead(before, held, flags), was, now);
+  const onStatus = entryFollowsStatus(flags?.[ENTRY_ON_STATUS_FLAG] === true, before.meta);
+  const rows = rowsAfterTask(rowsRead(before, held, flags), was, now, held.map((l) => onStatus && l.booked === true));
   if (rows.every((s) => s === null)) return null;
   const lines = withStatuses(held, rows);
   let meta = metaWithStatuses(after.meta, rows);
@@ -54,7 +55,7 @@ export async function rowsFollowTask(
     const m = (before.meta ?? {}) as Meta;
     const book = (b: TableLine[], a: TableLine[]) =>
       rebookBusinessFromLines(tx, ctx, { taskId: before.id, title: before.title, entryIds, before: b, after: a });
-    if (entryFollowsStatus(flags?.[ENTRY_ON_STATUS_FLAG] === true, before.meta)) {
+    if (onStatus) {
       // Only the rows at Business Entry are booked. A cancelled task's entries wait for it to be reopened.
       if (before.status !== "cancelled" && held.some((l) => l.booked)) {
         const r = await bookRowsOnStatus(tx, ctx, { taskId: before.id, title: before.title, entryIds, before: held, after: lines });

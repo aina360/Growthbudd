@@ -38,6 +38,12 @@ describe("outside → inside", () => {
     expect(rowsAfterTask(["business_entry"], "in_process", "link_approved")).toEqual(["completed"]);
     expect(rowsAfterTask(["business_entry"], "in_process", "rejected")).toEqual(["rejected"]);
   });
+  it("never pulls a booked row back to an earlier step", () => {
+    for (const now of ["started", "link_sent", "in_process"] as const) {
+      expect(rowsAfterTask(["business_entry"], "in_process", now)).toEqual(["business_entry"]);
+      expect(rowsAfterTask(["completed", "completed"], "completed", now, [true, false])).toEqual(["business_entry", now]);
+    }
+  });
 });
 
 describe("inside → outside", () => {

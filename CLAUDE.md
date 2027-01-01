@@ -2062,8 +2062,8 @@ sheet and the app all get them.
   Completed (Link Approved when every done row is). A row that closes the task asks the reason; one sent without it (the app) is saved.
   Edit requests moves the task only when the rows' statuses changed; a new task takes the status marked on its rows.
 - A row with nothing marked reads the task's status (`rowsRead`), as does a lone row that disagrees on whether the task is finished.
-- **Business Entry** (row only) reads In Process outside. Completing the task makes it Completed, which keeps the entry; moving the
-  task back to an earlier step takes it out. An entry cancelled with its task comes back with it, never twice.
+- **Business Entry** (row only) reads In Process outside. Completing the task makes it Completed, which keeps the entry. The
+  task moved back or reopened never pulls a booked row back; only the row's own Status, or the task rejected, takes the entry out. An entry cancelled with its task comes back with it, never twice.
 - A new writer of `tasks.status` on a request task must go through `rowsFollowTask`.
 
 ## Tasks — the work statuses on every task (one firm only)

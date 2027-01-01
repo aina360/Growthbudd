@@ -213,6 +213,11 @@ describe.skipIf(!TEST_DB)("task status and row status — database", () => {
       expect(await rows(id)).toEqual(["completed"]);
       expect(await entries(id)).toMatchObject([{ status: "confirmed", total: 900 }]);
 
+      // Reopened from outside: back at Business Entry, its entry still there.
+      await outside(id, { workStatus: "started" });
+      expect(await rows(id)).toEqual(["business_entry"]);
+      expect((await entries(id)).map((e) => e.total)).toEqual([900]);
+
       const two = await create([row("Fund E", 800)]);
       await mark(two, 0, "business_entry");
       await outside(two, { workStatus: "rejected", workStatusReason: "No" });
@@ -220,8 +225,16 @@ describe.skipIf(!TEST_DB)("task status and row status — database", () => {
       await mark(two, 0, "business_entry"); // reopens it
       expect(await state(two)).toEqual(["in_progress", "in_process", ["business_entry"]]);
       expect(await entries(two)).toMatchObject([{ status: "draft", total: 800 }]);
-      await outside(two, { workStatus: "started" });
+      // Only its own Status takes it back.
+      await outside(two, { workStatus: "link_sent" });
+      expect([await rows(two), (await entries(two)).map((e) => e.total)]).toEqual([["business_entry"], [800]]);
+      await mark(two, 0, "started");
       expect([await rows(two), await entries(two)]).toEqual([["started"], []]);
+
+      const many = await create([row("Fund F", 100), row("Fund G", 200)]);
+      await mark(many, 0, "business_entry");
+      await outside(many, { workStatus: "link_sent" });
+      expect([await rows(many), (await entries(many)).map((e) => e.total)]).toEqual([["business_entry", "link_sent"], [100]]);
     } finally {
       delete flags.taskEntryOnStatus;
     }

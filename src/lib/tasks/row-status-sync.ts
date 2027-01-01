@@ -64,8 +64,12 @@ export function rowsRead(t: TaskLike, lines: TableLine[], flags: Flags, asMarked
   });
 }
 
-/** The rows after the task moved from `was` to `now`. */
-export function rowsAfterTask(rows: (TxnStatus | null)[], was: SharedStatus, now: SharedStatus): (TxnStatus | null)[] {
+/**
+ * The rows after the task moved from `was` to `now`. `booked` says which are in Business Entries: one of those
+ * is never pulled back to an earlier step from outside, which would take its entry out. Only its own Status, or
+ * the task rejected, does that.
+ */
+export function rowsAfterTask(rows: (TxnStatus | null)[], was: SharedStatus, now: SharedStatus, booked: boolean[] = []): (TxnStatus | null)[] {
   const marked = rows.filter((s) => s !== null).length;
   // Still being worked, or finished the way the task was: it goes along.
   const along = rows.map((s) => s !== null && (marked === 1 || groupOf(s) === "active" || groupOf(s) === groupOf(was)));
@@ -73,6 +77,7 @@ export function rowsAfterTask(rows: (TxnStatus | null)[], was: SharedStatus, now
   const all = !along.some(Boolean) && groupOf(now) === "active";
   return rows.map((s, i) => {
     if (s === null || !(along[i] || all) || wordOf(s, "started") === now) return s;
+    if (groupOf(now) === "active" && (s === "business_entry" || (booked[i] && DONE.has(s)))) return "business_entry";
     // A row in Business Entries stays there when the work is finished: Completed keeps it, Link Approved would not.
     return s === "business_entry" && DONE.has(now) ? "completed" : now;
   });
