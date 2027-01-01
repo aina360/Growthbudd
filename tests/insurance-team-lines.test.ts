@@ -38,7 +38,7 @@ describe("a team member's insurance line", () => {
       .toEqual(["commercial", null, null, "personal"]);
   });
   it("never travels in the login token", async () => {
-    process.env.SESSION_SECRET ||= "test-secret-test-secret-test-secret-00";
+    process.env.NEXTAUTH_SECRET ||= "test-secret-test-secret-test-secret-00";
     const { signSession } = await import("@/lib/auth/jwt");
     const token = await signSession({ tenantId: randomUUID(), userId: randomUUID(), branchId: null, roles: ["insurance_team"], insuranceLine: "personal" } as any);
     expect(JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString())).not.toHaveProperty("insuranceLine");
