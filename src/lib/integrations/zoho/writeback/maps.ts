@@ -19,7 +19,7 @@
  * Pure; tested in tests/zoho-writeback.test.ts.
  */
 import { zohoCallResult } from "@/lib/activities/call-fields";
-import { workStatusLabel, workStatusOf, workStatusPicked } from "@/lib/tasks/work-status";
+import { isFinancialTask, stepShown, workStatusLabel, workStatusOf, workStatusPicked } from "@/lib/tasks/work-status";
 import { LEAD_STAGE, RISK_BAND, TASK_STATUS, leadSource } from "@/lib/imports/zoho/modules";
 import { reviewFrequencyFromZoho } from "@/lib/imports/zoho/contacts";
 import { classifyAssetClass } from "@/lib/business/asset-class";
@@ -497,8 +497,11 @@ export function mapTask(r: TaskRow, ctx: MapCtx): Mapped {
   // Zoho's Status is the task's work step (lib/tasks/work-status): the one picked
   // in Aina, else Zoho's own word while it still agrees, else the status's word —
   // which is exactly TASK_TO_ZOHO for a task with no step.
-  const stepLabel = workStatusLabel(workStatusOf(r));
-  const stepPicked = workStatusPicked(r);
+  // A task that is not Financial shows a step only while its status is the step's own.
+  const financial = isFinancialTask(r);
+  const shown = financial ? null : stepShown(r);
+  const stepLabel = workStatusLabel(financial ? workStatusOf(r) : shown ?? workStatusOf({ status: r.status }));
+  const stepPicked = financial ? workStatusPicked(r) : shown !== null && (r.meta as Record<string, unknown> | null)?.workStatus === shown;
   if (r.investor_id && !ctx.contact(r.investor_id)) return { waitFor: "The client is not in Zoho yet" };
   if (!r.investor_id && r.lead_id && !ctx.lead(r.lead_id)) return { waitFor: "The lead is not in Zoho yet" };
   const m = r.meta ?? {};
