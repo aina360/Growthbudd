@@ -6,6 +6,7 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/session";
+import { withTenant } from "@/db/client";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import { claimClientScopeSql, insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
@@ -14,8 +15,10 @@ import { insuranceLeadSql, leadScopeSql } from "@/lib/leads/access";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { taskScopeSql } from "@/lib/tasks/scope";
 import { LIST_LIMIT } from "@/lib/reports/access";
+import { EXPORT_KEY, inReportAccess, loadReportAccess, type ReportAccess } from "./access";
 import { INSURANCE_REPORTS, type InsuranceReport, type RecordKind } from "./specs";
-import { resolveInsPeriod, type InsPeriod } from "./period";
+import { COMPARE, type CompareKey, earlierPeriod, resolveInsPeriod, type InsPeriod } from "./period";
+import { ownOpportunitySql, ownTypeSql } from "@/lib/insurance/staff-line";
 
 type SP = Record<string, string | string[] | undefined>;
 type Row = Record<string, unknown>;
@@ -37,22 +40,31 @@ export function reportHref(key: string, r: InsuranceReport, flags: Record<string
   if (r.flag && flags[r.flag] !== true) return null;
   return r.elsewhere && flags[r.elsewhere.flag] === true ? r.elsewhere.href : `/dashboard/reports/insurance/${key}`;
 }
-export async function firmReports(s: SessionUser): Promise<(key: string, r: InsuranceReport) => string | null> {
+/** What this person may open here: a report's address (null when not theirs), a report page, and whether they may download or print. */
+export async function firmReports(s: SessionUser): Promise<{ hrefOf: (key: string, r: InsuranceReport) => string | null; opensPage: (key: string) => boolean; exports: boolean; access: ReportAccess }> {
   const flags = (await loadTenantLicense(s.tenantId, s.roles)).featureFlags ?? {};
-  return (key, r) => reportHref(key, r, flags);
+  const access = await withTenant(s.tenantId, (tx) => loadReportAccess(tx, s.tenantId));
+  const allowed = (key: string) => inReportAccess(s, access, key);
+  return {
+    hrefOf: (key, r) => (mayOpen(s, r) && allowed(key) ? reportHref(key, r, flags) : null),
+    opensPage: (key) => seesInsuranceReports(s) && allowed(key),
+    exports: allowed(EXPORT_KEY),
+    access,
+  };
 }
 
 export type InsQuery = {
   key: string; report: InsuranceReport; by: string; period: InsPeriod; ownerId: string | null; branchId: string | null; line: "personal" | "commercial" | null;
   /** A figure opened to its records: the group's value, and which figure. */
   is: string | null; only: string | null;
+  compare: CompareKey | null;
 };
 
 /** The address → what to run. An unknown report is null; any other unknown value falls back. */
 export function readInsQuery(key: string, sp: SP): InsQuery | null {
   const report = Object.hasOwn(INSURANCE_REPORTS, key) ? INSURANCE_REPORTS[key] : undefined;
   if (!report) return null;
-  const by = one(sp.by), rm = one(sp.rm), branch = one(sp.branch), line = one(sp.line), only = one(sp.only);
+  const by = one(sp.by), rm = one(sp.rm), branch = one(sp.branch), line = one(sp.line), only = one(sp.only), compare = one(sp.compare);
   return {
     key, report,
     by: by && Object.hasOwn(report.dims, by) ? by : report.defaultBy,
@@ -62,17 +74,18 @@ export function readInsQuery(key: string, sp: SP): InsQuery | null {
     line: report.line && (line === "personal" || line === "commercial") ? line : null,
     is: one(sp.is),
     only: only && report.metrics.some((m) => m.key === only && m.only) ? only : null,
+    compare: compare && Object.hasOwn(COMPARE, compare) ? (compare as CompareKey) : null,
   };
 }
 
 export async function accessSql(tx: any, s: SessionUser, r: InsuranceReport): Promise<SQL> {
   const tenant = sql`${s.tenantId}::uuid`, me = sql`${s.userId}::uuid`, all = registerSeesAll(s);
   switch (r.access) {
-    case "policy": return sql`p.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(p.sold_by_user_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`p.investor_id`)}`;
-    case "lost": return sql`x.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(x.owner_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`x.investor_id`)}`;
-    case "claim": return sql`c.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(c.rm_id = ${me} OR i.rm_id = ${me})`} AND ${await claimClientScopeSql(tx, s, sql`c.investor_id`, sql`c.rm_id`)}`;
-    case "commission": return sql`ce.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`ce.recorded_by_user_id = ${me}`} AND (ce.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, s, sql`ce.investor_id`)})`;
-    case "opportunity": return sql`o.tenant_id = ${tenant} AND ${await investorScopeSql(tx, s, "i")}`;
+    case "policy": return sql`p.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(p.sold_by_user_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`p.investor_id`, sql`p.policy_type`)}`;
+    case "lost": return sql`x.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(x.owner_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`x.investor_id`, sql`x.policy_type`)}`;
+    case "claim": return sql`c.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(c.rm_id = ${me} OR i.rm_id = ${me})`} AND ${await claimClientScopeSql(tx, s, "c")}`;
+    case "commission": return sql`ce.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`ce.recorded_by_user_id = ${me}`} AND (ce.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, s, sql`ce.investor_id`, null)}) AND ${ownTypeSql(s, sql`p.policy_type`)}`;
+    case "opportunity": return sql`o.tenant_id = ${tenant} AND ${await investorScopeSql(tx, s, "i")} AND ${ownOpportunitySql(s, "o")}`;
     case "client": return sql`i.tenant_id = ${tenant} AND ${insuranceClientSql("i")} AND ${await investorScopeSql(tx, s, "i")}`;
     case "lead": return sql`l.tenant_id = ${tenant} AND ${insuranceLeadSql("l")} AND ${leadScopeSql(s, "l")}`;
     case "meeting": return sql`m.tenant_id = ${tenant} AND ${(await dataWallApplies(tx, s)) ? await meetingScopeSql(tx, s, "m") : sql`TRUE`}`;
@@ -109,6 +122,14 @@ export async function runInsuranceReport(tx: any, s: SessionUser, q: InsQuery): 
       return { ...numbers(r, row), value: v ?? BLANK, label: v === null ? BLANK_NAME : String(row.name ?? "") || (dim.words ? dim.words(v) : v) };
     }),
   };
+}
+
+/** The same figures over the earlier period asked for; null when there is none. */
+export async function runEarlier(tx: any, s: SessionUser, q: InsQuery): Promise<{ label: string; totals: Row } | null> {
+  const p = q.compare && earlierPeriod(q.period, q.compare);
+  if (!p) return null;
+  const where = await whereSql(tx, s, { ...q, period: { ...q.period, from: p.from, to: p.to } });
+  return { label: p.label, totals: numbers(q.report, ((await tx.execute(sql`SELECT ${figures(q.report)} FROM ${q.report.from} WHERE ${where}`)).rows[0] as Row) ?? {}) };
 }
 
 /** The id a record link opens, per kind. */

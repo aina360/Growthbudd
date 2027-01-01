@@ -6,7 +6,8 @@
  * Changes on rows that leave the page (another page, another filter) are kept
  * until they are saved or cancelled. Plain class, no DOM: tests/sheet-model.test.ts.
  */
-import { LOST_STAGE, checkCell, cleanValue, copyValue, parseClipboard, toClipboard, type SheetColumn, type SheetRow } from "./core";
+import { CLOSING, COMPLETING } from "@/lib/tasks/status-choices";
+import { LOST_STAGE, checkCell, cleanValue, copyValue, parseClipboard, rowColumn, toClipboard, type SheetColumn, type SheetRow } from "./core";
 
 export type Clash = { value: string; by: string | null };
 export type Row = SheetRow & {
@@ -71,6 +72,7 @@ export class SheetModel {
       }
       old.href = n.href;
       old.locks = n.locks;
+      old.allow = n.allow;
       for (const k of Object.keys(n.cells)) {
         if (old.cells[k] === old.was[k]) old.cells[k] = old.was[k] = n.cells[k];
       }
@@ -107,7 +109,7 @@ export class SheetModel {
       const rank = (r: Row): string | number => {
         const v = r.was[key] ?? "";
         if (numeric) return Number(v);
-        if (key === "stage") return col.options!.findIndex((o) => o.value === v);
+        if (key === "stage" || key === "status") return col.options!.findIndex((o) => o.value === v);
         return copyKey(col, v);
       };
       rows = [...rows].sort((p, q) => {
@@ -137,6 +139,8 @@ export class SheetModel {
     const l = row.locks?.["*"] ?? row.locks?.[col.key] ?? col.lock;
     if (l) return l;
     if (col.key === "lostReason" && row.cells.stage !== LOST_STAGE) return "Only a Lost lead has a reason";
+    const w = col.openWhen;
+    if (w && !(w.in ? w.in.includes(row.cells[w.key] ?? "") : !!row.cells[w.key])) return w.why;
     return "";
   }
   isDirty(row: Row, col: SheetColumn): boolean {
@@ -151,17 +155,19 @@ export class SheetModel {
   }
   errorOf(row: Row, col: SheetColumn): string {
     if (this.lockOf(row, col)) return "";
-    return row.refused[col.key] || checkCell(col, row.cells[col.key] ?? "", row.was[col.key] ?? "", row.cells, row.was);
+    return row.refused[col.key] || checkCell(rowColumn(row, col), row.cells[col.key] ?? "", row.was[col.key] ?? "", row.cells, row.was);
   }
   /** Late only while the lead is still open. */
   isLate(row: Row, col: SheetColumn, today: string): boolean {
     const v = this.valueOf(row, col);
+    const status = row.cells.status ?? "";
+    if (COMPLETING.has(status) || CLOSING.has(status)) return false;
     return !!col.due && /^\d{4}-/.test(v) && v < today && !CLOSED.has(row.cells.stage ?? "");
   }
 
   /** Nothing left to put right first. What the server refused last time may be tried again. */
   canSave(row: Row): boolean {
-    return !this.columns.some((c) => row.clash[c.key] || (!this.lockOf(row, c) && checkCell(c, row.cells[c.key] ?? "", row.was[c.key] ?? "", row.cells, row.was)));
+    return !this.columns.some((c) => row.clash[c.key] || (!this.lockOf(row, c) && checkCell(rowColumn(row, c), row.cells[c.key] ?? "", row.was[c.key] ?? "", row.cells, row.was)));
   }
 
   tally() {
@@ -186,7 +192,7 @@ export class SheetModel {
     let skipped = 0;
     for (const { row, col, text } of list) {
       if (this.lockOf(row, col)) { skipped++; continue; }
-      const to = cleanValue(col, text);
+      const to = cleanValue(rowColumn(row, col), text);
       const from = row.cells[col.key] ?? "";
       if (to === from) continue;
       op.push({ row, key: col.key, from, to });

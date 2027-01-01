@@ -28,6 +28,7 @@ import {
   type SessionUser,
 } from "./jwt";
 import { isSessionOrDeviceRevoked } from "./revocation";
+import { applyInsuranceLine } from "./insurance-line";
 import { withSharedClientBook } from "./shared-book";
 import { openActorSlot } from "@/lib/tenant-context";
 
@@ -62,13 +63,16 @@ export const getSession = cache(async (): Promise<SessionUser | null> => {
   // presence — one transaction (revocation.ts). Platform-admin sessions live
   // under the platform tenant; the lookup is tenant-scoped and works the same
   // for them. A token with no iat (legacy) or no sid is treated as revoked.
+  let line: string | null = null;
   const revoked = await isSessionOrDeviceRevoked({
     userId: session.userId,
     tenantId: session.tenantId,
     iatSeconds: session.iat,
     sid: session.sid,
+    onAccount: (account) => { line = account.insuranceLine; },
   });
   if (revoked) return null;
+  await applyInsuranceLine(session, line);
 
   // Middleware overwrites x-pathname with the actual request URL. Apply the
   // mobile parent-record boundary once per request, including nested routes.

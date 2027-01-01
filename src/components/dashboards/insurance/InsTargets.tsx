@@ -8,6 +8,8 @@ import { Flag, Trophy } from "lucide-react";
 import type { FyRow, TargetMeter } from "@/lib/dashboard/insurance/targets";
 import { Meter, Num, Section, Table } from "@/components/dashboards/my/Shared";
 import { formatCount, formatMoney, formatPercent } from "@/lib/format";
+import { monthName } from "@/lib/reports/insurance/specs";
+import { lastDay, type TargetRow } from "@/lib/reports/insurance/targets";
 import { LinkToggle } from "./parts";
 
 export function TargetsPanel({ span, meters, spanHrefs, settingsHref, href, canSet }: {
@@ -31,6 +33,20 @@ export function TargetsPanel({ span, meters, spanHrefs, settingsHref, href, canS
           <Meter key={m.key} label={m.label} target={m.target} actual={m.actual} format={m.format} pace={span === "fytd" ? m.pace : null}
             href={href} missing={m.missing} />
         ))}
+      </div>
+    </Section>
+  );
+}
+
+/** One person's targets for this month, on what clients paid (as Insurance Reports → Targets counts it). */
+export function MonthTargetPanel({ row, today, title }: { row: TargetRow; today: string; title: string }) {
+  const month = today.slice(0, 7), pace = Number(today.slice(8)) / Number(lastDay(month).slice(8));
+  const href = `/dashboard/reports/insurance/targets?month=${month}`;
+  return (
+    <Section title={`${title} · ${monthName(month)}`} icon={<Flag className="size-4" />}>
+      <div className="grid gap-2.5 sm:grid-cols-2">
+        <Meter label="Premium" target={row.monthTarget} actual={row.monthDone} format="currency" pace={pace} href={href} neutralShortfall behindLabel="Remaining" />
+        <Meter label="Policies" target={row.policyTarget} actual={row.policies} format="count" pace={pace} href={href} neutralShortfall behindLabel="Remaining" />
       </div>
     </Section>
   );

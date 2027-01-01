@@ -141,7 +141,7 @@ export const insurancePoliciesExport: ExportModule = {
     if (!seesWholeInsuranceBook(session)) conds.push(sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`);
     // Life Insurance / General Insurance export their own side.
     conds.push(segmentTypeSql(sql`p.policy_type`, parseSegment(p.segment)));
-    conds.push(await insuranceClientScopeSql(tx, session, sql`p.investor_id`));
+    conds.push(await insuranceClientScopeSql(tx, session, sql`p.investor_id`, sql`p.policy_type`));
 
     const q = (p.q ?? "").trim();
     if (q) {
@@ -264,7 +264,7 @@ export const insuranceRenewalsExport: ExportModule = {
       segmentTypeSql(sql`p.policy_type`, parseSegment(params.get("segment"))),
       policyLineSql(sql`p.policy_type`, parseLine(params.get("line"))),
       ...(seesAll ? [] : [sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`]),
-      await insuranceClientScopeSql(tx, session, sql`p.investor_id`),
+      await insuranceClientScopeSql(tx, session, sql`p.investor_id`, sql`p.policy_type`),
       ...advancedFilterConds(params, "insurance", "p.id"),
     ];
   },
@@ -301,7 +301,7 @@ export const insuranceClaimsExport: ExportModule = {
   async where(tx, session, params) {
     const conds: SQL[] = [
       sql`c.tenant_id = ${session.tenantId}::uuid`,
-      await claimClientScopeSql(tx, session, sql`c.investor_id`, sql`c.rm_id`),
+      await claimClientScopeSql(tx, session, "c"),
       claimSegmentSql(sql`c.policy_id`, session.tenantId, parseSegment(params.get("segment"))),
       claimLineSql("c", session.tenantId, parseLine(params.get("line"))),
     ];

@@ -25,6 +25,7 @@ import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
 import { noteTenant } from "@/lib/tenant-context";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { ownTypeSql } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -106,7 +107,7 @@ export async function POST(req: NextRequest) {
         await tx.execute(sql`
           SELECT COUNT(*) FILTER (WHERE status = 'active')::int AS active_policies,
                  COALESCE(SUM(annual_premium) FILTER (WHERE status = 'active'),0)::numeric AS active_annual_premium
-          FROM insurance_policies WHERE tenant_id = ${session.tenantId}::uuid AND ${clientOf("insurance_policies.investor_id")}
+          FROM insurance_policies WHERE tenant_id = ${session.tenantId}::uuid AND ${clientOf("insurance_policies.investor_id")} AND ${ownTypeSql(session, sql`insurance_policies.policy_type`)}
         `)
       ).rows[0] as any;
 

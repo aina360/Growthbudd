@@ -17,7 +17,8 @@ import { handleApiError } from "@/lib/api/error-handler";
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/session";
-import { require as requireCap } from "@/lib/auth/rbac";
+import { withTenant } from "@/db/client";
+import { loadEditableLead } from "@/lib/leads/access";
 import { CLIENT_TYPES, sendDocChecklist } from "@/lib/onboarding/send-doc-checklist";
 import type { ClientType } from "@/lib/onboarding/doc-checklists";
 
@@ -28,7 +29,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   try {
     const session = await requireSession();
-    requireCap(session.roles, "lead.edit.assigned", session.permissions);
+    // A lead this person may edit: their own, their branch's, or any with edit-all.
+    await withTenant(session.tenantId, (tx) => loadEditableLead(tx, session, id));
 
     const body = await req.json().catch(() => ({}));
     const clientType = ((CLIENT_TYPES as readonly string[]).includes(body?.clientType)

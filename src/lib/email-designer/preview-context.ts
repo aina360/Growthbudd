@@ -20,6 +20,7 @@ import { tenants, users } from "@/db/schema";
 import { MERGE_FIELDS } from "@/lib/email-designer/merge-fields";
 import { firmIntroTokens, readFirmEmailIntro, type FirmEmailIntro } from "@/lib/firm/email-intro";
 import { realEmail } from "@/lib/auth/username-login";
+import { asInsuranceFirm, insuranceFirm } from "@/lib/insurance/brand";
 
 /**
  * A client-facing sign-off states the firm's REGISTRATION, never the sender's
@@ -86,6 +87,8 @@ export type PreviewBrand = {
   websiteUrl: string | null;
   brandColor: string | null;
   logoUrl: string | null;
+  /** The firm as its insurance mails show it. */
+  insurance?: PreviewBrand | null;
 };
 
 export type PreviewContext = {
@@ -149,20 +152,21 @@ export async function loadPreviewContext(tenantId: string, userId?: string | nul
           .where(eq(users.id, userId));
         u = row ?? null;
       }
-      return { t: t ?? null, u };
+      return { t: t ?? null, u, insurance: t ? asInsuranceFirm(t, await insuranceFirm(tx, tenantId)) : null };
     });
 
     if (loaded.t) {
-      brand = {
-        legalName: loaded.t.legalName ?? null,
-        displayName: loaded.t.displayName ?? null,
-        arn: loaded.t.arn ?? null,
-        principalEuin: loaded.t.principalEuin ?? null,
-        address: formatTenantAddress(loaded.t.address),
-        websiteUrl: loaded.t.website ?? null,
-        brandColor: loaded.t.primaryColor ?? null,
-        logoUrl: loaded.t.logoUrl ?? null,
-      };
+      const shown = (t: typeof loaded.t): PreviewBrand => ({
+        legalName: t.legalName ?? null,
+        displayName: t.displayName ?? null,
+        arn: t.arn ?? null,
+        principalEuin: t.principalEuin ?? null,
+        address: formatTenantAddress(t.address),
+        websiteUrl: t.website ?? null,
+        brandColor: t.primaryColor ?? null,
+        logoUrl: t.logoUrl ?? null,
+      });
+      brand = { ...shown(loaded.t), insurance: loaded.insurance && shown(loaded.insurance) };
       intro = readFirmEmailIntro(loaded.t.emailIntro);
     }
     me = loaded.u;

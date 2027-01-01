@@ -10,28 +10,33 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileText, Pencil, Plus, Send, Star } from "lucide-react";
+import { FileText, MessageCircle, Pencil, Plus, Send, Star } from "lucide-react";
 import { OpenDocButton } from "@/components/common/SecureLinkButtons";
 import { Chips } from "@/components/insurance/rfq/Chips";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { buttonClass } from "@/components/ui/button-class";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
-import { useConfirm } from "@/components/ui/ConfirmProvider";
 import { FileDrop } from "@/components/ui/FileDrop";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
+import { DateField } from "@/components/ui/DateField";
 import { SelectField } from "@/components/ui/SelectField";
 import { notify } from "@/components/ui/Toast";
 import { formatDate, formatMoneyFull } from "@/lib/format";
 import {
-  coversFor, DECLINE_REASONS, premiumOf, received, rfqStage, STAGE_LABEL, typeLabel,
+  comparison, coversFor, DECLINE_REASONS, premiumOf, received, rfqStage, STAGE_LABEL, typeLabel,
   type QuoteView, type RfqFile, type RfqStage, type RfqView,
 } from "@/lib/insurance/rfq/core";
+import { QUOTATIONS_HREF } from "@/lib/nav/short-menu";
+import { missingToSend, whatsappMessages, type Chosen } from "@/lib/insurance/rfq/client-core";
+import { VALID_DAYS } from "@/lib/insurance/rfq/direct-core";
+import { addDays, istToday } from "@/lib/insurance/rfq/renewal-core";
+import { rateBase, workedFrom } from "@/lib/insurance/rfq/documents-core";
 import { FILE_ACCEPT, NOT_SENT_BY_ITSELF, papersFor, quoteTermsFor } from "@/lib/insurance/rfq/form";
 
 type Doc = { id: string; name: string };
-type Loaded = { rfq: RfqView | null; documents: Doc[] };
+type Loaded = { rfq: RfqView | null; documents: Doc[]; client: string; whatsapp: string | null; chosen: Chosen };
 type Act = (body: Record<string, unknown>, done?: string) => Promise<Record<string, any> | null>;
 
 const TONE: Record<RfqStage, BadgeTone> = { draft: "neutral", sent: "info", replies: "warning", shared: "success" };
@@ -44,11 +49,11 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
   sendNow?: boolean;
 }) {
   const router = useRouter();
-  const confirm = useConfirm();
   const url = `/api/opportunities/${opportunityId}/rfq`, form = `/dashboard/insurance/rfq/${opportunityId}`;
   const [data, setData] = useState<Loaded | null>(null);
   const [sending, setSending] = useState(!!sendNow);
   const [replyTo, setReplyTo] = useState<QuoteView | null>(null);
+  const [open, setOpen] = useState<"share" | "compare" | "whatsapp" | null>(null);
   const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
@@ -79,19 +84,23 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
 
   if (!data) return null;
   const { rfq } = data;
+  // Typed in as a quotation: no insurer is asked, and its own form edits it until the client has it.
+  const direct = !!rfq?.direct;
   if (!rfq && !canWork) return null;
   const quotes = received(rfq?.quotes ?? []), best = quotes[0]?.id;
   const atQuotation = stage === "gi_quotation" || stage === "li_quotation";
   const asking = rfq?.quotes.filter((q) => q.status === "awaited") ?? [];
+  const missing = rfq && !direct ? missingToSend(rfq) : null, messages = rfq && canWork && data.whatsapp ? whatsappMessages(rfq, data.client, data.chosen) : [];
+  const editHref = !direct ? form : rfq?.sharedAt || stage === "gi_review" ? null : `${QUOTATIONS_HREF}/${opportunityId}`;
 
   return (
     <Card>
       <CardHeader
-        title="Insurer quotes"
-        subtitle={rfq ? `${rfq.rfqNo} · ${typeLabel(rfq.policyType)}${rfq.renews ? ` · renewal of ${rfq.renews.policyNumber ?? rfq.renews.insurer}, due ${formatDate(rfq.renews.dueOn)}` : ""}${rfq.replyBy ? ` · reply by ${formatDate(rfq.replyBy)}` : ""}${rfq.quoteDueOn && !rfq.sharedAt ? ` · due to client ${formatDate(rfq.quoteDueOn)}` : ""}${rfq.validTill ? ` · valid until ${formatDate(rfq.validTill)}` : ""}` : undefined}
+        title={direct ? "Quotation" : "Insurer quotes"}
+        subtitle={rfq ? `${rfq.rfqNo} · ${typeLabel(rfq.policyType)}${rfq.plan ? `, ${rfq.plan}` : ""}${rfq.renews ? ` · renewal of ${rfq.renews.policyNumber ?? rfq.renews.insurer}, due ${formatDate(rfq.renews.dueOn)}` : ""}${rfq.replyBy ? ` · reply by ${formatDate(rfq.replyBy)}` : ""}${rfq.quoteDueOn && !rfq.sharedAt ? ` · due to client ${formatDate(rfq.quoteDueOn)}` : ""}${rfq.validTill ? ` · valid until ${formatDate(rfq.validTill)}` : ""}` : undefined}
         action={rfq ? (<>
-          <Badge tone={TONE[rfqStage(rfq)]} raw>{STAGE_LABEL[rfqStage(rfq)]}</Badge>
-          {canWork && <Link href={form} className={buttonClass("ghost", "sm")}><Pencil className="size-3.5" aria-hidden /> Edit</Link>}
+          <Badge tone={TONE[rfqStage(rfq)]} raw>{direct && !rfq.sharedAt ? "Not sent" : STAGE_LABEL[rfqStage(rfq)]}</Badge>
+          {canWork && editHref && <Link href={editHref} className={buttonClass("ghost", "sm")}><Pencil className="size-3.5" aria-hidden /> Edit</Link>}
         </>) : (
           <Link href={form} className={buttonClass("primary", "sm")}><Plus className="size-3.5" aria-hidden /> Ask insurers</Link>
         )}
@@ -106,9 +115,10 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
                     {q.insurer}
                     {q.id === best && quotes.length > 1 && <span className="ml-2 text-xs font-normal text-success">Lowest</span>}
                     {q.recommended && <span className="ml-2 text-xs font-normal text-primary">Our suggestion</span>}
+                    {q.offered === false && q.status === "quoted" && <span className="ml-2 text-xs font-normal text-muted-foreground">Not offered</span>}
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {q.status === "quoted" ? [q.plan, q.repliedAt && `replied ${formatDate(q.repliedAt)}`].filter(Boolean).join(" · ")
+                    {q.status === "quoted" ? [q.plan, !direct && q.repliedAt && `replied ${formatDate(q.repliedAt)}`].filter(Boolean).join(" · ")
                       : q.status === "declined" ? `Declined: ${q.declineReason}`
                       : q.askedAt ? `Asked ${formatDate(q.askedAt)}${q.askedByMail ? " by email" : ""}` : q.email ?? "No email"}
                   </div>
@@ -123,12 +133,13 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
                     {q.status === "quoted" && !q.recommended && (
                       <Button size="sm" variant="ghost" icon={<Star className="size-3.5" />} loading={busy === `suggest${q.id}`} onClick={() => act({ do: "suggest", quoteId: q.id })}>Suggest</Button>
                     )}
-                    <Button size="sm" onClick={() => setReplyTo(q)}>{q.status === "awaited" ? "Enter reply" : "Edit"}</Button>
+                    {!direct && <Button size="sm" onClick={() => setReplyTo(q)}>{q.status === "awaited" ? "Enter reply" : "Edit"}</Button>}
                   </div>
                 )}
               </li>
             ))}
           </ul>
+          {rfq.clientNote && <p className="whitespace-pre-line border-t border-border/60 pt-3 text-sm text-muted-foreground">{rfq.clientNote}</p>}
           {(rfq.internalNotes || rfq.paymentLink || !!rfq.files?.length) && (
             <div className="space-y-2 border-t border-border/60 pt-3 text-sm">
               {rfq.internalNotes && <p className="whitespace-pre-line text-muted-foreground">{rfq.internalNotes}</p>}
@@ -141,34 +152,123 @@ export function RfqPanel({ opportunityId, stage, canWork, sendNow }: {
             </div>
           )}
           <div className="mt-3 flex flex-wrap gap-2 border-t border-border/60 pt-3">
-            <OpenDocButton url={`${url}/pdf?kind=request`} className={buttonClass("ghost", "sm")}><FileText className="size-3.5" /> RFQ PDF</OpenDocButton>
+            {!direct && <OpenDocButton url={`${url}/pdf?kind=request`} className={buttonClass("ghost", "sm")}><FileText className="size-3.5" /> RFQ PDF</OpenDocButton>}
             {canWork && asking.length > 0 && (
-              <Button size="sm" variant={quotes.length ? "secondary" : "primary"} icon={<Send className="size-3.5" />} onClick={() => setSending(true)}>Email insurers</Button>
+              <Button size="sm" variant={quotes.length ? "secondary" : "primary"} icon={<Send className="size-3.5" />} disabled={!!missing} onClick={() => setSending(true)}>Email insurers</Button>
             )}
             {quotes.length > 0 && (<>
-              <OpenDocButton url={`${url}/pdf`} className={buttonClass("secondary", "sm")}><FileText className="size-3.5" /> Comparison</OpenDocButton>
+              <Button size="sm" onClick={() => setOpen("compare")}>Compare</Button>
+              <OpenDocButton url={`${url}/pdf`} className={buttonClass("ghost", "sm")}><FileText className="size-3.5" /> {direct || rfq.policyType === "motor" ? "Quotation PDF" : "Comparison PDF"}</OpenDocButton>
+              {!direct && rfq.policyType !== "motor" && <OpenDocButton url={`${url}/pdf?kind=quotation`} className={buttonClass("ghost", "sm")}><FileText className="size-3.5" /> Quotation PDF</OpenDocButton>}
               {canWork && (
-                <Button size="sm" loading={busy === "share"} onClick={async () => {
-                  const pick = quotes.find((q) => q.recommended);
-                  if (!(await confirm({ title: "Email the comparison to the client?", message: `${quotes.length} quote${quotes.length === 1 ? "" : "s"}${pick ? `, suggesting ${pick.insurer}` : ""}.`, confirmLabel: "Send" }))) return;
-                  const r = await act({ do: "share" }); if (r) notify.success(`Sent to ${r.to}`);
-                }}>
+                <Button size="sm" onClick={() => setOpen("share")}>
                   {rfq.sharedAt ? "Email client again" : "Email client"}
                 </Button>
               )}
               {canWork && !rfq.sharedAt && (
-                <Button size="sm" variant="ghost" loading={busy === "shared"} onClick={() => act({ do: "shared" }, "Marked as sent to the client")}>Mark sent</Button>
+                <Button size="sm" variant="ghost" loading={busy === "shared"} onClick={async () => { if (await act({ do: "shared" }, "Marked as sent to the client") && direct) router.refresh(); }}>Mark sent</Button>
               )}
-              {canWork && atQuotation && (
+              {canWork && atQuotation && !(direct && stage === "gi_quotation") && (
                 <Button size="sm" variant="primary" loading={busy === "carry"} onClick={async () => { if (await act({ do: "carry" }, "Quotation step done")) router.refresh(); }}>Use these quotes</Button>
               )}
             </>)}
+            {messages.length > 0 && <Button size="sm" variant="ghost" icon={<MessageCircle className="size-3.5" />} onClick={() => setOpen("whatsapp")}>WhatsApp client</Button>}
           </div>
+          {canWork && missing && asking.length > 0 && <p className="mt-2 text-sm text-warning-foreground">{missing} {editHref && <Link href={editHref} className="text-primary hover:underline">Open the RFQ</Link>}</p>}
         </CardBody>
       )}
-      {sending && canWork && rfq && <SendDialog quotes={asking} files={rfq.files ?? []} documents={data.documents} act={act} onClose={() => setSending(false)} />}
+      {sending && canWork && rfq && !missing && <SendDialog quotes={asking} files={rfq.files ?? []} documents={data.documents} act={act} onClose={() => setSending(false)} />}
+      {open === "compare" && rfq && <CompareDialog rfq={rfq} onClose={() => setOpen(null)} />}
+      {open === "whatsapp" && data.whatsapp && <WhatsAppDialog to={data.whatsapp} messages={messages} onClose={() => setOpen(null)} />}
+      {open === "share" && rfq && <ShareDialog rfq={rfq} act={act} onClose={() => setOpen(null)} onSent={() => { if (direct) router.refresh(); }} />}
       {replyTo && rfq && <ReplyDialog url={url} rfq={rfq} quote={replyTo} act={act} onFile={(r) => setData((d) => (d ? { ...d, rfq: r } : d))} onClose={() => setReplyTo(null)} />}
     </Card>
+  );
+}
+
+/** Every quote side by side, as the client's PDF prints it. */
+function CompareDialog({ rfq, onClose }: { rfq: RfqView; onClose: () => void }) {
+  const t = comparison(rfq);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-4xl">
+        <DialogHeader><DialogTitle>Compare quotes</DialogTitle></DialogHeader>
+        <div className="mt-4 max-h-[65vh] overflow-auto">
+          <table className="w-full text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_tr]:border-b [&_tr]:border-border">
+            <thead><tr>{t.columns.map((c, i) => <th key={i} className="text-left align-bottom">{i ? c : ""}</th>)}</tr></thead>
+            <tbody>{t.rows.map((row) => <tr key={row[0]}>{row.map((v, i) => (i ? <td key={i} className={row[0] === "Total premium" ? "font-semibold tabular-nums" : "whitespace-pre-line"}>{v}</td> : <th key={i} scope="row" className="text-left font-medium text-muted-foreground">{v}</th>))}</tr>)}</tbody>
+          </table>
+        </div>
+        <DialogFooter><Button onClick={onClose}>Close</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Opens the person's own WhatsApp with the message written. Nothing is sent from here. */
+function WhatsAppDialog({ to, messages, onClose }: { to: string; messages: Array<{ label: string; text: string }>; onClose: () => void }) {
+  const [at, setAt] = useState(0);
+  const [text, setText] = useState(messages[0]?.text ?? "");
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>WhatsApp client</DialogTitle></DialogHeader>
+        <div className="mt-4 space-y-3">
+          {messages.length > 1 && (
+            <Field label="Message">
+              {(id, d) => (
+                <SelectField id={id} aria-describedby={d} value={String(at)} onChange={(e) => { const i = Number(e.target.value); setAt(i); setText(messages[i].text); }} className="w-full">
+                  {messages.map((m, i) => <option key={m.label} value={i}>{m.label}</option>)}
+                </SelectField>
+              )}
+            </Field>
+          )}
+          <Field label="Text">{(id, d) => <textarea id={id} aria-describedby={d} className="input-base" rows={7} value={text} onChange={(e) => setText(e.target.value)} />}</Field>
+        </div>
+        <DialogFooter>
+          <Button onClick={onClose}>Cancel</Button>
+          <a href={`https://wa.me/${to}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer noopener" className={buttonClass("primary")} onClick={onClose}>Open WhatsApp</a>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** What goes with the mail to the client: until when the quotes hold, and our note. */
+function ShareDialog({ rfq, act, onClose, onSent }: { rfq: RfqView; act: Act; onClose: () => void; onSent: () => void }) {
+  const today = istToday(), quotes = received(rfq.quotes), pick = quotes.find((q) => q.recommended), papers = quotes.filter((q) => q.document);
+  const [validTill, setValidTill] = useState(rfq.validTill && rfq.validTill >= today ? rfq.validTill : addDays(today, VALID_DAYS));
+  const [note, setNote] = useState(rfq.clientNote ?? "");
+  const [busy, setBusy] = useState(false);
+
+  async function send() {
+    setBusy(true);
+    const r = await act({ do: "share", validTill: validTill || null, clientNote: note.trim() || null });
+    setBusy(false);
+    if (!r) return;
+    notify.success(`Sent to ${r.to}`);
+    if (r.left?.length) notify.error(`Not attached: the quotation PDF of ${r.left.join(", ")}`);
+    onSent();
+    onClose();
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Email the quotes to the client</DialogTitle>
+          <DialogDescription>{quotes.length} quote{quotes.length === 1 ? "" : "s"}{pick ? `, suggesting ${pick.insurer}` : ""}{papers.length ? `. With the PDF from ${papers.map((q) => q.insurer).join(", ")}` : ""}.</DialogDescription>
+        </DialogHeader>
+        <div className="mt-4 space-y-3">
+          <Field label="Valid until">{(id, d) => <DateField id={id} aria-describedby={d} value={validTill} onChange={(e) => setValidTill(e.target.value)} />}</Field>
+          <Field label="Note to the client">{(id, d) => <textarea id={id} aria-describedby={d} className="input-base" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+        </div>
+        <DialogFooter>
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="primary" loading={busy} onClick={send}>Send</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -232,12 +332,20 @@ function SendDialog({ quotes, files, documents, act, onClose }: { quotes: QuoteV
 function ReplyDialog({ url, rfq, quote, act, onFile, onClose }: { url: string; rfq: RfqView; quote: QuoteView; act: Act; onFile: (r: RfqView) => void; onClose: () => void }) {
   const [status, setStatus] = useState<"quoted" | "declined" | "awaited">(quote.status === "declined" ? "declined" : "quoted");
   const [v, setV] = useState({ plan: quote.plan ?? "", sum: str(quote.sumInsured ?? rfq.sumInsured), net: str(quote.netPremium), gst: str(quote.gst), premium: str(quote.premium), notes: quote.notes ?? "" });
-  const [covers, setCovers] = useState<string[]>(quote.covers);
+  // A first reply starts with the covers we asked for: untick what they left out.
+  const [covers, setCovers] = useState<string[]>(quote.status === "quoted" ? quote.covers : rfq.covers);
   const [reason, setReason] = useState(quote.declineReason ?? "");
   const [terms, setTerms] = useState<Record<string, string>>(quote.terms ?? {});
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
+  const base = rateBase(rfq);
+  /** A rate fills the basic premium, a price for each family the net; both can still be typed over. */
+  const term = (key: string, value: string) => {
+    const gives = workedFrom(rfq, key, value);
+    setTerms({ ...terms, [key]: value, ...(gives?.basic ? { basic: gives.basic } : {}) });
+    if (gives?.net) setV({ ...v, net: gives.net });
+  };
   const worked = premiumOf({ netPremium: num(v.net), gst: num(v.gst), premium: num(v.premium) });
   const input = (label: string, k: "plan" | "sum" | "net" | "gst" | "premium", o: { hint?: string; numeric?: boolean } = {}) => (
     <Field label={label} hint={o.hint}>
@@ -281,8 +389,8 @@ function ReplyDialog({ url, rfq, quote, act, onFile, onClose }: { url: string; r
               {input("Plan", "plan")}
               {input("Sum insured (₹)", "sum", { numeric: true })}
               {quoteTermsFor(rfq.policyType).map((t) => (
-                <Field key={t.key} label={t.label}>
-                  {(id, d) => <input id={id} aria-describedby={d} className="input-base" inputMode={t.kind ? "decimal" : undefined} value={terms[t.key] ?? ""} onChange={(e) => setTerms({ ...terms, [t.key]: t.kind ? e.target.value.replace(/[^0-9.]/g, "") : e.target.value })} />}
+                <Field key={t.key} label={t.label} hint={t.key === "rate" && base ? `On ${base.label} of ${formatMoneyFull(base.amount)}` : undefined}>
+                  {(id, d) => <input id={id} aria-describedby={d} className="input-base" inputMode={t.kind ? "decimal" : undefined} value={terms[t.key] ?? ""} onChange={(e) => term(t.key, t.kind ? e.target.value.replace(/[^0-9.]/g, "") : e.target.value)} />}
                 </Field>
               ))}
               {input("Net premium (₹)", "net", { numeric: true })}

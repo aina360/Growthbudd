@@ -1,7 +1,7 @@
 "use client";
 
 import { useCanDelete } from "@/components/common/CanDelete";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { openInfoRequest } from "@/lib/tasks/info-request";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -11,6 +11,10 @@ import { RmSelector } from "@/components/common/RmSelector";
 import { useToast } from "@/components/ui/Toast";
 import { Avatar } from "@/components/ui/Avatar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { promptDialog } from "@/components/ui/ConfirmProvider";
+import { statusBody, statusBoxOf } from "@/lib/tasks/status-choices";
+import { workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
+import { collaboratorsOf } from "@/lib/tasks/collaborators";
 import { taskChecklist, type Task } from "@/db/schema";
 import { Loader2, ListChecks, Trash2, Clock3, ShieldCheck, CalendarClock, Gauge, Check, X, Pencil, ChevronDown } from "lucide-react";
 import { DateField } from "@/components/ui/DateField";
@@ -19,6 +23,7 @@ import { CollaboratorCount } from "@/components/tasks/CollaboratorNames";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { OWN_STEP_FLAG, isStepOnly, openStepsOf, stepsOf } from "@/lib/tasks/own-step";
 import { TASK_CLIENT_COLUMN_FIRST_FLAG, clientColumnWidth } from "@/lib/tasks/client-column-first";
+import { EXTRA_PREFIX } from "@/lib/list-columns/prefs";
 
 // Priority → left-accent stripe colour (row hierarchy at a glance).
 const PRIORITY_ACCENT: Record<string, string> = {
@@ -34,14 +39,6 @@ const PRIORITY_TEXT: Record<string, string> = {
   normal: "text-muted-foreground",
   low: "text-muted-foreground",
 };
-const STATUS_TEXT: Record<string, string> = {
-  open: "text-sky-700",
-  in_progress: "text-violet-700",
-  blocked: "text-rose-700",
-  completed: "text-emerald-700",
-  cancelled: "text-muted-foreground",
-};
-
 // Due-date buckets for the "Group by due" view — fixed display order.
 const BUCKET_ORDER = ["overdue", "today", "week", "later", "nodate", "done"] as const;
 const BUCKET_META: Record<string, { label: string; tone: string }> = {
@@ -113,13 +110,20 @@ interface TaskListProps {
   initialOpenTaskId?: string;
   /** The PAN column after Client / Lead — a firm switch. */
   showPan?: boolean;
+  /** The columns in the order to draw them ("Manage columns"); an added field's key is `x:<field>`. */
+  columns: string[];
+  extraLabels?: Record<string, string>;
+  /** Added fields' values, by task id then field key. */
+  extraValues?: Record<string, Record<string, string>>;
   /** Total tasks matching the current filters (across all pages). */
   total?: number;
   /** Search + filter + sort + view controls, rendered in the table header. */
   toolbar?: ReactNode;
+  /** A Status box on every row — a firm switch (lib/tasks/status-choices). */
+  statusInList?: { workStatus: boolean; canEdit: boolean; canEditAll: boolean } | null;
 }
 
-export function TaskList({ initialRows, currentUserId, canManageAll = false, initialOpenTaskId, total = 0, toolbar, showPan = false }: TaskListProps) {
+export function TaskList({ initialRows, currentUserId, canManageAll = false, initialOpenTaskId, total = 0, toolbar, showPan = false, statusInList = null, columns, extraLabels = {}, extraValues = {} }: TaskListProps) {
   const router = useRouter();
   // Shah Financial: Client / Lead is the first column, Task the second (lib/tasks/client-column-first.ts).
   const clientFirst = useFirmFlag(TASK_CLIENT_COLUMN_FIRST_FLAG);
@@ -332,33 +336,45 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
     }
   }
 
-  async function handleStatusChange(taskId: string, newStatus: string) {
-    const previousRows = [...rows];
-    setRows(prev =>
-      prev.map(r =>
-        r.task.id === taskId
-          ? { ...r, task: { ...r.task, status: newStatus as any } }
-          : r
-      )
-    );
+  const [savingStatus, setSavingStatus] = useState<string | null>(null);
+  /** The row's Status box: the same choices, and the same save, as the task page's. */
+  async function changeStatus(task: Task, value: string) {
+    if (savingStatus) return;
+    let reason: string | undefined;
+    if (workStatusNeedsReason(value)) {
+      const answer = await promptDialog({
+        title: workStatusLabel(value),
+        label: "Reason",
+        placeholder: `Why is it ${workStatusLabel(value)}?`,
+        multiline: true,
+        maxLength: 2000,
+        confirmLabel: "Save",
+      });
+      if (!answer?.trim()) return;
+      reason = answer;
+    }
+    setSavingStatus(task.id);
     try {
-      const res = await fetch(`/api/tasks/${taskId}`, {
+      const body = statusBody(value, reason);
+      const res = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify(body),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d?.error ?? "Failed to update status");
-      if (newStatus === "completed" && d?.status !== "completed") {
-        setRows(previousRows);
+      setRows((prev) => prev.map((r) => (r.task.id === task.id ? { ...r, task: { ...r.task, status: d.status, meta: d.meta, remarks: d.remarks } } : r)));
+      // A task that needs approval is submitted, not completed (the API's rule).
+      if ((value === "completed" || value === "link_approved") && d.status !== "completed") {
         toast.success("Sent for approval — it completes once signed off");
       } else {
-        toast.success(`Status set to ${newStatus.replace(/_/g, " ")}`);
+        toast.success("Status updated");
       }
       router.refresh();
     } catch (err: any) {
-      setRows(previousRows);
       toast.error(err?.message ?? "Could not update the status", "Update failed");
+    } finally {
+      setSavingStatus(null);
     }
   }
 
@@ -389,8 +405,23 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
     }
   }
 
+  // Added fields widen the list past the screen: it scrolls sideways rather than squeeze the task's name.
+  const added = columns.filter((k) => k.startsWith(EXTRA_PREFIX)).length;
+  const widths: Record<string, number> = { title: 240, client: clientFirst ? 192 : 128, pan: 96, due: 80, priority: 56, assignee: 128, source: 80, status: 160 };
+  const minWidth = added ? columns.reduce((px, k) => px + (widths[k] ?? 128) + 8, 180) : 0;
+  const headCell: Record<string, { className: string; label: string }> = {
+    title: { className: "flex-1 min-w-0", label: "Task" },
+    client: { className: `hidden xl:block ${clientW} shrink-0`, label: "Client / Lead" },
+    pan: { className: "hidden xl:block w-24 shrink-0", label: "PAN" },
+    due: { className: "hidden sm:block w-20 shrink-0", label: "Due" },
+    status: { className: "hidden sm:block w-40 shrink-0", label: "Status" },
+    priority: { className: "hidden sm:block w-14 shrink-0", label: "Priority" },
+    assignee: { className: "w-32 shrink-0", label: "Assigned to" },
+    source: { className: "hidden xl:block w-20 shrink-0", label: "Source" },
+  };
+
   return (
-    <div className="border rounded-lg bg-card bg-white overflow-hidden shadow-sm flex flex-col">
+    <div data-table="tasks" className="border rounded-lg bg-card bg-white overflow-hidden shadow-sm flex flex-col">
       {/* Bulk action bar — appears when rows are selected. */}
       {selected.size > 0 && (
         <div className="px-3 py-2 border-b bg-brand-cyan-light/20 flex items-center gap-2 flex-wrap text-xs">
@@ -502,27 +533,17 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
             "Assigned by / Assigned to" caption inside all 50 rows, which was
             most of the visual noise in the list. Hidden on the breakpoints
             where those columns themselves are hidden. */}
+        <div className={added ? "overflow-x-auto" : undefined}>
+        <div className={added ? "md:min-w-[var(--list-min)]" : undefined} style={added ? ({ "--list-min": `${minWidth}px` } as CSSProperties) : undefined}>
         {rows.length > 0 && (
           <div className="hidden md:flex items-center gap-2 px-4 py-1.5 border-b border-border bg-secondary/40 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
             <span className="size-3.5 shrink-0" aria-hidden />
             <span className="size-5 shrink-0" aria-hidden />
-            {clientFirst && (
-              <>
-                <span className={`hidden xl:block ${clientW} shrink-0`}>Client / Lead</span>
-                {showPan && <span className="hidden xl:block w-24 shrink-0">PAN</span>}
-              </>
-            )}
-            <span className="flex-1 min-w-0">Task</span>
-            {!clientFirst && (
-              <>
-                <span className={`hidden xl:block ${clientW} shrink-0`}>Client / Lead</span>
-                {showPan && <span className="hidden xl:block w-24 shrink-0">PAN</span>}
-              </>
-            )}
-            <span className="hidden sm:block w-20 shrink-0">Due</span>
-            <span className="hidden sm:block w-14 shrink-0">Priority</span>
-            <span className="w-32 shrink-0">Assigned to</span>
-            <span className="hidden xl:block w-20 shrink-0">Source</span>
+            {columns.map((key) => (
+              <span key={key} data-col={key} className={headCell[key]?.className ?? "hidden md:block w-32 shrink-0 truncate"}>
+                {headCell[key]?.label ?? extraLabels[key] ?? ""}
+              </span>
+            ))}
             <span className="w-[68px] shrink-0 text-right">Actions</span>
           </div>
         )}
@@ -581,6 +602,12 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
             const mySteps = ownStep && !isDone && isStepOnly(t, currentUserId) ? stepsOf(t.meta, currentUserId) : [];
             const myOpen = mySteps.length ? openStepsOf(t.meta, currentUserId) : [];
             const stepDone = mySteps.length > 0 && myOpen.length === 0 && !canManageAll;
+            const statusBox = statusInList ? statusBoxOf(t, statusInList.workStatus) : null;
+            // Where the save would refuse it, the box only reads.
+            const statusLocked = !statusInList?.canEdit || (!statusInList.canEditAll && (
+              mySteps.length > 0
+              || !(t.assigneeId === currentUserId || t.createdById === currentUserId || collaboratorsOf(t).includes(currentUserId) || taskChecklist(t.meta).some((c) => c.assigneeId === currentUserId))
+            ));
             const tickLabel = isDone ? "Reopen task"
               : stepDone ? "Your sub-task is done"
               : myOpen.length === 1 ? `Mark your sub-task done: ${myOpen[0].text}`
@@ -640,139 +667,143 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
                   )}
                 </button>
 
-                {clientFirst && (
-                  <>
-                {/* Client / Lead — opens the record, not the task. */}
-                <div className={`hidden xl:block ${clientW} shrink-0 min-w-0 text-xs`}>
-                  {related ? (
-                    <Link
-                      href={related.href}
-                      onClick={(e) => e.stopPropagation()}
-                      className="block truncate text-foreground hover:underline"
-                      title={`${related.kind}: ${related.name}`}
-                    >
-                      {related.name}
-                    </Link>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
-                </div>
+                {(() => {
+                  const cells: Record<string, ReactNode> = {
+                    // The task, with what it is waiting on beside its name.
+                    title: (
+                      <div data-col="title" className="flex-1 min-w-0 flex items-center gap-2">
+                        <span className={`min-w-0 flex-1 text-sm truncate ${isDone ? "line-through text-muted-foreground font-normal" : "font-medium text-foreground"}`}>
+                          {t.title}
+                          {mySteps.length > 0 && (
+                            <span className="block truncate text-xs font-normal text-primary">
+                              {stepDone ? "Your sub-task is done" : `Your sub-task: ${(myOpen.length ? myOpen : mySteps).map((c) => c.text).join(" · ")}`}
+                            </span>
+                          )}
+                        </span>
+                        {isCancelled && !statusBox && (
+                          <span className="shrink-0 text-2xs font-semibold uppercase tracking-wide text-muted-foreground bg-secondary border border-border rounded px-1.5 py-0.5">
+                            Cancelled
+                          </span>
+                        )}
 
-                {/* The client's PAN — blank for a lead and for a client with none of their own. */}
-                {showPan && (
-                  <div className="hidden xl:block w-24 shrink-0 text-xs tabular-nums tracking-wide text-muted-foreground">
-                    {row.investorPan ?? "—"}
-                  </div>
-                )}
-
-                  </>
-                )}
-
-                {/* Task content */}
-                <span className={`flex-1 min-w-0 text-sm truncate ${isDone ? "line-through text-muted-foreground font-normal" : "font-medium text-foreground"}`}>
-                  {t.title}
-                  {mySteps.length > 0 && (
-                    <span className="block truncate text-xs font-normal text-primary">
-                      {stepDone ? "Your sub-task is done" : `Your sub-task: ${(myOpen.length ? myOpen : mySteps).map((c) => c.text).join(" · ")}`}
-                    </span>
-                  )}
-                </span>
-                {isCancelled && (
-                  <span className="shrink-0 text-2xs font-semibold uppercase tracking-wide text-muted-foreground bg-secondary border border-border rounded px-1.5 py-0.5">
-                    Cancelled
-                  </span>
-                )}
-
-                {/* Need information: who the task is waiting on (lib/tasks/info-request). */}
-                {!isDone && openInfoRequest(t.meta) && (
-                  <span
-                    className="shrink-0 text-2xs font-medium rounded px-1.5 py-0.5 border text-amber-800 bg-amber-50 border-amber-200"
-                    title={`Question: ${openInfoRequest(t.meta)!.question}`}
-                  >
-                    {openInfoRequest(t.meta)!.askedToId === currentUserId
-                      ? "Waiting for your reply"
-                      : `Waiting for info${openInfoRequest(t.meta)!.askedToName ? ` · ${openInfoRequest(t.meta)!.askedToName}` : ""}`}
-                  </span>
-                )}
-                {(t.status === "in_progress" || (t.status === "blocked" && !openInfoRequest(t.meta))) && (
-                  <span className={`shrink-0 text-2xs font-medium rounded px-1.5 py-0.5 border ${
-                    t.status === "blocked" ? "text-rose-700 bg-rose-50 border-rose-200" : "text-violet-700 bg-violet-50 border-violet-200"
-                  }`}>
-                    {t.status === "blocked" ? "Blocked" : "In progress"}
-                  </span>
-                )}
-
-
-                {!clientFirst && (
-                  <>
-                {/* Client / Lead — opens the record, not the task. */}
-                <div className={`hidden xl:block ${clientW} shrink-0 min-w-0 text-xs`}>
-                  {related ? (
-                    <Link
-                      href={related.href}
-                      onClick={(e) => e.stopPropagation()}
-                      className="block truncate text-foreground hover:underline"
-                      title={`${related.kind}: ${related.name}`}
-                    >
-                      {related.name}
-                    </Link>
-                  ) : (
-                    <span className="text-muted-foreground">—</span>
-                  )}
-                </div>
-
-                {/* The client's PAN — blank for a lead and for a client with none of their own. */}
-                {showPan && (
-                  <div className="hidden xl:block w-24 shrink-0 text-xs tabular-nums tracking-wide text-muted-foreground">
-                    {row.investorPan ?? "—"}
-                  </div>
-                )}
-
-                  </>
-                )}
-
-                {/* Due — red only when it has passed. */}
-                <div className="hidden sm:block w-20 shrink-0 text-xs">
-                  {t.dueAt ? (
-                    <span
-                      className={`inline-flex items-center gap-1 ${overdue ? "font-semibold text-destructive" : "text-muted-foreground"}`}
-                      title={`${overdue ? "Overdue — was due" : "Due"} ${new Date(t.dueAt).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}`}
-                    >
-                      <CalendarClock className="size-3" />
-                      {dueRelative(t.dueAt)}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">No date</span>
-                  )}
-                </div>
-
-                {/* Priority — tinted only when it asks for attention. */}
-                <div
-                  className={`hidden sm:block w-14 shrink-0 text-xs ${
-                    isDone ? "text-muted-foreground" : t.priority === "urgent" ? "font-semibold text-rose-700" : t.priority === "high" ? "font-medium text-amber-700" : "text-muted-foreground"
-                  }`}
-                >
-                  {PRIORITY_LABEL[t.priority] ?? t.priority}
-                </div>
-
-                {/* Assigned to — avatar + name. */}
-                <div className="w-32 shrink-0 min-w-0 flex items-center gap-2 text-xs" title={`Assigned to ${assigneeLabel}${row.collaborators?.length ? ` · with ${row.collaborators.join(", ")}` : ""}`}>
-                  {row.assignee ? (
-                    <Avatar name={row.assignee} size={24} className="shrink-0" />
-                  ) : (
-                    <span className="size-6 shrink-0 rounded-full border border-dashed border-border" aria-hidden />
-                  )}
-                  <span className={`truncate ${row.assignee ? "font-medium text-foreground" : "text-muted-foreground"}`}>{assigneeLabel}</span>
-                  <CollaboratorCount names={row.collaborators} />
-                </div>
-
-                {/* Source — taxonomy, so no colour. */}
-                <div
-                  className="hidden xl:block w-20 shrink-0 text-xs text-muted-foreground"
-                  title={automated ? "Created automatically by a workflow" : `Created by ${creatorName}`}
-                >
-                  {automated ? "Automation" : "Manual"}
-                </div>
+                        {/* Need information: who the task is waiting on (lib/tasks/info-request). */}
+                        {!isDone && openInfoRequest(t.meta) && (
+                          <span
+                            className="shrink-0 text-2xs font-medium rounded px-1.5 py-0.5 border text-amber-800 bg-amber-50 border-amber-200"
+                            title={`Question: ${openInfoRequest(t.meta)!.question}`}
+                          >
+                            {openInfoRequest(t.meta)!.askedToId === currentUserId
+                              ? "Waiting for your reply"
+                              : `Waiting for info${openInfoRequest(t.meta)!.askedToName ? ` · ${openInfoRequest(t.meta)!.askedToName}` : ""}`}
+                          </span>
+                        )}
+                        {!statusBox && (t.status === "in_progress" || (t.status === "blocked" && !openInfoRequest(t.meta))) && (
+                          <span className={`shrink-0 text-2xs font-medium rounded px-1.5 py-0.5 border ${
+                            t.status === "blocked" ? "text-rose-700 bg-rose-50 border-rose-200" : "text-violet-700 bg-violet-50 border-violet-200"
+                          }`}>
+                            {t.status === "blocked" ? "Blocked" : "In progress"}
+                          </span>
+                        )}
+                      </div>
+                    ),
+                    // Client / Lead — opens the record, not the task.
+                    client: (
+                      <div data-col="client" className={`hidden xl:block ${clientW} shrink-0 min-w-0 text-xs`}>
+                        {related ? (
+                          <Link
+                            href={related.href}
+                            onClick={(e) => e.stopPropagation()}
+                            className="block truncate text-foreground hover:underline"
+                            title={`${related.kind}: ${related.name}`}
+                          >
+                            {related.name}
+                          </Link>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </div>
+                    ),
+                    // The client's PAN — blank for a lead and for a client with none of their own.
+                    pan: showPan ? (
+                      <div data-col="pan" className="hidden xl:block w-24 shrink-0 text-xs tabular-nums tracking-wide text-muted-foreground">
+                        {row.investorPan ?? "—"}
+                      </div>
+                    ) : null,
+                    // Due — red only when it has passed.
+                    due: (
+                      <div data-col="due" className="hidden sm:block w-20 shrink-0 text-xs">
+                        {t.dueAt ? (
+                          <span
+                            className={`inline-flex items-center gap-1 ${overdue ? "font-semibold text-destructive" : "text-muted-foreground"}`}
+                            title={`${overdue ? "Overdue — was due" : "Due"} ${new Date(t.dueAt).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" })}`}
+                          >
+                            <CalendarClock className="size-3" />
+                            {dueRelative(t.dueAt)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">No date</span>
+                        )}
+                      </div>
+                    ),
+                    // Status — changed here, without opening the task (a firm switch).
+                    status: (
+                      <div data-col="status" className="hidden sm:block w-40 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        {statusBox && (
+                          <SelectField
+                            value={statusBox.value}
+                            onChange={(e) => e.target.value !== statusBox.value && changeStatus(t, e.target.value)}
+                            disabled={statusLocked || savingStatus === t.id}
+                            size="sm"
+                            className="w-full"
+                            aria-label={`Status of ${t.title}`}
+                          >
+                            {statusBox.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                          </SelectField>
+                        )}
+                      </div>
+                    ),
+                    // Priority — tinted only when it asks for attention.
+                    priority: (
+                      <div data-col="priority"
+                        className={`hidden sm:block w-14 shrink-0 text-xs ${
+                          isDone ? "text-muted-foreground" : t.priority === "urgent" ? "font-semibold text-rose-700" : t.priority === "high" ? "font-medium text-amber-700" : "text-muted-foreground"
+                        }`}
+                      >
+                        {PRIORITY_LABEL[t.priority] ?? t.priority}
+                      </div>
+                    ),
+                    // Assigned to — avatar + name.
+                    assignee: (
+                      <div data-col="assignee" className="w-32 shrink-0 min-w-0 flex items-center gap-2 text-xs" title={`Assigned to ${assigneeLabel}${row.collaborators?.length ? ` · with ${row.collaborators.join(", ")}` : ""}`}>
+                        {row.assignee ? (
+                          <Avatar name={row.assignee} size={24} className="shrink-0" />
+                        ) : (
+                          <span className="size-6 shrink-0 rounded-full border border-dashed border-border" aria-hidden />
+                        )}
+                        <span className={`truncate ${row.assignee ? "font-medium text-foreground" : "text-muted-foreground"}`}>{assigneeLabel}</span>
+                        <CollaboratorCount names={row.collaborators} />
+                      </div>
+                    ),
+                    // Source — taxonomy, so no colour.
+                    source: (
+                      <div data-col="source"
+                        className="hidden xl:block w-20 shrink-0 text-xs text-muted-foreground"
+                        title={automated ? "Created automatically by a workflow" : `Created by ${creatorName}`}
+                      >
+                        {automated ? "Automation" : "Manual"}
+                      </div>
+                    ),
+                  };
+                  return columns.map((key) => {
+                    if (!key.startsWith(EXTRA_PREFIX)) return <Fragment key={key}>{cells[key]}</Fragment>;
+                    const value = extraValues[t.id]?.[key.slice(EXTRA_PREFIX.length)];
+                    return (
+                      <div key={key} data-col={key} className="hidden md:block w-32 shrink-0 truncate text-xs text-muted-foreground" title={value}>
+                        {value ?? "—"}
+                      </div>
+                    );
+                  });
+                })()}
 
                 {/* Edit (opens the modal) + delete */}
                 <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-0.5 flex-shrink-0">
@@ -799,6 +830,8 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
             );
           })}
         </ul>
+        </div>
+        </div>
       </div>
 
 

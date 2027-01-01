@@ -27,6 +27,7 @@ import { withTenant, type Tx } from "@/db/client";
 import { referrerFromLead } from "@/lib/investors/referred-by";
 import { requireSession } from "@/lib/auth/session";
 import { assertActiveLicense, assertInvestorQuota } from "@/lib/auth/license";
+import { carryOptOut } from "@/lib/leads/do-not-contact";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
@@ -38,6 +39,7 @@ import { loadViewableInvestor } from "@/lib/investors/access";
 import { transitionTo } from "@/lib/blueprints/engine";
 import { normalizePan } from "@/lib/leads/normalize";
 import { mapKycFieldsToInvestorUpdate } from "@/lib/onboarding/kyc-fields";
+import { shortenKycNumbers } from "@/lib/onboarding/short-numbers";
 import { CLIENT_TYPE_KEYS } from "@/lib/investors/client-types";
 import { isBusinessType } from "@/lib/investors/business-record";
 import {
@@ -213,6 +215,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // never commit, and the API would return a bare "internal" 500 with no
       // client created. The client being created is far more important than a
       // perfect carryover; a partial-carryover failure is logged, not fatal.
+      if (lead.doNotContact) await carryOptOut(tx, session.tenantId, investorId);
       try {
         await tx.transaction(async (sp) => {
           // 1. Risk profile responses — the lead's responses used `lead_id` in
@@ -291,6 +294,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
                AND used_at IS NULL
           `);
 
+          // 6b. Its tasks: still the lead's, and now on the client's page too.
+          //     (An insurance lead's move over whole, below.)
+          if (!insurance) await sp.execute(sql`
+            UPDATE tasks SET related_investor_id = ${investorId}::uuid,
+                   related_lead_id = COALESCE(related_lead_id, ${leadId}::uuid), updated_at = now()
+             WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL AND related_investor_id IS NULL
+               AND (related_lead_id = ${leadId}::uuid OR (subject_type = 'lead' AND subject_id = ${leadId}::uuid))
+          `);
+
           // 7. KYC data the client filled via the public onboarding link while
           //    still a lead → apply it to the new investor's client master.
           const kyc = (lead as any).kycData as Record<string, string> | null;
@@ -314,7 +326,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             }
             await sp
               .update(investors)
-              .set({ ...upd, kycData: kyc, updatedAt: new Date() } as any)
+              .set({ ...upd, kycData: shortenKycNumbers(kyc), updatedAt: new Date() } as any)
               .where(eq(investors.id, investorId));
           }
         });

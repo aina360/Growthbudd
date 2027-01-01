@@ -6,11 +6,12 @@
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarX, CheckCircle2, ClipboardList, FileCheck, FileSignature, LayoutGrid, List, Pencil, Send, Timer } from "lucide-react";
+import { CalendarX, CheckCircle2, ClipboardList, FileCheck, FileSignature, LayoutGrid, List, Pencil, Send, Stamp, Timer } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { can } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { requireInvestorView } from "@/lib/investors/access";
+import { ISSUANCE_STEPS } from "@/lib/insurance/issuance/core";
 import { issuanceEnabled } from "@/lib/insurance/issuance/service";
 import { NATURES } from "@/lib/insurance/rfq/core";
 import { LIST_MAX } from "@/lib/insurance/rfq/list";
@@ -23,8 +24,8 @@ import { canWorkOpportunities } from "@/lib/opportunities/access";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { EmptyState } from "@/components/common/EmptyState";
 import { Kpi } from "@/components/dashboards/DashboardShared";
+import { NewQuotation } from "@/components/insurance/rfq/NewQuotation";
 import { QuotationBoard, QuotationTable } from "@/components/insurance/rfq/QuotationViews";
-import { RfqPageActions } from "@/components/insurance/rfq/RfqPageActions";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { buttonClass } from "@/components/ui/button-class";
 import { formatCount } from "@/lib/format";
@@ -38,7 +39,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
   if (!(await rfqEnabled(session)) || !can(session.roles, "insurance.quotes.view", session.permissions)) notFound();
   requireInvestorView(session);
   const sp = await searchParams, today = istToday(), board = sp.view === "board", issuance = await issuanceEnabled(session);
-  const filters: QuotationFilters = { q: sp.q, stage: csv(sp.stage), type: csv(sp.type), nature: csv(sp.nature), owner: csv(sp.owner), valid: sp.valid, closed: sp.closed, status: sp.status };
+  const filters: QuotationFilters = { q: sp.q, stage: csv(sp.stage), type: csv(sp.type), nature: csv(sp.nature), owner: csv(sp.owner), valid: sp.valid, closed: sp.closed, status: sp.status, waits: csv(sp.waits) };
   const all = await withTenant(session.tenantId, (tx) => loadQuotationRows(tx, session, issuance), { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
   const rows = filterQuotations(all, filters, today), t = quotationTiles(all, today);
   const canWork = canWorkOpportunities(session) && can(session.roles, "insurance.quotes.write", session.permissions);
@@ -59,7 +60,8 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
     <div className="space-y-5">
       <PageHeaderCard title={<><FileSignature className="size-6 text-muted-foreground" aria-hidden /> Quotations</>} breadcrumb={[{ label: "Insurance", href: "/dashboard/insurance" }, { label: "Quotations" }]} actions={<>
         {issuance && <Link href="/dashboard/insurance/client-forms" className={buttonClass()}><ClipboardList className="size-4" aria-hidden /> Client forms</Link>}
-        <RfqPageActions canWork={canWork} isOwner={false} label="New quotation" />
+        {session.roles.includes("owner") && <Link href="/dashboard/insurance/letterhead" className={buttonClass()}><Stamp className="size-4" aria-hidden /> PDF letterhead</Link>}
+        {canWork && <NewQuotation />}
       </>} />
       {all.length === 0 ? (
         <EmptyState icon={FileSignature} title="No quotations yet" description="A quotation appears here as soon as an insurer's premium is entered." />
@@ -77,10 +79,11 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
             <CompactFilterBar
               bare
               totalCount={rows.length}
-              searchPlaceholder="Search client, RFQ no., policy no. or insurer…"
+              searchPlaceholder="Search client, quotation or RFQ no., policy no. or insurer…"
               filters={[
                 { type: "select", key: "status", label: "Open or closed", allLabel: "Open", options: [{ value: "won", label: "Policy issued" }, { value: "lost", label: "Not taken" }, { value: "all", label: "All" }] },
                 { type: "multi", key: "stage", label: "Status", options: QUOTATION_COLUMNS.map((c) => ({ value: c.key, label: c.label })) },
+                ...(issuance ? [{ type: "multi" as const, key: "waits", label: "Policy waits at", options: ISSUANCE_STEPS.map(([value, label]) => ({ value, label })) }] : []),
                 { type: "select", key: "valid", label: "Valid until", allLabel: "Any", options: [{ value: "soon", label: "In the next 3 days" }] },
                 { type: "select", key: "closed", label: "Closed", allLabel: "Any time", options: [{ value: "month", label: "This month" }] },
                 { type: "multi", key: "type", label: "Policy type", options: types },

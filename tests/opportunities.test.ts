@@ -79,6 +79,16 @@ describe("gates", () => {
     expect(gateFor("proposal", { ...ins, needsAnalysis: { coverNeeded: 1000000 } } as ClientOpportunity, facts()).every((p) => p.satisfied)).toBe(true);
   });
 
+  it("a quote shared outside the CRM needs no proposal in it; the client having said yes is on the journey", () => {
+    const outside = (over: Partial<ClientOpportunity> = {}) => opp({ product: "health_insurance", pipeline: "insurance", stepDetails: { proposal: { action: "quote_shared" } }, ...over } as Partial<ClientOpportunity>);
+    expect(gateFor("ins_proposal_form", outside(), facts()).every((p) => p.satisfied)).toBe(true);
+    // Never said to be shared outside, or a proposal IS in the CRM: the client approves that one first.
+    expect(gateFor("ins_proposal_form", outside({ stepDetails: {} } as Partial<ClientOpportunity>), facts()).some((p) => !p.satisfied)).toBe(true);
+    expect(gateFor("ins_proposal_form", outside(), facts({ proposal: { id: "p", status: "sent", type: "insurance" } } as Partial<Facts>)).some((p) => !p.satisfied)).toBe(true);
+    // An MF transaction still needs KYC and a UCC.
+    expect(gateFor("mf_transaction", opp({ stepDetails: { proposal: { action: "quote_shared" } } } as Partial<ClientOpportunity>), facts({ kycVerified: false })).some((p) => !p.satisfied)).toBe(true);
+  });
+
   it("an MF transaction needs KYC, a UCC and, for a SIP, a mandate that covers it", () => {
     const accepted = { proposal: { id: "p", status: "accepted", type: "mutual_fund" } } as Partial<Facts>;
     expect(gateFor("mf_transaction", opp(), facts(accepted)).every((p) => p.satisfied)).toBe(true);

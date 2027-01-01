@@ -44,6 +44,8 @@ export async function GET(req: NextRequest) {
           email: users.email,
           roles: users.roles,
           department: users.department,
+          // Who a task may be given to follows the branch (assertMobileAssignee).
+          branchId: users.branchId,
         })
         .from(users)
         .where(and(...conds))

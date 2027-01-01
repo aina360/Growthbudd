@@ -15,6 +15,12 @@ import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { taskIsAbout } from "@/lib/dashboard/my/window";
 import { formatDate, formatMoney, humanise } from "@/lib/format";
+import { typeLabel } from "@/lib/insurance/rfq/core";
+import { loadClientRfqs } from "@/lib/insurance/rfq/list";
+import { COLUMNS, columnOf } from "@/lib/insurance/rfq/list-core";
+import { loadClientQuotations } from "@/lib/insurance/rfq/quotations";
+import { offered, QUOTATION_COLUMNS, quotationStatus } from "@/lib/insurance/rfq/quotations-core";
+import { istToday } from "@/lib/insurance/rfq/renewal-core";
 
 export type CellTone = "success" | "warning" | "danger" | "info" | "neutral";
 export type Cell = { text: string; tone?: CellTone; muted?: boolean };
@@ -24,7 +30,7 @@ export type RelatedRow = { id: string; href?: string; riskProfileId?: string; ce
 export type RelatedListKey =
   | "open_tasks" | "closed_tasks" | "service_requests" | "calls" | "open_meetings" | "closed_meetings"
   | "notes" | "opportunities" | "holdings" | "transactions" | "sips" | "business_entries"
-  | "insurance" | "claims" | "fixed_deposits" | "expected_inflows" | "risk_profiles" | "nominees"
+  | "insurance" | "rfqs" | "quotations" | "claims" | "fixed_deposits" | "expected_inflows" | "risk_profiles" | "nominees"
   | "family" | "referrals" | "emails" | "whatsapp" | "documents";
 
 type Ctx = { tx: Tx; tenantId: string; investorId: string; limit: number; offset: number };
@@ -294,6 +300,25 @@ const DEFS: Record<RelatedListKey, Def> = {
       }));
     },
   },
+  rfqs: {
+    columns: ["RFQ", "Insurance", "Raised on", "Status"],
+    previewPrefix: "Latest",
+    load: async (c) => (await loadClientRfqs(c.tx, c.tenantId, c.investorId)).slice(c.offset, c.offset + c.limit).map((x) => ({
+      id: x.opportunityId, href: `/dashboard/opportunities/${x.opportunityId}`,
+      cells: [text(x.rfqNo), text(typeLabel(x.policyType)), date(x.createdOn), step(COLUMNS, columnOf(x))],
+    })),
+  },
+  quotations: {
+    columns: ["Quotation", "Offered", "Premium", "Status"],
+    previewPrefix: "Latest",
+    load: async (c) => (await loadClientQuotations(c.tx, c.tenantId, c.investorId)).slice(c.offset, c.offset + c.limit).map((x) => {
+      const pick = x.chosen ?? offered(x)?.option;
+      return {
+        id: x.opportunityId, href: `/dashboard/opportunities/${x.opportunityId}`,
+        cells: [text([x.rfqNo, x.policy].filter(Boolean).join(" · ")), text(pick?.insurer), money(pick?.premium), step(QUOTATION_COLUMNS, quotationStatus(x, istToday()))],
+      };
+    }),
+  },
   claims: {
     columns: ["Claim", "Insurer", "Claimed", "Status"],
     previewPrefix: "Latest",
@@ -441,6 +466,13 @@ const DEFS: Record<RelatedListKey, Def> = {
     },
   },
 };
+
+/** Where an RFQ or a quotation stands, in the words and colours of its own page. */
+const STEP_TONE: Record<string, CellTone> = {
+  sent: "info", replies: "warning", shared: "info", client: "info", policy: "warning", approved: "warning", won: "success", rejected: "danger", expired: "danger",
+};
+const step = (columns: ReadonlyArray<{ key: string; label: string }>, key: string): Cell =>
+  ({ text: columns.find((k) => k.key === key)?.label ?? key, tone: STEP_TONE[key] ?? "neutral" });
 
 async function meetings(c: Ctx, open: boolean): Promise<RelatedRow[]> {
   const st = sql.join(OPEN_MEETING_STATUSES.map((x) => sql`${x}`), sql`, `);

@@ -79,7 +79,7 @@ export const insuranceClaims = pgTable(
      *  summary, death certificate, KYC, bank proof…). `docType` keys the file to
      *  a checklist item; `key` is the storage key, `url` an external link. */
     documents: jsonb("documents")
-      .$type<{ name: string; docType?: string; key?: string; url?: string; mime?: string; size?: number; uploadedAt?: string }[]>()
+      .$type<{ name: string; docType?: string; key?: string; url?: string; mime?: string; size?: number; uploadedAt?: string; fileId?: string }[]>()
       .default([]),
 
     /** Claim facts with no column of their own (claim no., hospital, diagnosis,

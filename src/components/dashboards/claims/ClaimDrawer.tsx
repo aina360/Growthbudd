@@ -124,7 +124,7 @@ export function ClaimDrawer({ can, staff, me, highValue }: {
               {/* The seven questions every open claim must answer */}
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs sm:grid-cols-3">
                 <Fact k="Claim amount" v={c.claimedMissing ? <Na>Not recorded</Na> : formatMoney(c.claimed)} />
-                <Fact k="Approved amount" v={<Na title="The CRM has no approval step or approved amount">Not recorded</Na>} />
+                <Fact k="Approved amount" v={data.recorded.approved != null ? formatMoney(data.recorded.approved) : <Na>Not recorded</Na>} />
                 <Fact k="Settled amount" v={c.settled > 0 ? formatMoney(c.settled) : <Na>Not recorded</Na>} />
                 <Fact k="Pending with" v={c.isOpen ? <span title="Derived from the status — the CRM has no pending-with field">{PENDING_WITH.find((p) => p.key === c.pendingWith)?.label ?? "—"}</span> : <Na>Closed</Na>} />
                 <Fact k="In this status since" v={`${timeOf(c.statusSince)} · ${c.daysInStatus} d`} />
@@ -133,9 +133,9 @@ export function ClaimDrawer({ can, staff, me, highValue }: {
                 <Fact k="Client RM" v={data.names.clientRm ?? <Na>{c.investorId ? "No RM" : "No client linked"}</Na>} />
                 <Fact k="Branch" v={data.names.branch ?? <Na>No branch</Na>} />
                 <Fact k="Insurer" v={c.insurer ?? <Na>Not recorded</Na>} />
-                <Fact k="TPA" v={<Na title="The claim has no TPA field">Not recorded</Na>} />
+                <Fact k="TPA" v={data.recorded.tpa ?? <Na>Not recorded</Na>} />
                 <Fact k="Policy number" v={c.policyNumber ?? <Na>Not recorded</Na>} />
-                <Fact k="Claim number" v={<Na title="The claim has no claim-number field">Not recorded</Na>} />
+                <Fact k="Claim number" v={data.recorded.claimNo ?? <Na>Not recorded</Na>} />
                 <Fact k="Claim date" v={c.intimationDate ? dayOf(c.intimationDate) : <Na title="No intimation date">Not recorded</Na>} />
                 <Fact k="Documents" v={c.docState === "complete" ? "Checklist complete" : c.docState === "partial" ? `${c.checklist.filter((i) => i.have).length} of ${c.checklist.length} on file` : <span className="text-warning-foreground">None on file</span>} />
                 <Fact k="Last update" v={`${timeOf(c.updatedAt)} · ${c.daysSinceUpdate} d`} />

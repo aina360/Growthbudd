@@ -54,15 +54,19 @@ import { loadAnnualTargets, loadFyScorecard, loadTargetMeters, targetsComparable
 import { loadMonthly, loadMoM, loadWeekly } from "@/lib/dashboard/insurance/review";
 import { loadBranchGaps, loadRenewalAttention, type AttentionCard } from "@/lib/dashboard/insurance/attention";
 import { loadInsurers, loadInsuranceTeam, loadMeetings, loadPeople } from "@/lib/dashboard/insurance/team";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { firmReports } from "@/lib/reports/insurance/engine";
+import { loadInsuranceTargets } from "@/lib/reports/insurance/targets";
 
 import {
   AtRiskPanel, AttentionPanel, BookCuts, BranchPanel, ClaimSnapshotPanel, ConcentrationPanel,
   DrillSummary, FyScorecard, InsClientDrawer, InsFilters, InsQuickActions,
   InsTrend, InsurerPanel, IssuancePanel, KpiStrip, LinesPanel, LostPanel, MeetingsPanel, MomPanel, NewClientsPanel, PipelinePanel,
   PolicyCountPanel, PrioritiesPanel, QualityPanel, RenewalCommand, RetentionPanel,
-  ReviewPanel, RmPanel, TargetsPanel, TeamPanel,
+  MonthTargetPanel, ReviewPanel, RmPanel, TargetsPanel, TeamPanel,
 } from "./insurance";
 import type { Priority } from "./insurance/InsTop";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 /* ───────────────────────────── layout cells ───────────────────────────── */
 
@@ -111,7 +115,9 @@ export async function InsuranceCommandCentre({
 }) {
   const now = new Date();
   const access = insuranceAccess(session);
-  const filter = parseInsFilter(sp);
+  const filter = parseInsFilter(sp), own = staffLine(session);
+  // Someone on one insurance line: the whole page is that line's.
+  if (own) Object.assign(filter, { line: own, oneLine: true });
   const p = parseInsPeriod(sp, now);
   const today = istToday(now);
   const fyStart = fyStartOf(p.to);
@@ -279,7 +285,7 @@ export async function InsuranceCommandCentre({
   /* ── header ─────────────────────────────────────────────────────────── */
   const nameOf = (list: Array<{ id: string; name: string }> | null, id?: string) => list?.find((x) => x.id === id)?.name ?? "—";
   const chips: AppliedFilter[] = [];
-  if (filter.line) chips.push({ params: ["line"], label: "Business type", value: LINE_LABEL[filter.line] });
+  if (filter.line && !own) chips.push({ params: ["line"], label: "Business type", value: LINE_LABEL[filter.line] });
   if (filter.nature) chips.push({ params: ["nature"], label: "Nature", value: filter.nature === "new" ? "New business" : "Renewal" });
   if (filter.groups?.length) chips.push({ params: ["grp"], label: "Product", value: filter.groups.map((g) => GROUP_LABEL[g] ?? g).join(", ") });
   if (filter.branchId) chips.push({ params: ["branch"], label: "Branch", value: nameOf(meta.branches, filter.branchId) });
@@ -320,11 +326,11 @@ export async function InsuranceCommandCentre({
           }
           leading={<DashboardHeaderBar period={p.period} currentLabel={p.label} variant="light" />}
         >
-        <InsFilters
+        <InsFilters oneLine={!!own}
           branches={meta.branches ? meta.branches.map((b) => ({ value: b.id, label: b.name })) : null}
           owners={meta.owners.map((o) => ({ value: o.id, label: o.name }))}
           execs={meta.execs.map((o) => ({ value: o.id, label: o.name }))}
-          groups={PRODUCT_GROUPS.map((g) => ({ value: g.key, label: `${g.label} (${g.line === "personal" ? "Personal" : "Commercial"})` }))}
+          groups={PRODUCT_GROUPS.filter((g) => !own || g.line === own).map((g) => ({ value: g.key, label: `${g.label} (${g.line === "personal" ? "Personal" : "Commercial"})` }))}
           insurers={meta.insurers.map((i) => ({ value: i.k, label: i.name }))}
           sources={[...meta.sources.map((s) => ({ value: s, label: leadSourceLabel(s) })), { value: "none", label: "Source not recorded" }]}
           industries={meta.industries.length ? [...meta.industries.map((x) => ({ value: x.k, label: x.name })), { value: "none", label: "Industry not recorded" }] : []}
@@ -350,6 +356,10 @@ export async function InsuranceCommandCentre({
         {/* The headline · §1 */}
         <Suspense fallback={<Loading order="strip" />}>
           <StripBand run={run} w={w} shared={shared} hrefs={hrefs} />
+        </Suspense>
+        {/* The month's target of the person filtered to, else the viewer's own */}
+        <Suspense fallback={null}>
+          <MonthTargetBand run={run} session={session} today={today} person={filter.ownerId ?? session.userId} />
         </Suspense>
         {/* Today · §46 priorities */}
         <Suspense fallback={<Loading order="priorities" />}>
@@ -562,6 +572,14 @@ async function StripBand({ run, w, shared, hrefs }: BandProps) {
 async function TrendBand({ run, w, fyLabel, pyLabel }: { run: Run; w: InsWindow; fyLabel: string; pyLabel: string }) {
   const points = await run((tx) => loadTrend(tx, w));
   return <Cell order="rest" wide={false} id="trend"><InsTrend points={points} fyLabel={fyLabel} pyLabel={pyLabel} lockedLine={w.filter.line ?? null} /></Cell>;
+}
+
+async function MonthTargetBand({ run, session, today, person }: { run: Run; session: SessionUser; today: string; person: string }) {
+  const { featureFlags } = await loadTenantLicense(session.tenantId, session.roles);
+  if (featureFlags?.insuranceReports !== true || !(await firmReports(session)).opensPage("targets")) return null;
+  const [row] = await run((tx) => loadInsuranceTargets(tx, session, today.slice(0, 7), person));
+  if (!row?.monthTarget && !row?.policyTarget) return null;
+  return <Cell order="strip" id="month-target"><MonthTargetPanel row={row} today={today} title={person === session.userId ? "My target" : `Target of ${row.name}`} /></Cell>;
 }
 
 async function TargetsBand({ run, w, span, spanHrefs, hrefs, canSet }: { run: Run; w: InsWindow; span: "mtd" | "qtd" | "fytd"; spanHrefs: Record<string, string>; hrefs: Hrefs; canSet: boolean }) {

@@ -5,7 +5,7 @@
  *
  *   ?tab=    ""  (all open) | overdue | today | upcoming | completed
  *   ?view=   ""  (all)      | to_me   | by_me          — the scope dropdown
- *   ?layout= ""  (list)     | kanban                   — "List" / "Board"
+ *   ?layout= ""  (list)     | kanban | sheet           — "List" / "Board" / "Sheet"
  *
  * The quick tabs are WHEN (the question people open Tasks to answer); the
  * scope is WHOSE. They used to be one segmented row of whose-tabs with no
@@ -18,7 +18,7 @@
  */
 
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { LayoutGrid, List } from "lucide-react";
+import { LayoutGrid, List, Table2 } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
 
 const TABS = [
@@ -41,6 +41,7 @@ export function TaskViewSelect({
   tab,
   counts,
   allValue = "",
+  sheet = false,
 }: {
   current: string;
   /** The "All tasks" value: "all" where the page opens on "Assigned to me". */
@@ -49,6 +50,8 @@ export function TaskViewSelect({
   tab: string;
   /** How many tasks each tab lists, by tab value ("" = All open). */
   counts: Record<string, number>;
+  /** Offer the Sheet view (lib/sheet/page-data canUseSheet). */
+  sheet?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -80,7 +83,7 @@ export function TaskViewSelect({
     push(params);
   }
 
-  function goLayout(v: "list" | "kanban") {
+  function goLayout(v: "list" | "kanban" | "sheet") {
     if (v === layout) return;
     const params = new URLSearchParams(searchParams.toString());
     if (v === "kanban") {
@@ -90,6 +93,8 @@ export function TaskViewSelect({
       params.delete("status");
       params.delete("due");
       params.delete("tab");
+    } else if (v === "sheet") {
+      params.set("layout", "sheet");
     } else {
       params.delete("layout");
     }
@@ -148,6 +153,7 @@ export function TaskViewSelect({
           {([
             ["list", List, "List"],
             ["kanban", LayoutGrid, "Board"],
+            ...(sheet ? [["sheet", Table2, "Sheet"] as const] : []),
           ] as const).map(([key, Icon, label]) => {
             const active = layout === key;
             return (

@@ -1995,3 +1995,27 @@ a:hover > .dash-tile {
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
+
+/* Reports with their headings in view (per-firm switch "fixedReportHeads",
+   reports/layout.tsx). A report's table scrolls inside its own box, never
+   taller than the screen, and its whole <thead> sticks to the top of the box —
+   the row group, not each cell, so a two-row heading stays together. The card
+   colour sits under the headings' own tint, which is see-through. A table
+   inside another table's row (the records under a group) is left alone. */
+@media screen {
+  .report-heads :is(.overflow-x-auto, .overflow-auto, .overflow-hidden, .table-scroll):has(> table):not(table *, [role="dialog"] *) {
+    overflow: auto;
+    max-height: calc(100dvh - 8rem);
+  }
+  .report-heads :is(.overflow-x-auto, .overflow-auto, .overflow-hidden, .table-scroll):not(table *, [role="dialog"] *) > table > thead {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: hsl(var(--card));
+    box-shadow: 0 1px 0 hsl(var(--border));
+  }
+  .report-heads .table-scroll::-webkit-scrollbar:vertical {
+    width: 10px;
+    display: block;
+  }
+}

@@ -146,6 +146,7 @@ describe.skipIf(!TEST_DB)("completing a meeting moves the client's review", () =
         id, tenantId: tenant, investorId: client, rmId: rm, category: "review", meetingType: "portfolio_review", meetingMode: "office", meetingDate: on, status: "completed",
       } as any).returning();
       await applyMeetingCompleted(tx, { tenantId: tenant, actorId: rm, before: row, reviewedAt: on });
+      return row;
     });
 
     await withSystem((tx) => setAutoNextReview(tx, tenant, false));
@@ -156,7 +157,10 @@ describe.skipIf(!TEST_DB)("completing a meeting moves the client's review", () =
 
     await withSystem((tx) => tx.execute(sql`UPDATE tenants SET feature_flags = feature_flags - 'autoNextReview' WHERE id = ${tenant}::uuid`));
     expect(await withSystem((tx) => autoNextReviewOn(tx, tenant))).toBe(true);
-    await review(0);
+    const today = await review(0);
     expect(await booked()).toHaveLength(1);
+    // Marked done by mistake and undone: the review it booked goes with it.
+    await undo(today);
+    expect(await booked()).toHaveLength(0);
   });
 });

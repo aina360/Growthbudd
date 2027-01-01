@@ -29,7 +29,9 @@ import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
-import { investors, leads, tenants, templates, templateVersions } from "@/db/schema";
+import { tenants, templates, templateVersions } from "@/db/schema";
+import { loadViewableInvestor } from "@/lib/investors/access";
+import { loadViewableLead } from "@/lib/leads/access";
 import { createShareToken, type ShareTokenKind } from "@/lib/share-tokens";
 import { ensureClientFormTemplate, type ClientFormKind } from "@/lib/client-forms/templates";
 import { ensureDocCollectionTemplate } from "@/lib/onboarding/doc-template";
@@ -38,6 +40,7 @@ import { resolveEmailSender } from "@/lib/comms/sender";
 import { nameAndLinkVariables, pickTemplateRow } from "@/lib/comms/template-variables";
 import { emailLogoHeaderHtml } from "@/lib/comms/email-logo";
 import { dispatch } from "@/lib/comms/pipeline";
+import { normalizeWaPhone } from "@/lib/calculators/share-helpers";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -109,10 +112,10 @@ export async function POST(req: NextRequest) {
 
     // Resolve the recipient + firm branding + the firm's own mail sender.
     const ctx = await withTenant(session.tenantId, async (tx) => {
-      const row =
-        subjectType === "investor"
-          ? (await tx.select().from(investors).where(and(eq(investors.id, subjectId), eq(investors.tenantId, session.tenantId))).limit(1))[0]
-          : (await tx.select().from(leads).where(and(eq(leads.id, subjectId), eq(leads.tenantId, session.tenantId))).limit(1))[0];
+      // Only to a client or lead the sender may open.
+      const row = subjectType === "investor"
+        ? await loadViewableInvestor(tx, session, subjectId)
+        : await loadViewableLead(tx, session, subjectId);
       const tenant = (await tx.select().from(tenants).where(eq(tenants.id, session.tenantId)).limit(1))[0] ?? null;
       let sender: Awaited<ReturnType<typeof resolveEmailSender>>;
       try {
@@ -262,7 +265,8 @@ export async function POST(req: NextRequest) {
 
     // Always hand back a wa.me fallback — Meta's 24h rule means a proactive
     // platform send can legitimately not deliver, and the RM still needs to send.
-    const waMeUrl = phone ? `https://wa.me/${phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(waText)}` : null;
+    const waPhone = phone ? normalizeWaPhone(phone) : null;
+    const waMeUrl = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(waText)}` : null;
     const summary = [
       channel === "whatsapp" ? null : emailed ? "📧 Email sent" : `📧 Email — ${emailError ?? "not sent"}`,
       channel === "email" ? null : whatsapped ? "💬 WhatsApp sent" : phone ? `💬 WhatsApp — ${waStatus.replace(/_/g, " ")}` : "💬 no phone on file",

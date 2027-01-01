@@ -914,6 +914,17 @@ what is due, called by the task reminder scanner.
   new mail needs a stamp that changes when it should go again, such as the due date.
 - Imported records (`details.wcaId`) get renewal mails, never "claim registered". A policy with `renews_here` false gets none.
 - "Settled" is read from the audit log, so editing an old settled claim mails no one.
+- "Papers still needed" reads the claim's `pendingDocuments`: every 3 days, 5 times for one list, a changed list starts again.
+  It waits 3 days after an insurer's query, as the team tells the client of that by hand.
+- Trip mails use `details.tripStart` / `tripEnd`, else the policy's own dates; a yearly policy's end is not a return.
+- A mail written on another insurance screen (quotes, proposal, policy, claim) goes through `composeAndSendEmail` with
+  `about: "insurance"`: the insurance line under it, no mutual fund line, no ARN. List a new one in `SCREEN_MAILS` (core.ts).
+- **The name on anything about insurance comes from `lib/insurance/brand.ts`**, never from the firm's profile: We Care's insurance is
+  We Care Assurance, its mutual funds We Care Freedom Wealth. The name, address and logo are `insurance_issuance_settings.letterhead`;
+  with no name there the firm's own stands. Mails to an insurer use `insuranceSender`, PDFs and client forms `loadInsuranceBrand`,
+  a template mail is about insurance when its footer says `about: "insurance"`. With a name but no logo, no logo is shown.
+- "Quote received, with thanks" goes to the INSURER (`to: "insurer"`), at the addresses on the quote; "Quote confirmed" goes to the
+  client once the choice is recorded, and again only if the insurer changes.
 - Sender: the line's own person (Personal / Commercial), else whoever looks after the record. No mailbox: the mail waits.
 - Guard: `tests/insurance-mails.test.ts`.
 
@@ -1363,6 +1374,9 @@ reads the cookie; one `<module>-fields.ts` per module).
   `investor-fields.ts` / `lead-fields.ts` / `family-fields.ts`, with the licence gate the profile page uses;
   `tests/manage-columns.test.ts` checks its column names without a database. A family's head and member fields are
   cut to the viewer's client book. Up to 40 added fields; the cookie is compact (`v2|order|fields`).
+- **Tasks has the same pop-up** (2026-12-31, the list only, not the board). Its added fields are the Tasks export's
+  columns plus a few of its own (`task-fields.ts`), so give a new task field to the export and the list gets it. The
+  list is rows of flex cells, not a table: each column is a cell carrying `data-col` (`task-columns.ts`).
 
 ## Records per page
 
@@ -2022,6 +2036,16 @@ Excel, fill down, then one Save with a review. Code: `src/lib/sheet/`,
   (`components/sheet/SheetPage.tsx`) wraps the filters, sheet and pager on both
   list pages and covers the menu, top bar and header. "Exit full page" lasts
   until the sheet is left; a phone is never covered.
+
+## Tasks — status from the list, and Sheet view (one firm only)
+
+We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for ARN-249212 by migration 0479).
+
+- Both offer what the task page's Status box offers, from one place: `statusBoxOf` / `statusBody`
+  (`lib/tasks/status-choices.ts`). A status added to the task page belongs there too.
+- The sheet is `?layout=sheet` (`view` is whose tasks), 100 rows, needs `data.sheet` and a task edit right. No
+  bulk write: each row is the task's own PATCH, with `expected` compared under the row lock (409 `conflict`).
+- Columns, cells and the body are `lib/sheet/tasks.ts`. A date-only due shows no time and stays date-only.
 
 ## Team Chat
 

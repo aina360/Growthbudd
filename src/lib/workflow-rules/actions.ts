@@ -38,6 +38,7 @@ import { isBusinessType } from "@/lib/investors/business-record";
 import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { recordAudit } from "@/lib/audit";
 import { mapKycFieldsToInvestorUpdate } from "@/lib/onboarding/kyc-fields";
+import { shortenKycNumbers } from "@/lib/onboarding/short-numbers";
 import { renderTemplateText } from "@/lib/comms/tokens";
 
 export interface ActionContext {
@@ -840,7 +841,7 @@ async function runConvertLead(config: Record<string, unknown>, ctx: ActionContex
           }
           await sp
             .update(investors)
-            .set({ ...upd, kycData: kyc, updatedAt: new Date() } as any)
+            .set({ ...upd, kycData: shortenKycNumbers(kyc), updatedAt: new Date() } as any)
             .where(eq(investors.id, investorId));
         }
       });

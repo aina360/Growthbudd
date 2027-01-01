@@ -13,8 +13,9 @@ import { ReportTable, type ReportColumn } from "@/components/reports/ReportTable
 import { SetWeekTargets, WeeklyDates } from "@/components/reports/insurance/WeeklyControls";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/button-class";
-import { seesInsuranceReports } from "@/lib/reports/insurance/engine";
+import { firmReports } from "@/lib/reports/insurance/engine";
 import { addDays, CLAIM_GROUPS, daysIn, loadWeeklyBusiness, loadWeeklyClaims, mondayOf, weeklyRange } from "@/lib/reports/insurance/weekly";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -33,9 +34,11 @@ const CLAIM_COLUMNS: ReportColumn[] = [
 /** The sheets of the weekly insurance meeting: business against target, and claims, for one line. */
 export default async function WeeklyMeetingPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await requireSession();
-  if (!seesInsuranceReports(session)) notFound();
+  const { opensPage, exports } = await firmReports(session);
+  if (!opensPage("weekly-meeting")) notFound();
   const sp = await searchParams;
-  const line: Line = sp.line === "commercial" ? "commercial" : "personal";
+  const own = staffLine(session);
+  const line: Line = own ?? (sp.line === "commercial" ? "commercial" : "personal");
   const { from, to } = weeklyRange(sp, indiaToday());
   const seesClaims = can(session.roles, "insurance.claims.view", session.permissions);
   const { sheet, claims } = await withTenant(session.tenantId, async (tx) => ({
@@ -83,7 +86,7 @@ export default async function WeeklyMeetingPage({ searchParams }: { searchParams
         }
       />
       <nav className="flex gap-2 print:hidden" aria-label="Line of business">
-        {LINES.map((l) => (
+        {LINES.filter((l) => !own || l === own).map((l) => (
           <Link key={l} href={go(l, from, to)} aria-current={l === line ? "page" : undefined} className={buttonClass(l === line ? "primary" : "secondary", "sm")}>{LINE_LABEL[l]}</Link>
         ))}
       </nav>
@@ -95,7 +98,7 @@ export default async function WeeklyMeetingPage({ searchParams }: { searchParams
             {everyone && oneWeek && can(session.roles, "settings.dashboard", session.permissions) && (
               <SetWeekTargets key={`${line}${from}`} weekStart={from} rows={sheet.rows.map(({ key, label, target, due }) => ({ key, label, target, due }))} />
             )}
-            <ReportExportButtons rows={rows} columns={cols(columns)} filename={`weekly-business-${line}-${from}`} />
+            {exports && <ReportExportButtons rows={rows} columns={cols(columns)} filename={`weekly-business-${line}-${from}`} />}
           </div>
         </div>
         <div className="rounded-lg border bg-card"><ReportTable columns={columns} rows={rows} sortable={false} maxHeightClass="" /></div>
@@ -111,7 +114,7 @@ export default async function WeeklyMeetingPage({ searchParams }: { searchParams
                 <Badge key={g.key} raw tone={g.key === "settled" ? "success" : g.key === "court" || g.key === "rejected" ? "danger" : "neutral"}>{`${g.label} ${g.n}`}</Badge>
               ))}
             </div>
-            <ReportExportButtons rows={claims} columns={cols(CLAIM_COLUMNS)} filename={`weekly-claims-${line}-${from}`} />
+            {exports && <ReportExportButtons rows={claims} columns={cols(CLAIM_COLUMNS)} filename={`weekly-claims-${line}-${from}`} />}
           </div>
           <div className="rounded-lg border bg-card">
             <ReportTable columns={CLAIM_COLUMNS} rows={claims} emptyTitle="No open claims" emptyDescription="None closed in these days either." />

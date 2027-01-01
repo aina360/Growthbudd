@@ -249,6 +249,13 @@ const QUOTE_TERMS: Record<string, QuoteTerm[]> = {
 const OTHER_TERMS = [...RATE, m("addon", "Add-on premium (₹)"), { key: "deductible", label: "Deductible / excess" }];
 export const quoteTermsFor = (t: string): QuoteTerm[] => QUOTE_TERMS[t] ?? (LIFE_KEYS.has(t) && t !== "life_other" ? [] : OTHER_TERMS);
 
+/** A goods vehicle's IDV is its chassis and body together; it can still be typed over. */
+export function withIdv(d: Answers, changed: string): Answers {
+  if (changed !== "chassis_idv" && changed !== "body_idv") return d;
+  const sum = n(d.chassis_idv) + n(d.body_idv);
+  return sum ? { ...d, idv: String(sum) } : d;
+}
+
 /* ───────────────────────────── cleaning ───────────────────────────── */
 
 const text = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);

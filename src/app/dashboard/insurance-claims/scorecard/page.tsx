@@ -26,7 +26,7 @@ export default async function ClaimsScorecardPage({ searchParams }: { searchPara
 
   const { aging, scorecard } = await withTenant(session.tenantId, async (tx) => {
     // Only claims whose client is in the viewer's scope (as on the register).
-    const clientScope = await claimClientScopeSql(tx, session, sql`insurance_claims.investor_id`, sql`insurance_claims.rm_id`);
+    const clientScope = await claimClientScopeSql(tx, session, "insurance_claims");
     const scope = sql`${clientScope} AND ${claimSegmentSql(sql`insurance_claims.policy_id`, session.tenantId, segment)}`;
     const [aging, scorecard] = await Promise.all([
       loadAgingBuckets(tx, session.tenantId, scope),

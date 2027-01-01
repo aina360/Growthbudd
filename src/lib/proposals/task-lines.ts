@@ -10,7 +10,7 @@
  */
 
 import type { TableLine } from "@/lib/tasks/request-table-rules";
-import { FREQUENCIES } from "@/lib/tasks/request-types";
+import { frequenciesFor } from "@/lib/tasks/request-types";
 import type { HeldScheme } from "./snapshot";
 import { itemExitAmount, itemHeadline, itemName, recommendationType } from "./items";
 
@@ -128,7 +128,7 @@ export function proposalTaskRows(
         const was = num(it.sipAmount), now = num(it.newSipAmount) ?? was;
         const moved = it.sipDay && Number(it.sipDay) !== Number(it.sipDayNow);
         out.financial.push({
-          ...scheme, requestKey: "sip_modification", ...(now ? { amount: now } : {}), ...(FREQUENCIES.some(([k]) => k === (it.sipFrequency || "monthly")) ? { frequency: it.sipFrequency || "monthly" } : {}), ...day(it.sipDay ?? it.sipDayNow),
+          ...scheme, requestKey: "sip_modification", ...(now ? { amount: now } : {}), ...(frequenciesFor("sip_modification").some(([k]) => k === (it.sipFrequency || "monthly")) ? { frequency: it.sipFrequency || "monthly" } : {}), ...day(it.sipDay ?? it.sipDayNow),
           ...note(was && now !== was && `Now ${inr(was)}, change to ${inr(now!)}`, moved && `Move to day ${it.sipDay}${it.sipDayNow ? ` from day ${it.sipDayNow}` : ""}`),
         });
       }

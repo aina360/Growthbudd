@@ -59,7 +59,7 @@
 
 import { cancelOpportunityInflow } from "./inflow";
 import { isKycDone } from "@/lib/kyc/status";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { clientOpportunities, eventsOutbox, tasks, type ClientOpportunity, type NeedsAnalysis } from "@/db/schema";
 import { blueprintStageHistory } from "@/db/schema";
@@ -70,7 +70,7 @@ import { isMinorClient } from "@/lib/investors/type-rules";
 import { createNotification } from "@/lib/notifications/create";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
-  isCrossSellProduct, productLabel, productPipeline, proposalTypesFor, type OpportunityPipeline, type OpportunitySource,
+  isCrossSellProduct, productLabel, productPipeline, proposalAnswers, proposalTypesFor, type OpportunityPipeline, type OpportunitySource,
 } from "./products";
 import {
   AFTER_ACCEPTED, INSURANCE_JOURNEYS_FLAG, insuranceJourneyFor, isClosedStage, journeyOf, nextFor, pathOf, previousFor, stageName,
@@ -142,8 +142,8 @@ export async function loadFacts(tx: Tx, opp: ClientOpportunity): Promise<Facts> 
 
   const since = sql`${opp.createdAt.toISOString()}::timestamptz - interval '7 days'`;
   const types = proposalTypesFor(opp.product);
-  const proposal = (await tx.execute(sql`
-    SELECT id, status, type FROM proposals
+  const proposals = (await tx.execute(sql`
+    SELECT id, status, type, products, (opportunity_id IS NOT NULL) AS linked FROM proposals
      WHERE tenant_id = ${opp.tenantId}::uuid
        AND (opportunity_id = ${opp.id}::uuid
             OR (opportunity_id IS NULL AND investor_id = ${opp.investorId}::uuid
@@ -153,8 +153,10 @@ export async function loadFacts(tx: Tx, opp: ClientOpportunity): Promise<Facts> 
      ORDER BY (opportunity_id = ${opp.id}::uuid) DESC NULLS LAST,
               CASE WHEN status IN ('accepted', 'partially_approved', 'executed') THEN 0 ELSE 1 END,
               created_at DESC
-     LIMIT 1
-  `)).rows[0] as { id: string; status: string; type: string } | undefined;
+     LIMIT 25
+  `)).rows as Array<{ id: string; status: string; type: string; products: unknown; linked: boolean }>;
+  const found = proposals.find((p) => p.linked || proposalAnswers(opp.product, p));
+  const proposal = found && { id: found.id, status: found.status, type: found.type };
 
   let policy: Facts["policy"] = null;
   if (opp.pipeline === "insurance") {
@@ -281,7 +283,9 @@ export function gateFor(target: string, opp: ClientOpportunity, f: Facts): Prere
     }];
   }
   const out: Prerequisite[] = [];
-  if (AFTER_ACCEPTED.has(target)) {
+  // With no proposal in the CRM (a quote shared outside it), the client's
+  // acceptance was recorded by hand to reach this step.
+  if (AFTER_ACCEPTED.has(target) && (f.proposal || !sharedOutside(opp))) {
     const status = f.proposal?.status ?? null;
     out.push({
       label: "The client has approved the proposal",
@@ -327,6 +331,10 @@ export function gateFor(target: string, opp: ClientOpportunity, f: Facts): Prere
   }
   return out;
 }
+
+/** The quote was shared outside the CRM ("Quote shared outside the CRM" on the Proposal step). */
+const sharedOutside = (opp: ClientOpportunity) =>
+  (opp.stepDetails as Record<string, { action?: unknown }> | null)?.proposal?.action === "quote_shared";
 
 function mandateCovers(opp: ClientOpportunity, f: Facts): boolean {
   if (f.mandateStatus !== "active") return false;
@@ -823,8 +831,8 @@ export async function onProposalEvent(
   tx: Tx, tenantId: string, proposalId: string, event: "sent" | "accepted" | "declined", actorUserId?: string,
 ) {
   const p = (await tx.execute(sql`
-    SELECT id, investor_id, type, opportunity_id FROM proposals WHERE id = ${proposalId}::uuid AND tenant_id = ${tenantId}::uuid
-  `)).rows[0] as { id: string; investor_id: string | null; type: string; opportunity_id: string | null } | undefined;
+    SELECT id, investor_id, type, products, opportunity_id FROM proposals WHERE id = ${proposalId}::uuid AND tenant_id = ${tenantId}::uuid
+  `)).rows[0] as { id: string; investor_id: string | null; type: string; products: unknown; opportunity_id: string | null } | undefined;
   if (!p) return null;
 
   let opp: ClientOpportunity | null = p.opportunity_id ? await loadOpp(tx, tenantId, p.opportunity_id) : null;
@@ -833,7 +841,7 @@ export async function onProposalEvent(
       eq(clientOpportunities.tenantId, tenantId), eq(clientOpportunities.investorId, p.investor_id),
       eq(clientOpportunities.status, "open"),
     )).orderBy(desc(clientOpportunities.createdAt));
-    opp = open.find((o) => proposalTypesFor(o.product).includes(p.type)) ?? null;
+    opp = open.find((o) => proposalAnswers(o.product, p)) ?? null;
   }
   if (!opp || opp.status !== "open") return null;
   const actor: Actor = { tenantId, userId: actorUserId ?? opp.ownerId ?? opp.createdBy ?? "" };
@@ -932,10 +940,11 @@ export type OpportunityView = {
 };
 
 export async function listOpportunities(
-  tx: Tx, tenantId: string, where: { investorId?: string; ids?: string[] },
+  tx: Tx, tenantId: string, where: { investorId?: string; ids?: string[]; own?: SQL },
 ): Promise<OpportunityView[]> {
   const conds = [eq(clientOpportunities.tenantId, tenantId)];
   if (where.investorId) conds.push(eq(clientOpportunities.investorId, where.investorId));
+  if (where.own) conds.push(where.own);
   if (where.ids) {
     if (!where.ids.length) return [];
     conds.push(sql`${clientOpportunities.id} IN (${sql.join(where.ids.map((i) => sql`${i}::uuid`), sql`, `)})`);

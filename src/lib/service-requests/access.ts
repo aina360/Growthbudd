@@ -17,13 +17,15 @@
  *
  * All of it only under the data wall (`dataWallApplies`). Without it (the
  * owner; a shared-book firm and a user who was not customised) every ticket
- * is visible with its client, as the pages and API always showed them.
+ * is visible with its client, as the pages and API always showed them. The
+ * mobile app keeps its own-book rule there too: an RM's and a branch head's
+ * tickets are their clients' (mobileOwnBookApplies), whatever the wall says.
  */
 
 import { sql, type SQL } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
-import { clientScopeNarrows, dataWallApplies, investorScopeSql } from "@/lib/investors/access";
+import { clientScopeNarrows, dataWallApplies, investorScopeSql, mobileOwnBookApplies } from "@/lib/investors/access";
 
 /**
  * A response to the feedback link is stored as a closed `service_requests` row
@@ -52,16 +54,22 @@ export async function srClientScopeSql(tx: any, session: SessionUser, investorAl
   return hasInvestorView(session) ? investorScopeSql(tx, session, investorAlias) : sql`FALSE`;
 }
 
+/** The app's own-book / own-branch rule narrows this viewer's clients. */
+async function appNarrows(session: SessionUser): Promise<boolean> {
+  return !!session.mobile && (session.roles.includes("rm") || session.roles.includes("branch_head")) && mobileOwnBookApplies(session);
+}
+
 /**
  * Row filter for `service_requests <srAlias>`. Correlates on the ticket's
  * investor with its own sub-select, so callers need not join investors.
  */
 export async function serviceRequestScopeSql(tx: any, session: SessionUser, srAlias = "sr"): Promise<SQL> {
-  if (!(await dataWallApplies(tx, session))) return sql`TRUE`;
+  const own = await appNarrows(session);
+  if (!own && !(await dataWallApplies(tx, session))) return sql`TRUE`;
   const a = (c: string) => sql.raw(`${srAlias}.${c}`);
   // A firm-wide client viewer reaches every linked ticket, even one whose
   // client was since deleted.
-  const linked = hasInvestorView(session) && !(await clientScopeNarrows(tx, session))
+  const linked = hasInvestorView(session) && !own && !(await clientScopeNarrows(tx, session))
     ? sql`${a("investor_id")} IS NOT NULL`
     : sql`(${a("investor_id")} IS NOT NULL AND EXISTS (
           SELECT 1 FROM investors sr_scope_i
@@ -79,7 +87,7 @@ export async function serviceRequestScopeSql(tx: any, session: SessionUser, srAl
 
 /** TRUE when the ticket's client (if any) is one the viewer may see — mask client fields otherwise. */
 export async function srClientVisibleSql(tx: any, session: SessionUser, srAlias = "sr"): Promise<SQL> {
-  if (!(await clientScopeNarrows(tx, session))) return sql`TRUE`;
+  if (!(await appNarrows(session)) && !(await clientScopeNarrows(tx, session))) return sql`TRUE`;
   const clientScope = await srClientScopeSql(tx, session, "sr_vis_i");
   return sql`(${sql.raw(`${srAlias}.investor_id`)} IS NULL OR EXISTS (
     SELECT 1 FROM investors sr_vis_i WHERE sr_vis_i.id = ${sql.raw(`${srAlias}.investor_id`)} AND ${clientScope}))`;

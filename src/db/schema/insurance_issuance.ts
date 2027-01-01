@@ -5,6 +5,7 @@ import { id, tenantId, timestamps } from "./_shared";
 import { clientOpportunities } from "./opportunities";
 import { tenants } from "./tenants";
 import { users } from "./users";
+import type { LetterheadSettings } from "@/lib/insurance/pdf/letterhead";
 
 /** A quotation as it stood when it was replaced, or turned down by the client. */
 export const insuranceQuotationVersions = pgTable("insurance_quotation_versions", {
@@ -75,6 +76,8 @@ export const insuranceIssuanceSettings = pgTable("insurance_issuance_settings", 
   linkDays: integer("link_days").notNull().default(30),
   /** The firm's changes to the forms (FormChanges in lib/insurance/issuance/forms.ts). */
   forms: jsonb("forms").$type<Record<string, unknown>>().notNull().default({}),
+  /** Name, address, logo, contacts and notes insurance goes out under: its PDFs, forms and mails (migrations 0475, 0476; lib/insurance/brand.ts). */
+  letterhead: jsonb("letterhead").$type<LetterheadSettings>().notNull().default({}),
   updatedBy: uuid("updated_by").references(() => users.id),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

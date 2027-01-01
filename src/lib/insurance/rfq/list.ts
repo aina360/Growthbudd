@@ -1,9 +1,10 @@
 /** Every request the viewer can see (access follows the client): open ones, and those closed in the last year. */
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
+import { ownTypeSql } from "../staff-line";
 import { riskOf } from "./form";
 import type { RfqRow } from "./list-core";
 
@@ -11,7 +12,13 @@ export const LIST_MAX = 3000;
 const num = (v: unknown) => (v == null ? null : Number(v));
 
 export async function loadRfqRows(tx: Tx, s: SessionUser): Promise<RfqRow[]> {
-  const scope = await investorScopeSql(tx, s, "i");
+  return rfqRows(tx, s.tenantId, sql`${await investorScopeSql(tx, s, "i")} AND ${ownTypeSql(s, sql`r.policy_type`)} AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, r.created_at) > now() - interval '1 year')`);
+}
+
+/** Every request ever raised for one client, whom the caller has already been allowed to open. */
+export const loadClientRfqs = (tx: Tx, tenantId: string, investorId: string) => rfqRows(tx, tenantId, sql`o.investor_id = ${investorId}::uuid`);
+
+async function rfqRows(tx: Tx, tenantId: string, which: SQL): Promise<RfqRow[]> {
   const rows = (await tx.execute(sql`
     SELECT r.opportunity_id, r.rfq_no, i.name AS client, r.policy_type, r.nature, r.sum_insured, r.priority, r.details, COALESCE(r.renewed_policy_id, r.renewal_of) AS policy_id, o.status, o.lost_reason, o.owner_id, u.name AS owner_name,
            COALESCE(bi.current_stage_key, 'identified') AS stage, (r.created_at AT TIME ZONE 'Asia/Kolkata')::date::text AS created_on,
@@ -27,8 +34,7 @@ export async function loadRfqRows(tx: Tx, s: SessionUser): Promise<RfqRow[]> {
       LEFT JOIN users u ON u.id = o.owner_id
       LEFT JOIN insurance_policies p ON p.id = r.renewal_of AND p.tenant_id = r.tenant_id
       LEFT JOIN blueprint_instances bi ON bi.tenant_id = o.tenant_id AND bi.subject_type = 'opportunity' AND bi.subject_id = o.id
-     WHERE r.tenant_id = ${s.tenantId}::uuid AND i.deleted_at IS NULL AND ${scope}
-       AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, r.created_at) > now() - interval '1 year')
+     WHERE r.tenant_id = ${tenantId}::uuid AND NOT r.direct AND i.deleted_at IS NULL AND ${which}
      ORDER BY (o.status = 'open') DESC, COALESCE(r.quote_due_on, r.renewal_due_on, r.reply_by) ASC NULLS LAST, r.created_at DESC
      LIMIT ${LIST_MAX}::int`)).rows as Array<Record<string, any>>;
   return rows.map((r) => ({

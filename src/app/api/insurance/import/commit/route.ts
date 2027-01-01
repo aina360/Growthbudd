@@ -16,19 +16,26 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
-import { assertActiveLicense } from "@/lib/auth/license";
+import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
+import { POLICY_CARE_FLAG, productFromText } from "@/lib/insurance/policy-care/core";
+import { byName, clientIn, dueIn, frequencyIn, statusIn } from "@/lib/insurance/policy-care/import-core";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
+import { lineOfType } from "@/lib/insurance/line-filter";
+import { lineProblem } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
 const Body = z.object({ mapping: z.record(z.string(), z.string()), rows: z.array(z.record(z.string(), z.any())) });
 
-const POLICY_TYPES = ["term", "ulip", "endowment", "money_back", "health", "critical_illness", "personal_accident", "motor", "travel", "home", "life_other", "general_other"];
+const POLICY_TYPES = ["term", "ulip", "endowment", "money_back", "health", "critical_illness", "personal_accident", "motor", "travel", "home", "life_other", "general_other",
+  "group_health", "group_personal_accident", "workmen_comp", "fire", "burglary", "marine"];
 const FREQS = ["single", "annual", "semi_annual", "quarterly", "monthly"];
 
 function normType(v: string): string {
   const s = v.toLowerCase().trim();
   if (POLICY_TYPES.includes(s)) return s;
+  const product = productFromText(s);
+  if (product) return product.type;
   if (/term/.test(s)) return "term";
   if (/ulip|unit.?linked/.test(s)) return "ulip";
   if (/endow/.test(s)) return "endowment";
@@ -36,7 +43,7 @@ function normType(v: string): string {
   if (/health|mediclaim/.test(s)) return "health";
   if (/critical/.test(s)) return "critical_illness";
   if (/accident|personal.?acc|pa\b/.test(s)) return "personal_accident";
-  if (/motor|car|vehicle|two.?wheeler/.test(s)) return "motor";
+  if (/motor|\bcar\b|vehicle|two.?wheeler/.test(s)) return "motor";
   if (/travel/.test(s)) return "travel";
   if (/home|property|fire/.test(s)) return "home";
   if (/life/.test(s)) return "life_other";
@@ -98,7 +105,9 @@ export async function POST(req: NextRequest) {
 
     const reverse: Record<string, string> = {};
     for (const [src, our] of Object.entries(mapping)) if (our) reverse[our] = src;
-    if (!reverse.clientPan || !reverse.insurer || !reverse.planName) {
+    const careFirm = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[POLICY_CARE_FLAG] === true;
+    if (careFirm && !reverse.clientPan && !reverse.holderName) return NextResponse.json({ error: "Map the client's PAN or name." }, { status: 400 });
+    if ((!careFirm && !reverse.clientPan) || !reverse.insurer || !reverse.planName) {
       return NextResponse.json({ error: "mapping must cover client PAN, insurer, and plan name" }, { status: 400 });
     }
 
@@ -107,15 +116,23 @@ export async function POST(req: NextRequest) {
 
     await withTenant(session.tenantId, async (tx) => {
       // Only clients in the importer's book can be matched by PAN.
-      const clientScope = await insuranceClientScopeSql(tx, session, sql`investors.id`);
+      const clientScope = await insuranceClientScopeSql(tx, session, sql`investors.id`, null);
+      // Rows without a PAN find their client by name (and mobile).
+      const known = careFirm && reverse.holderName ? byName(((await tx.execute(sql`
+        SELECT id, name, phone, whatsapp_phone FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL AND merged_into_id IS NULL AND ${clientScope}`)).rows as Array<{ id: string; name: string; phone: string | null; whatsapp_phone: string | null }>)
+        .map((c) => ({ id: c.id, name: c.name, phones: [c.phone ?? "", c.whatsapp_phone ?? ""] }))) : null;
+      const monthAgo = new Date(Date.now() + 330 * 60_000 - 30 * 86_400_000).toISOString().slice(0, 10);
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
         const pan = pick(row, reverse.clientPan).toUpperCase();
         const insurer = pick(row, reverse.insurer);
         const planName = pick(row, reverse.planName);
-        if (!pan || !insurer || !planName) { errors.push({ rowIndex: i, error: "missing PAN, insurer, or plan" }); continue; }
+        const holder = known ? pick(row, reverse.holderName) : "";
+        if ((!pan && !holder) || !insurer || !planName) { errors.push({ rowIndex: i, error: known ? "missing client, insurer, or plan" : "missing PAN, insurer, or plan" }); continue; }
 
-        const inv = (await tx.execute(sql`SELECT id FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${pan} AND ${clientScope} ORDER BY dedup_pan DESC LIMIT 1`)).rows[0] as any;
+        const found = !pan && known ? clientIn(known, holder, pick(row, reverse.mobile)) : null;
+        if (found && "error" in found) { errors.push({ rowIndex: i, error: found.error }); continue; }
+        const inv = found ?? ((await tx.execute(sql`SELECT id FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND pan = ${pan} AND ${clientScope} ORDER BY dedup_pan DESC LIMIT 1`)).rows[0] as any);
         if (!inv) { errors.push({ rowIndex: i, error: `no client with PAN ${pan}` }); continue; }
 
         const policyNumber = pick(row, reverse.policyNumber) || null;
@@ -152,6 +169,8 @@ export async function POST(req: NextRequest) {
           const v = pick(row, reverse[k]);
           if (v) details[k] = DATE_DETAILS.has(k) ? (dateOrNull(v) ?? v) : v;
         }
+        const product = careFirm ? productFromText(pick(row, reverse.policyType)) : null;
+        if (product) details.product = product.label;
         if (!details.country && (details.addressLine1 || details.city)) details.country = "India";
 
         // Build the nominees array (one nominee per flat row) so imported
@@ -167,6 +186,18 @@ export async function POST(req: NextRequest) {
           }];
         }
 
+        const type = normType(pick(row, reverse.policyType)), ends = dateOrNull(pick(row, reverse.maturityDate));
+        const notMine = lineProblem(session, lineOfType(type));
+        if (notMine) { errors.push({ rowIndex: i, error: notMine }); continue; }
+        let due = dateOrNull(pick(row, reverse.nextPremiumDueDate)), frequency: string | null = normFreq(pick(row, reverse.premiumFrequency)), status: string | null = normStatus(pick(row, reverse.status));
+        if (careFirm) {
+          due = dueIn(type, due, ends);
+          frequency = frequencyIn(pick(row, reverse.premiumFrequency));
+          status = statusIn(pick(row, reverse.status), (ends ?? due ?? "9999") < monthAgo);
+          if (!frequency) { errors.push({ rowIndex: i, error: `premium frequency "${pick(row, reverse.premiumFrequency)}" is not known` }); continue; }
+          if (!status) { errors.push({ rowIndex: i, error: `status "${pick(row, reverse.status)}" is not known` }); continue; }
+        }
+
         try {
           await tx.execute(sql`
             INSERT INTO insurance_policies (
@@ -178,14 +209,14 @@ export async function POST(req: NextRequest) {
               status, sold_by_user_id, sold_at, created_at, updated_at
             ) VALUES (
               ${uuid()}, ${session.tenantId}, ${session.branchId ?? null}, ${inv.id}::uuid, ${policyNumber}, ${insurer}, ${planName},
-              ${normType(pick(row, reverse.policyType))},
+              ${type},
               ${numOrNull(pick(row, reverse.sumAssured))}, ${numOrNull(pick(row, reverse.annualPremium))}, ${numOrNull(pick(row, reverse.commission))},
-              ${normFreq(pick(row, reverse.premiumFrequency))},
+              ${frequency},
               ${intOrNull(pick(row, reverse.premiumPayingTermYears))}, ${intOrNull(pick(row, reverse.policyTermYears))}, ${intOrNull(pick(row, reverse.livesCovered)) ?? 1},
-              ${dateOrNull(pick(row, reverse.policyStartDate))}, ${dateOrNull(pick(row, reverse.maturityDate))}, ${dateOrNull(pick(row, reverse.nextPremiumDueDate))},
+              ${dateOrNull(pick(row, reverse.policyStartDate))}, ${ends}, ${due},
               ${pick(row, reverse.nomineeName) || null}, ${pick(row, reverse.nomineeRelation) || null}, ${intOrNull(pick(row, reverse.nomineeShare)) ?? 100},
               ${pick(row, reverse.remarks) || null}, ${JSON.stringify(details)}::jsonb,
-              ${normStatus(pick(row, reverse.status))}, ${session.userId}::uuid, now(), now(), now()
+              ${status}, ${session.userId}::uuid, now(), now(), now()
             )`);
           inserted++;
         } catch (err: any) {

@@ -12,6 +12,8 @@ import { cleanClaimDetails } from "@/lib/insurance/extra-fields";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { require as requireCap } from "@/lib/auth/rbac";
+import { ringClaim } from "@/lib/insurance/claim-process/bell";
+import { claimProcessEnabled } from "@/lib/insurance/claim-process/service";
 import { claimClientScopeSql, insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { assertActiveLicense } from "@/lib/auth/license";
@@ -89,7 +91,7 @@ export async function GET() {
         .from(insuranceClaims)
         .leftJoin(investors, eq(insuranceClaims.investorId, investors.id))
         // + the client's scope (firm switch / customised "assigned only" / branch).
-        .where(and(scope, await claimClientScopeSql(tx, session, sql`${insuranceClaims.investorId}`, sql`${insuranceClaims.rmId}`)))
+        .where(and(scope, await claimClientScopeSql(tx, session, "insurance_claims")))
         .orderBy(desc(insuranceClaims.createdAt), desc(insuranceClaims.id))
         .limit(500)
     );
@@ -124,7 +126,7 @@ export async function POST(req: NextRequest) {
       // moves that policy's status below).
       if (b.policyId) {
         const [pol] = await tx.select({ id: insurancePolicies.id }).from(insurancePolicies)
-          .where(and(eq(insurancePolicies.id, b.policyId), await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`)))
+          .where(and(eq(insurancePolicies.id, b.policyId), await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`, sql`${insurancePolicies.policyType}`)))
           .limit(1);
         if (!pol) throw Object.assign(new Error("Policy not found"), { status: 404 });
       }
@@ -181,6 +183,7 @@ export async function POST(req: NextRequest) {
         after: { proposerName: b.proposerName, policyNumber: b.policyNumber, claimStatus: b.claimStatus, claimedAmount: b.claimedAmount },
         ...clientMeta,
       });
+      if (await claimProcessEnabled(session)) await ringClaim(tx, session.tenantId, session.userId, id, "new");
     });
     return NextResponse.json({ id }, { status: 201 });
   } catch (err: any) {

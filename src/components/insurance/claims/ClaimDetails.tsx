@@ -7,6 +7,7 @@ import { MessageCircle, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { buttonClass } from "@/components/ui/button-class";
 import { Card, CardBody, CardHeader } from "@/components/ui/Card";
+import { promptDialog } from "@/components/ui/ConfirmProvider";
 import { DateField } from "@/components/ui/DateField";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/Dialog";
 import { Field } from "@/components/ui/Field";
@@ -22,6 +23,10 @@ const shown = (f: ExtraField, v: unknown) => (f.type === "date" ? formatDate(Str
 /** Every quarter of an hour, and the time on record when it falls between two. */
 const TIMES = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`);
 const timesWith = (t: string) => (!t || TIMES.includes(t) ? TIMES : [...TIMES, t].sort());
+
+/** A select's choices, with the value on record when it is not one of them. */
+const choicesOf = (f: ExtraField, v: string): [string, string][] => { const all = f.options ?? []; return !v || all.some(([k]) => k === v) ? all : [...all, [v, v]]; };
+const OWN = "__own";
 
 export function ClaimDetails({ view, act }: CardProps) {
   const [editing, setEditing] = useState(false);
@@ -55,7 +60,12 @@ export function ClaimDetails({ view, act }: CardProps) {
 function EditDialog({ view, act, onClose }: Pick<CardProps, "view" | "act"> & { onClose: () => void }) {
   const was = view.claim.details;
   const [form, setForm] = useState<ClaimForm>(view.form), [v, setV] = useState<Record<string, string>>({}), [admitted, setAdmitted] = useState(view.claim.admissionDate ?? ""), [saving, setSaving] = useState(false);
-  const value = (k: string) => v[k] ?? (was[k] == null ? "" : String(was[k])), set = (k: string, x: string) => setV({ ...v, [k]: x });
+  const value = (k: string) => v[k] ?? (was[k] == null ? "" : String(was[k])), set = (k: string, x: string) => setV((now) => ({ ...now, [k]: x }));
+  async function pick(f: ExtraField, x: string) {
+    if (x !== OWN) return set(f.key, x);
+    const own = await promptDialog({ title: f.label, label: "Name", confirmLabel: "Add", maxLength: 80 });
+    if (own?.trim()) set(f.key, own.trim());
+  }
   async function save() {
     // Only what was changed goes, so two people editing do not undo each other.
     const shownKeys = new Set([...fieldsOf(form).map((f) => f.key), ADMISSION_TIME]);
@@ -81,7 +91,7 @@ function EditDialog({ view, act, onClose }: Pick<CardProps, "view" | "act"> & { 
           {fieldsOf(form).map((f) => (
             <Field key={f.key} label={f.label} className={f.wide ? "sm:col-span-2" : undefined}>
               {(id, h) => f.type === "select" && f.options
-                ? <SelectField id={id} aria-describedby={h} className="w-full" value={value(f.key)} onChange={(e) => set(f.key, e.target.value)}><option value="">Choose</option>{f.options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</SelectField>
+                ? <SelectField id={id} aria-describedby={h} className="w-full" value={value(f.key)} onChange={(e) => void pick(f, e.target.value)}><option value="">Choose</option>{choicesOf(f, value(f.key)).map(([k, l]) => <option key={k} value={k}>{l}</option>)}{f.own && <option value={OWN}>Add your own</option>}</SelectField>
                 : f.type === "date" ? <DateField id={id} aria-describedby={h} value={value(f.key).slice(0, 10)} onChange={(e) => set(f.key, e.target.value)} />
                 : <input id={id} aria-describedby={h} className="input-base" inputMode={f.type === "number" ? "decimal" : undefined} value={value(f.key)} onChange={(e) => set(f.key, e.target.value)} />}
             </Field>

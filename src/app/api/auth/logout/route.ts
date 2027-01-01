@@ -38,6 +38,12 @@ async function revokeCookieSession(token?: string): Promise<void> {
 
 export async function POST(req: NextRequest) {
   const res = NextResponse.json({ ok: true });
+  // The mobile app has no cookie: it signs out the session it sends.
+  const authz = req.headers.get("authorization");
+  if (authz?.startsWith("Bearer ")) {
+    await revokeCookieSession(authz.slice(7).trim());
+    return res;
+  }
   const scope = new URL(req.url).searchParams.get("scope");
   const referer = req.headers.get("referer") ?? "";
   const isAdmin =

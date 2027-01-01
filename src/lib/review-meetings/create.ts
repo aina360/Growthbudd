@@ -22,7 +22,6 @@ import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { formatDate } from "@/lib/format";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
-import { assertMobileAssignee } from "@/lib/mobile/record-access";
 import {
   reviewMeetings,
   investors,
@@ -90,6 +89,13 @@ export type CreateMeetingResult =
   | { id: string; rmId: string; reminderTaskId: string | null }
   | { conflicts: MeetingConflict[] };
 
+/** The person chosen to run the meeting works here. */
+async function assertActiveMember(tx: Tx, tenantId: string, id: string) {
+  const found = (await tx.execute(sql`SELECT 1 FROM users
+    WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid AND status = 'active'`)).rows[0];
+  if (!found) throw Object.assign(new Error("Choose an active team member as the RM"), { status: 400 });
+}
+
 export async function createMeeting(
   tx: Tx,
   session: SessionUser,
@@ -136,12 +142,13 @@ export async function createMeeting(
 
   const id = uuid();
   const rmId = body.rmId ?? subjectRmId ?? session.userId;
-  await assertMobileAssignee(tx, session, rmId);
+  // A meeting is not a task: like the web, the app may name anyone active in
+  // the firm. The client's own RM needs no check.
+  if (body.rmId) await assertActiveMember(tx, session.tenantId, body.rmId);
 
   // ─── Joint meeting: the colleagues joining the RM ──────────────
   // Active team members of this firm only; the RM is not repeated.
   const coIds = [...new Set(body.coAttendeeIds)].filter((u) => u !== rmId);
-  for (const u of coIds) await assertMobileAssignee(tx, session, u);
   const coRows = coIds.length
     ? ((await tx.execute(sql`
         SELECT id, name, roles FROM users

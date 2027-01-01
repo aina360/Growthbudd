@@ -16,7 +16,7 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { loadViewablePolicy, registerSeesAll } from "@/lib/insurance/register-access";
 import { policySaved } from "@/lib/insurance/commission/service";
 import { keepFiles } from "@/lib/insurance/policy-care/core";
-import { assertOwner, policyCareOn } from "@/lib/insurance/policy-care/service";
+import { assertOwner, closeRenewed, linkRenewed, policyCareOn } from "@/lib/insurance/policy-care/service";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import {
@@ -27,6 +27,7 @@ import {
   PREMIUM_FREQUENCIES,
   users,
 } from "@/db/schema";
+import { assertOwnType } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -64,6 +65,8 @@ const Patch = z
     status: z.enum(POLICY_STATUSES).optional(),
     /** The policy's owner (flag insurancePolicyCare; someone who sees every policy). */
     soldByUserId: z.string().uuid().optional(),
+    /** The client's policy this one renews, when nobody had said (flag insurancePolicyCare). */
+    renewedFromId: z.string().uuid().optional(),
   })
   .strict();
 
@@ -138,7 +141,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const before = await loadViewablePolicy(tx, session, id);
       if (!before) return null;
 
-      const { investorId, ...sent } = parse.data;
+      if (parse.data.policyType) assertOwnType(session, parse.data.policyType);
+      const { investorId, renewedFromId, ...sent } = parse.data;
       if (investorId && investorId !== before.investorId) {
         throw Object.assign(new Error("A saved policy stays with its client. Cancel it and add it under the right client."), { status: 400 });
       }
@@ -148,6 +152,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (patch.documents) patch.documents = keepFiles(before.documents, patch.documents);
       if (!care || patch.soldByUserId === before.soldByUserId) delete patch.soldByUserId;
       if (patch.soldByUserId) await assertOwner(tx, session, patch.soldByUserId);
+      const startOn = sent.riskCoverStartDate || sent.policyStartDate || before.riskCoverStartDate || before.policyStartDate || null;
+      const renewed = care && renewedFromId && !before.renewedFromId ? await linkRenewed(tx, session, before, sent, startOn, renewedFromId) : null;
+      if (renewed) Object.assign(patch, { renewedFromId: renewed.old.id, details: renewed.details });
       // In force again: whatever ended its renewal is over.
       if (care && before.renewalOutcome && before.status !== "active" && patch.status === "active") Object.assign(patch, { renewalOutcome: null, renewalReason: null });
       // Coerce numerics → strings for numeric() columns
@@ -174,10 +181,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         entityId: id,
         // The policy care firm's history shows what each field was.
         before: (care ? changedFrom(before, sent) : { status: before.status, planName: before.planName }) as any,
-        after: sent as any,
+        after: { ...sent, ...(renewed ? { renewedFromId: renewed.old.id } : {}) } as any,
         ...clientMeta,
       });
       await policySaved(tx, { tenantId: session.tenantId, userId: session.userId }, id, before);
+      if (renewed) await closeRenewed(tx, { tenantId: session.tenantId, userId: session.userId }, renewed.old, id, { renewalOn: r[0].nextPremiumDueDate ?? r[0].maturityDate, startOn });
       return r[0];
     });
     if (!result) return NextResponse.json({ error: "not found" }, { status: 404 });

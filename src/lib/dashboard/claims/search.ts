@@ -6,12 +6,12 @@
  * is no claim-number or hospital field to search.
  */
 
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { num, str, type ClaimScope, type Row, type Tx } from "./window";
 
 export type ClaimHit = { id: string; client: string; status: string; claimed: number; insurer: string | null; policyNumber: string | null; openedOn: string; matched: string };
 
-export async function searchClaims(tx: Tx, tenantId: string, scope: ClaimScope, q: string): Promise<ClaimHit[]> {
+export async function searchClaims(tx: Tx, tenantId: string, scope: ClaimScope, q: string, own: SQL = sql`TRUE`): Promise<ClaimHit[]> {
   const term = q.trim().slice(0, 80);
   if (term.length < 2) return [];
   const like = `%${term.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
@@ -39,7 +39,7 @@ export async function searchClaims(tx: Tx, tenantId: string, scope: ClaimScope, 
       LEFT JOIN investors i ON i.id = c.investor_id AND i.tenant_id = c.tenant_id
       LEFT JOIN users ou ON ou.id = c.rm_id
       LEFT JOIN users ru ON ru.id = i.rm_id
-     WHERE c.tenant_id = ${tenantId}::uuid
+     WHERE c.tenant_id = ${tenantId}::uuid AND ${own}
        ${scope.kind === "branch" ? sql`AND COALESCE(i.branch_id, c.branch_id) = ${scope.branchId}::uuid` : sql``}
        ${scope.kind === "self" ? sql`AND (i.rm_id = ${scope.userId}::uuid OR c.rm_id = ${scope.userId}::uuid)` : sql``}
        AND (

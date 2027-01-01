@@ -23,6 +23,7 @@ import type { PolicyChoice, PolicyStart } from "@/lib/insurance/rfq/create";
 import {
   askedSections, categoryOf, coversFor, FILE_ACCEPT, isLifeType, liveCount, MAX_ROWS, papersFor, PRIORITIES, RFQ_CATEGORIES, scheduleSum,
   type Answers, type Priority, type RfqField, type RfqTable, type Rows, type Schedules,
+  withIdv,
 } from "@/lib/insurance/rfq/form";
 import type { InsurerEmails } from "@/lib/insurance/rfq/service";
 import { Chips } from "./Chips";
@@ -163,7 +164,7 @@ export function RfqForm({ rfq, opportunityId, client: startClient, journey, star
   }
 
   const setRow = (i: number, v: Partial<Insurer>) => setInsurers(insurers.map((r, j) => (j === i ? { ...r, ...v } : r)));
-  const inputFor = (x: RfqField) => <Answer key={x.key} field={x} value={details[x.key] ?? ""} set={(v) => setDetails((d) => ({ ...d, [x.key]: v }))} />;
+  const inputFor = (x: RfqField) => <Answer key={x.key} field={x} value={details[x.key] ?? ""} set={(v) => setDetails((d) => withIdv({ ...d, [x.key]: v }, x.key))} />;
 
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>

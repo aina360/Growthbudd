@@ -48,8 +48,9 @@ export async function GET() {
     requireAny(session.roles, ["investor.view.all", "investor.view.assigned"], session.permissions);
     const canViewAll = can(session.roles, "investor.view.all", session.permissions);
     const rows = await withTenant(session.tenantId, async (tx) => {
-      // Non-managers only see profiles for clients assigned to them.
-      const ownScope = canViewAll ? sql`TRUE` : sql`i.rm_id = ${session.userId}::uuid`;
+      // Non-managers only see profiles for clients assigned to them; in the app,
+      // those of the clients on their list (the shared scope below).
+      const ownScope = canViewAll || session.mobile ? sql`TRUE` : sql`i.rm_id = ${session.userId}::uuid`;
       // Plus the shared client data scope (branch / own book).
       const scope = sql`${ownScope} AND ${await investorScopeSql(tx, session, "i")}`;
       // One row per investor — latest signed profile

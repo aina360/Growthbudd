@@ -32,6 +32,7 @@ import { CANONICAL_LEAD_STAGES } from "@/lib/leads/normalize";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { transitionTo } from "@/lib/blueprints/engine";
 import { MOVABLE_STAGES } from "@/lib/insurance/leads/core";
+import { ownLeadSql } from "@/lib/insurance/staff-line";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -56,7 +57,8 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     }
-    const { ids, action, value } = parsed.data;
+    const { action, value } = parsed.data;
+    let { ids } = parsed.data;
     if (action === "delete") requireRecordDelete(session);
     const meta = clientMetaFromHeaders(req.headers);
 
@@ -114,6 +116,8 @@ export async function POST(req: NextRequest) {
     }
 
     const { count, skipped } = await withTenant(session.tenantId, async (tx) => {
+      // Someone on one insurance line never touches the other line's leads.
+      if (session.insuranceLine) ids = (await tx.select({ id: leads.id }).from(leads).where(and(inArray(leads.id, ids), ownLeadSql(session, "leads")))).map((l) => l.id);
       // Move the journey first; only leads it moved get the rest of the patch.
       let targetIds = ids;
       const refused: string[] = [];
@@ -133,6 +137,9 @@ export async function POST(req: NextRequest) {
           else refused.push(id);
         }
       }
+
+      // Where each stood, so Trash can put it back there.
+      const stood = action === "delete" ? await tx.select({ id: leads.id, stage: leads.stage }).from(leads).where(inArray(leads.id, targetIds)) : [];
 
       // Tenant isolation is enforced by RLS (withTenant sets app.tenant_id);
       // matching the single-lead route convention — scope by id only, never
@@ -196,6 +203,7 @@ export async function POST(req: NextRequest) {
         action: `lead.bulk_${action}`,
         entityType: "lead",
         entityId: session.tenantId,
+        ...(stood.length ? { before: { stages: Object.fromEntries(stood.map((l) => [l.id, l.stage])) } as any } : {}),
         after: { action, value: value ?? null, count: updated.length, ids, skipped: refused } as any,
         ...meta,
       });

@@ -26,6 +26,7 @@ import { isAllowedDocType } from "@/lib/storage/file-sniff";
 import { firmFolderName } from "@/lib/storage/firm-folder";
 import { transitionTo } from "@/lib/blueprints/engine";
 import { mapKycFieldsToInvestorUpdate } from "@/lib/onboarding/kyc-fields";
+import { shortenKycNumbers } from "@/lib/onboarding/short-numbers";
 import { enforce, enforceLinkToken, PUBLIC_LINK_IP_CEILING } from "@/lib/rate-limit";
 import { claimDocumentUpload } from "@/lib/storage/document-upload-grants";
 
@@ -139,15 +140,8 @@ export async function POST(req: NextRequest) {
     // DPDP: KYC documents are taken with consent to the firm's privacy notice.
     if (!privacyConsent) return NextResponse.json({ error: CONSENT_REQUIRED_ERROR }, { status: 400 });
 
-    // DPDP / UIDAI: never persist a full Aadhaar number. Mask any captured value
-    // that is (or is labelled) an Aadhaar to keep only the last 4 digits.
-    for (const [k, v] of Object.entries(kycValues)) {
-      const digits = v.replace(/\D/g, "");
-      const looksAadhaar = /aadhaar|aadhar|\buid\b/i.test(k) || digits.length === 12;
-      if (looksAadhaar && digits.length === 12) {
-        kycValues[k] = `XXXX XXXX ${digits.slice(-4)}`;
-      }
-    }
+    // DPDP / UIDAI: a full Aadhaar or bank account number is never kept, only its last 4 digits.
+    Object.assign(kycValues, shortenKycNumbers(kycValues));
     const hasKyc = Object.keys(kycValues).length > 0;
 
     // Step 1: token lookup (cross-tenant — no session yet).
@@ -265,7 +259,7 @@ export async function POST(req: NextRequest) {
               const update = mapKycFieldsToInvestorUpdate(kycValues, inv ?? undefined);
               await tx
                 .update(investors)
-                .set({ ...update, kycData: { ...((inv?.kycData as any) ?? {}), ...kycValues }, updatedAt: new Date() } as any)
+                .set({ ...update, kycData: shortenKycNumbers({ ...((inv?.kycData as any) ?? {}), ...kycValues }), updatedAt: new Date() } as any)
                 .where(eq(investors.id, tk.subjectId));
             } else if (tk.subjectType === "lead") {
               await tx

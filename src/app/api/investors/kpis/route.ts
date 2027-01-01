@@ -57,7 +57,7 @@ export async function GET() {
               WHERE status = 'active' AND (last_transaction_at IS NULL OR last_transaction_at < now() - make_interval(days => COALESCE((SELECT dormancy_window_days FROM tenants WHERE id = investors.tenant_id), 180)))
             )::int AS dormant
           FROM investors
-          WHERE deleted_at IS NULL AND ${scope}
+          WHERE deleted_at IS NULL AND merged_into_id IS NULL AND ${scope}
         `);
         return (r.rows[0] ?? {}) as any;
       },

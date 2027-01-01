@@ -21,6 +21,7 @@ import {
 import { productLabel } from "@/lib/opportunities/products";
 import { stageName } from "@/lib/opportunities/stages";
 import { RFQ_FLAG, typeLabel } from "@/lib/insurance/rfq/core";
+import { ISSUANCE_FLAG } from "@/lib/insurance/issuance/core";
 
 export type InsFormat = "number" | "inr" | "pct" | "date" | "text";
 export type RecordKind = "policy" | "claim" | "client" | "lead" | "opportunity" | "meeting" | "task";
@@ -388,6 +389,12 @@ const opportunities: InsuranceReport = {
 
 /** One row per insurer asked, on the day it was asked (else the day it was listed). */
 const ASKED_ON = india("COALESCE(q.asked_at, q.created_at)");
+/** The quote the client picked, wherever the journey keeps it. */
+const CHOSEN = sql`COALESCE(o.step_details->'gi_review'->'chosen', o.step_details->'li_quotation'->'chosen')`;
+const PICKED = sql`COALESCE(${CHOSEN}->>'insurer', '') <> ''`;
+const WENT_AHEAD = sql`(o.status = 'won' OR (o.status = 'open' AND ${PICKED}))`;
+/** The client went ahead with this insurer's quote. */
+const TAKEN = sql`(${WENT_AHEAD} AND lower(btrim(q.insurer)) = lower(btrim(${CHOSEN}->>'insurer')))`;
 const REPLY: Record<string, string> = { awaited: "Waiting", quoted: "Quoted", declined: "Declined" };
 const insurerQuotes: InsuranceReport = {
   title: "Insurer quotes (RFQ)", group: "Sales pipeline", flag: RFQ_FLAG, period: "fy", access: "opportunity",
@@ -396,7 +403,8 @@ const insurerQuotes: InsuranceReport = {
     JOIN client_opportunities o ON o.id = r.opportunity_id AND o.tenant_id = r.tenant_id
     JOIN investors i ON i.id = o.investor_id AND i.deleted_at IS NULL
     LEFT JOIN users ow ON ow.id = o.owner_id`,
-  where: sql`TRUE`, date: ASKED_ON, dateLabel: "Asked",
+  // A direct quotation asked nobody.
+  where: sql`NOT r.direct`, date: ASKED_ON, dateLabel: "Asked",
   owner: sql`o.owner_id`, branch: sql`i.branch_id`,
   dims: {
     insurer: { label: "Insurer", by: text("q.insurer") },
@@ -411,12 +419,15 @@ const insurerQuotes: InsuranceReport = {
     { key: "rfqs", label: "RFQs", format: "number", value: sql`COUNT(DISTINCT r.id)::int` },
     count("asked", "Asked", sql`q.asked_at IS NOT NULL`),
     count("quoted", "Quoted", sql`q.status = 'quoted'`),
+    count("taken", "Chosen by client", TAKEN),
+    rate("win_rate", "Win rate", TAKEN, sql`q.status = 'quoted'`),
+    { key: "avg_premium", label: "Average premium", format: "inr", value: sql`ROUND(AVG(q.premium) FILTER (WHERE q.status = 'quoted'))` },
     count("declined", "Declined", sql`q.status = 'declined'`),
     count("waiting", "Waiting", sql`q.status = 'awaited' AND q.asked_at IS NOT NULL`),
     rate("reply_rate", "Reply rate", sql`q.replied_at IS NOT NULL`, sql`q.asked_at IS NOT NULL`),
     { key: "reply_days", label: "Average days to reply", format: "number", value: sql`ROUND((AVG(EXTRACT(EPOCH FROM q.replied_at - q.asked_at)) FILTER (WHERE q.replied_at IS NOT NULL) / 86400)::numeric, 1)` },
   ],
-  sort: "asked", chart: ["asked", "quoted"],
+  sort: "asked", chart: ["asked", "quoted", "taken"],
   records: [
     { key: "rfq", label: "RFQ", value: sql`r.rfq_no`, opens: "opportunity" },
     { key: "client", label: "Client", value: sql`i.name`, opens: "client" },
@@ -426,6 +437,158 @@ const insurerQuotes: InsuranceReport = {
     { key: "asked", label: "Asked", value: india("q.asked_at"), format: "date" },
     { key: "replied", label: "Replied", value: india("q.replied_at"), format: "date" },
     { key: "premium", label: "Premium", value: sql`q.premium`, format: "inr" },
+    { key: "owner", label: "Team member", value: sql`ow.name` },
+  ],
+};
+
+/* ───────────── RFQs, quotations and how long an insurer takes ───────────── */
+
+const jsonAmount = (at: SQL) => sql`CASE WHEN ${at} ~ '^[0-9]+([.][0-9]+)?$' THEN (${at})::numeric END`;
+const PICKED_PREMIUM = sql`COALESCE(${jsonAmount(sql`${CHOSEN}->>'premium'`)}, 0)`;
+/** The insurers' answers on the RFQ, counted once. */
+const ANSWERS = sql`LEFT JOIN LATERAL (
+    SELECT COUNT(*) FILTER (WHERE q.asked_at IS NOT NULL) AS asked, COUNT(*) FILTER (WHERE q.status = 'quoted') AS quoted,
+           COUNT(*) FILTER (WHERE q.status = 'quoted' AND q.offered AND q.premium > 0) AS offered, MIN(q.replied_at) FILTER (WHERE q.status = 'quoted') AS first_quote,
+           MAX(q.insurer) FILTER (WHERE q.recommended) AS recommended
+      FROM insurance_rfq_quotes q WHERE q.tenant_id = r.tenant_id AND q.rfq_id = r.id) a ON TRUE`;
+const NATURE = sql`CASE WHEN r.nature = 'renewal' THEN 'renewal' WHEN r.nature IS NOT NULL THEN 'new' END`;
+const natureName = (v: string) => (v === "renewal" ? "Renewal" : "New");
+
+const RFQ_ON = india("r.created_at");
+const RFQ_STATE = sql`CASE WHEN o.status = 'won' THEN 'issued' WHEN o.status = 'lost' THEN 'lost' WHEN ${PICKED} THEN 'approved' WHEN r.shared_at IS NOT NULL THEN 'shared' WHEN a.quoted > 0 THEN 'quoted' WHEN a.asked > 0 THEN 'sent' ELSE 'draft' END`;
+const RFQ_STATES: Record<string, string> = { issued: "Policy issued", lost: "Lost", approved: "Approved by client", shared: "Shared with client", quoted: "Quotes received", sent: "Sent to insurers", draft: "Draft" };
+const rfqs: InsuranceReport = {
+  title: "RFQs", group: "Sales pipeline", flag: RFQ_FLAG, period: "fy", access: "opportunity",
+  from: sql`insurance_rfqs r
+    JOIN client_opportunities o ON o.id = r.opportunity_id AND o.tenant_id = r.tenant_id
+    JOIN investors i ON i.id = o.investor_id AND i.deleted_at IS NULL
+    LEFT JOIN users ow ON ow.id = o.owner_id
+    ${ANSWERS}`,
+  where: sql`NOT r.direct`, date: RFQ_ON, dateLabel: "RFQ date",
+  owner: sql`o.owner_id`, branch: sql`i.branch_id`,
+  dims: {
+    type: { label: "Policy type", by: sql`r.policy_type`, words: typeLabel },
+    status: { label: "Status", by: RFQ_STATE, words: (v) => RFQ_STATES[v] ?? v },
+    owner: person("Team member"),
+    nature: { label: "New / Renewal", by: NATURE, words: natureName },
+    priority: { label: "Priority", by: sql`r.priority`, words: spaced },
+    month: month(RFQ_ON),
+  },
+  defaultBy: "type",
+  metrics: [
+    count("rfqs", "RFQs"),
+    count("quoted", "Quoted", sql`a.quoted > 0`),
+    count("approved", "Approved", WENT_AHEAD),
+    count("issued", "Policy issued", sql`o.status = 'won'`),
+    count("lost", "Lost", sql`o.status = 'lost'`),
+    rate("win_rate", "Win rate", WENT_AHEAD),
+    total("premium", "Premium approved", PICKED_PREMIUM, WENT_AHEAD),
+  ],
+  sort: "rfqs", chart: ["rfqs", "approved"],
+  records: [
+    { key: "rfq", label: "RFQ", value: sql`r.rfq_no`, opens: "opportunity" },
+    { key: "client", label: "Client", value: sql`i.name`, opens: "client" },
+    { key: "type", label: "Policy type", value: sql`r.policy_type`, words: typeLabel },
+    { key: "status", label: "Status", value: RFQ_STATE, words: (v) => RFQ_STATES[v] ?? v },
+    { key: "on", label: "RFQ date", value: RFQ_ON, format: "date" },
+    { key: "insurer", label: "Insurer chosen", value: sql`${CHOSEN}->>'insurer'` },
+    { key: "premium", label: "Premium", value: jsonAmount(sql`${CHOSEN}->>'premium'`), format: "inr" },
+    { key: "owner", label: "Team member", value: sql`ow.name` },
+  ],
+};
+
+/** A quotation exists once an insurer's price can go to the client, from an RFQ, typed in, or on the Quotation step. */
+const STEP_QUOTES = sql`COALESCE(o.step_details->'gi_quotation'->'quotes', o.step_details->'li_quotation'->'quotes')`;
+const HAS_STEP_QUOTE = sql`EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${STEP_QUOTES}) = 'array' THEN ${STEP_QUOTES} ELSE '[]'::jsonb END) e WHERE COALESCE(e->>'premium', '') NOT IN ('', '0'))`;
+const QUOTE_ON = india("COALESCE(a.first_quote, r.created_at, o.created_at)");
+const TURNED_DOWN = sql`(o.status = 'lost' OR (o.status = 'open' AND NOT ${PICKED} AND v.status = 'rejected'))`;
+const LAPSED = sql`(o.status = 'open' AND NOT ${PICKED} AND v.status IS DISTINCT FROM 'rejected' AND r.valid_till < (now() AT TIME ZONE 'Asia/Kolkata')::date)`;
+const QUOTE_STATE = sql`CASE WHEN o.status = 'won' THEN 'issued' WHEN ${TURNED_DOWN} THEN 'rejected' WHEN ${PICKED} THEN 'approved' WHEN ${LAPSED} THEN 'expired' WHEN r.shared_at IS NOT NULL THEN 'shared' ELSE 'draft' END`;
+const QUOTE_STATES: Record<string, string> = { issued: "Policy issued", rejected: "Rejected", approved: "Approved", expired: "Expired", shared: "Shared", draft: "Not shared yet" };
+/** Our own process record: ISO times, read only when they look like one. */
+const at = (path: SQL) => sql`CASE WHEN ${path} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T' THEN ((${path})::timestamptz AT TIME ZONE 'Asia/Kolkata')::date WHEN ${path} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN (${path})::date END`;
+const average = (key: string, label: string, days: SQL): Metric => ({ key, label, format: "number", value: sql`ROUND(AVG(${days})::numeric, 1)` });
+const quotations: InsuranceReport = {
+  title: "Quotations", group: "Sales pipeline", flag: RFQ_FLAG, period: "fy", access: "opportunity",
+  from: sql`client_opportunities o
+    JOIN investors i ON i.id = o.investor_id AND i.deleted_at IS NULL
+    LEFT JOIN insurance_rfqs r ON r.opportunity_id = o.id AND r.tenant_id = o.tenant_id
+    LEFT JOIN users ow ON ow.id = o.owner_id
+    LEFT JOIN insurance_issuance s ON s.opportunity_id = o.id AND s.tenant_id = o.tenant_id
+    ${ANSWERS}
+    LEFT JOIN LATERAL (SELECT x.status, x.reason FROM insurance_quotation_versions x WHERE x.tenant_id = o.tenant_id AND x.opportunity_id = o.id ORDER BY x.version DESC LIMIT 1) v ON TRUE`,
+  where: sql`o.pipeline = 'insurance' AND (a.offered > 0 OR ${HAS_STEP_QUOTE})`, date: QUOTE_ON, dateLabel: "Quotation date",
+  owner: sql`o.owner_id`, branch: sql`i.branch_id`,
+  dims: {
+    status: { label: "Status", by: QUOTE_STATE, words: (v) => QUOTE_STATES[v] ?? v },
+    owner: person("Team member"),
+    product: { label: "Product", by: sql`o.product`, words: productLabel },
+    insurer: { label: "Insurer chosen by client", by: sql`NULLIF(${CHOSEN}->>'insurer', '')` },
+    recommended: { label: "Insurer we recommended", by: sql`a.recommended` },
+    source: { label: "From RFQ / Direct", by: sql`CASE WHEN r.id IS NULL OR r.direct THEN 'direct' ELSE 'rfq' END`, words: (v) => (v === "rfq" ? "From RFQ" : "Direct") },
+    reason: { label: "Why rejected", by: sql`CASE WHEN ${TURNED_DOWN} THEN COALESCE(NULLIF(btrim(v.reason), ''), NULLIF(btrim(o.lost_reason), '')) END`, words: spaced },
+    month: month(QUOTE_ON),
+  },
+  defaultBy: "status",
+  metrics: [
+    count("quotations", "Quotations"),
+    count("shared", "Shared", sql`r.shared_at IS NOT NULL`),
+    count("approved", "Approved", WENT_AHEAD),
+    count("issued", "Policy issued", sql`o.status = 'won'`),
+    count("rejected", "Rejected", TURNED_DOWN),
+    count("expired", "Expired", LAPSED),
+    rate("conversion", "Quote to policy", sql`o.status = 'won'`),
+    total("premium", "Premium approved", PICKED_PREMIUM, WENT_AHEAD),
+    average("decide_days", "Average days to decision", sql`GREATEST(${at(sql`s.process->>'startedAt'`)} - ${india("r.shared_at")}, 0)`),
+  ],
+  sort: "quotations", chart: ["quotations", "approved"],
+  records: [
+    { key: "client", label: "Client", value: sql`i.name`, opens: "client" },
+    { key: "product", label: "Product", value: sql`o.product`, words: productLabel, opens: "opportunity" },
+    { key: "rfq", label: "Number", value: sql`r.rfq_no` },
+    { key: "status", label: "Status", value: QUOTE_STATE, words: (v) => QUOTE_STATES[v] ?? v },
+    { key: "on", label: "Quotation date", value: QUOTE_ON, format: "date" },
+    { key: "till", label: "Valid till", value: sql`r.valid_till`, format: "date" },
+    { key: "insurer", label: "Insurer chosen", value: sql`${CHOSEN}->>'insurer'` },
+    { key: "premium", label: "Premium", value: jsonAmount(sql`${CHOSEN}->>'premium'`), format: "inr" },
+    { key: "owner", label: "Team member", value: sql`ow.name` },
+  ],
+};
+
+const SENT_ON = at(sql`s.process->'sent'->>'at'`), PROPOSAL_ON = at(sql`s.process->'proposals'->0->>'at'`), PAID_ON = at(sql`s.process->'paid'->>'on'`), POLICY_ON = at(sql`s.process->'policy'->>'at'`);
+const turnaround: InsuranceReport = {
+  title: "Insurer turnaround", group: "Sales pipeline", flag: ISSUANCE_FLAG, period: "fy", access: "opportunity",
+  from: sql`insurance_issuance s
+    JOIN client_opportunities o ON o.id = s.opportunity_id AND o.tenant_id = s.tenant_id
+    JOIN investors i ON i.id = o.investor_id AND i.deleted_at IS NULL
+    LEFT JOIN insurance_rfqs r ON r.opportunity_id = o.id AND r.tenant_id = o.tenant_id
+    LEFT JOIN users ow ON ow.id = o.owner_id`,
+  where: sql`${SENT_ON} IS NOT NULL`, date: SENT_ON, dateLabel: "Sent to insurer",
+  owner: sql`o.owner_id`, branch: sql`i.branch_id`,
+  dims: {
+    insurer: { label: "Insurer", by: sql`NULLIF(btrim(s.process->>'insurer'), '')` },
+    product: { label: "Product", by: sql`o.product`, words: productLabel },
+    owner: person("Team member"),
+    month: month(SENT_ON),
+  },
+  defaultBy: "insurer",
+  metrics: [
+    count("sent", "Sent"),
+    count("issued", "Policies issued", sql`${POLICY_ON} IS NOT NULL`),
+    average("to_proposal", "Days to proposal", sql`${PROPOSAL_ON} - ${SENT_ON}`),
+    average("paid_to_policy", "Days from payment to policy", sql`${POLICY_ON} - ${PAID_ON}`),
+    average("to_policy", "Days from sent to policy", sql`${POLICY_ON} - ${SENT_ON}`),
+    { key: "slowest", label: "Slowest (days)", format: "number", value: sql`MAX(${POLICY_ON} - ${SENT_ON})` },
+  ],
+  sort: "sent", chart: ["to_policy"],
+  records: [
+    { key: "client", label: "Client", value: sql`i.name`, opens: "client" },
+    { key: "product", label: "Product", value: sql`o.product`, words: productLabel, opens: "opportunity" },
+    { key: "insurer", label: "Insurer", value: sql`s.process->>'insurer'` },
+    { key: "sent", label: "Sent", value: SENT_ON, format: "date" },
+    { key: "proposal", label: "Proposal", value: PROPOSAL_ON, format: "date" },
+    { key: "paid", label: "Paid", value: PAID_ON, format: "date" },
+    { key: "policy", label: "Policy", value: POLICY_ON, format: "date" },
     { key: "owner", label: "Team member", value: sql`ow.name` },
   ],
 };
@@ -644,7 +807,10 @@ export const INSURANCE_REPORTS: Record<string, InsuranceReport> = {
   commission,
   leads,
   opportunities,
+  rfqs,
   "insurer-quotes": insurerQuotes,
+  quotations,
+  "insurer-turnaround": turnaround,
   "lost-business": lost,
   renewals,
   claims,

@@ -4,7 +4,9 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { type ClientOpportunity, complianceDocuments, insuranceRfqQuotes, insuranceRfqs } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
-import { putObject } from "@/lib/storage/s3";
+import { getObjectBytes, putObject } from "@/lib/storage/s3";
+import { filesOf } from "../policy-care/core";
+import { policyFileKey } from "../policy-care/files";
 import { FILE_KINDS, papersFor } from "./form";
 import { audit, fail, FILES_MAX_BYTES, need } from "./service";
 
@@ -39,6 +41,27 @@ export async function addRfqFile(tx: Tx, s: SessionUser, opp: ClientOpportunity,
       .where(and(eq(insuranceRfqs.id, r.id), eq(insuranceRfqs.tenantId, s.tenantId)));
   }
   await audit(tx, s, opp.id, "insurance_rfq.file", { name, ...(quote ? { insurer: quote.insurer } : { paper: paper!.label }) });
+}
+
+/** The copy of the policy being renewed goes on its request by itself, as "Previous policy copy". A copy, so removing one never empties the other. */
+export async function attachPolicyCopy(tx: Tx, r: { id: string; rfqNo: string; tenantId: string; investorId: string; userId: string }, policy: { id: string; documents: unknown }): Promise<void> {
+  const copy = filesOf(policy.documents).filter((f) => f.kind === "policy" && f.size <= FILES_MAX_BYTES).sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))[0];
+  const name = copy && fileName(copy.name), mime = name && TYPES[name.split(".").pop()!.toLowerCase() as keyof typeof TYPES];
+  if (!copy || !name || !mime) return;
+  const id = crypto.randomUUID(), key = `tenants/${r.tenantId}/rfq/${r.id}/${id.slice(0, 8)}-${name.replace(/ /g, "_")}`;
+  try {
+    await putObject(key, await getObjectBytes(policyFileKey(r.tenantId, policy.id, copy.fileId)), mime);
+  } catch (e) {
+    // The request stands without it; the paper can still be added by hand.
+    console.warn(`[rfq] policy copy not attached to ${r.rfqNo}: ${(e as Error).message}`);
+    return;
+  }
+  await tx.insert(complianceDocuments).values({
+    id, tenantId: r.tenantId, category: "other", name, description: `${r.rfqNo}, Previous policy copy`, storageKey: key, mimeType: mime,
+    sizeBytes: String(copy.size), relatedEntityType: "investor", relatedEntityId: r.investorId, tags: ["client", "rfq"], uploadedByUserId: r.userId,
+  });
+  await tx.update(insuranceRfqs).set({ files: sql`${insuranceRfqs.files} || ${JSON.stringify([{ slot: "prev", documentId: id, name }])}::jsonb` })
+    .where(and(eq(insuranceRfqs.id, r.id), eq(insuranceRfqs.tenantId, r.tenantId)));
 }
 
 /** Takes it off the request. The document stays with the client. */

@@ -8,12 +8,15 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 
 import { redirect } from "next/navigation";
 import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
-import { Trash2, Info, Users, ListChecks, UserCog } from "lucide-react";
+import { Trash2, Info, Users, ListChecks, UserCog, FileQuestion, ShieldCheck, ShieldAlert, UserPlus } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { seesAmounts } from "@/lib/auth/money-access";
 import { can, ROLE_LABELS } from "@/lib/auth/rbac";
-import { investors, tasks, users } from "@/db/schema";
+import { canDeleteRecords } from "@/lib/auth/record-delete";
+import { deletedRecords, investors, tasks, users } from "@/db/schema";
+import { BIN_DAYS, binOn, seesBin } from "@/lib/insurance/bin";
+import { deletedLeads } from "@/lib/leads/restore";
 import { DEFAULT_SOFT_DELETE_RETENTION_DAYS } from "@/lib/platform/retention";
 import { formatINR, formatDate } from "@/lib/utils";
 import { TrashTable, type TrashColumn } from "@/components/trash/TrashTable";
@@ -33,11 +36,13 @@ export default async function TrashPage() {
   const canTasksOwn = can(session.roles, "task.edit.assigned", session.permissions);
   const canTasks = canTasksAll || canTasksOwn;
   const canEmployees = can(session.roles, "settings.users", session.permissions);
-  if (!canInvestors && !canTasks && !canEmployees) redirect("/dashboard");
+  const bin = await binOn(session), canBin = bin && seesBin(session);
+  const canLeads = bin && canDeleteRecords(session) && (can(session.roles, "lead.edit.all", session.permissions) || can(session.roles, "lead.edit.assigned", session.permissions));
+  if (!canInvestors && !canTasks && !canEmployees && !canBin && !canLeads) redirect("/dashboard");
 
   const retention = DEFAULT_SOFT_DELETE_RETENTION_DAYS;
 
-  const { invRows, taskRows, empRows, deleterNameById, invTotal } = await withTenant(session.tenantId, async (tx) => {
+  const { invRows, taskRows, empRows, binRows, leadRows, deleterNameById, invTotal } = await withTenant(session.tenantId, async (tx) => {
     const invRows = canInvestors
       ? await tx
           .select({
@@ -94,6 +99,16 @@ export default async function TrashPage() {
           .limit(TRASH_LIST_LIMIT)
       : [];
 
+    const binRows = canBin
+      ? await tx
+          .select({ id: deletedRecords.id, kind: deletedRecords.kind, label: deletedRecords.label, detail: deletedRecords.detail, deletedAt: deletedRecords.createdAt, deletedBy: deletedRecords.deletedBy })
+          .from(deletedRecords)
+          .where(and(eq(deletedRecords.tenantId, session.tenantId), sql`${deletedRecords.createdAt} > now() - make_interval(days => ${BIN_DAYS}::int)`))
+          .orderBy(desc(deletedRecords.createdAt))
+          .limit(TRASH_LIST_LIMIT)
+      : [];
+    const leadRows = canLeads ? await deletedLeads(tx, session, TRASH_LIST_LIMIT) : [];
+
     // How many clients are in the bin in total. The list above is capped for the
     // browser's sake; this is what "Delete all" acts on.
     const invTotal = canInvestors
@@ -110,7 +125,7 @@ export default async function TrashPage() {
     // Resolve the "deleted by" user ids to display names in one lookup.
     const deleterIds = [
       ...new Set(
-        [...invRows, ...taskRows, ...empRows]
+        [...invRows, ...taskRows, ...empRows, ...binRows]
           .map((r: any) => r.deletedBy as string | null)
           .filter((v): v is string => !!v)
       ),
@@ -120,12 +135,12 @@ export default async function TrashPage() {
       : [];
     const deleterNameById = new Map(deleters.map((u) => [u.id, u.name]));
 
-    return { invRows, taskRows, empRows, deleterNameById, invTotal };
+    return { invRows, taskRows, empRows, binRows, leadRows, deleterNameById, invTotal };
   });
 
   const deleterName = (id: string | null | undefined) => (id && deleterNameById.get(id)) || "—";
 
-  const isEmpty = invRows.length === 0 && taskRows.length === 0 && empRows.length === 0;
+  const isEmpty = invRows.length === 0 && taskRows.length === 0 && empRows.length === 0 && binRows.length === 0 && leadRows.length === 0;
 
   // Precompute serializable rows + column specs for the reusable TrashTable
   // (Server Component can't pass render functions across the RSC boundary).
@@ -191,6 +206,23 @@ export default async function TrashPage() {
     { header: "Deleted at", field: "deletedText" },
   ];
 
+  const binCols = (header: string): TrashColumn[] => [
+    { header, field: "label", kind: "primary", subField: "detail" },
+    { header: "Deleted by", field: "deletedByName" },
+    { header: "Deleted at", field: "deletedText" },
+    { header: "Auto-deletes", field: "expiryText" },
+  ];
+  const binOf = (kind: "policy" | "claim" | "rfq") => binRows.filter((r) => r.kind === kind).map((r) => {
+    const left = Math.max(0, BIN_DAYS - Math.floor((Date.now() - r.deletedAt.getTime()) / DAY_MS));
+    return { id: r.id, label: r.label, detail: r.detail, deletedByName: deleterName(r.deletedBy), deletedText: formatDate(r.deletedAt), expiryText: `in ${left} day${left === 1 ? "" : "s"}` };
+  });
+  const binSections = [
+    { title: "Policies", item: "policy", rows: binOf("policy"), icon: <ShieldCheck className="size-4 text-muted-foreground" /> },
+    { title: "Claims", item: "claim", rows: binOf("claim"), icon: <ShieldAlert className="size-4 text-muted-foreground" /> },
+    { title: "RFQs", item: "RFQ", rows: binOf("rfq"), icon: <FileQuestion className="size-4 text-muted-foreground" /> },
+  ].filter((s) => s.rows.length > 0);
+  const leadTrashRows = leadRows.map((r) => ({ id: r.id, label: r.name, phone: r.phone ?? "", deletedByName: r.deletedBy ?? "—", deletedText: r.deletedAt ? formatDate(new Date(r.deletedAt)) : "—" }));
+
   return (
     <div className="space-y-5">
       <PageHeaderCard title={<><Trash2 className="size-5 text-muted-foreground" /> Trash</>} subtitle={<>Clients are removed for good {retention} days after deletion.</>} />
@@ -235,6 +267,21 @@ export default async function TrashPage() {
               itemLabel="task"
             />
           )}
+
+          {/* ── Leads, policies, claims, RFQs (insuranceBin) ────────────── */}
+          {leadTrashRows.length > 0 && (
+            <TrashTable
+              title="Leads" count={leadTrashRows.length} icon={<UserPlus className="size-4 text-muted-foreground" />} rows={leadTrashRows} itemLabel="lead"
+              columns={[{ header: "Lead", field: "label", kind: "primary", subField: "phone" }, { header: "Deleted by", field: "deletedByName" }, { header: "Deleted at", field: "deletedText" }]}
+              restoreTemplate="/api/leads/{id}/restore"
+            />
+          )}
+          {binSections.map((s) => (
+            <TrashTable
+              key={s.title} title={s.title} count={s.rows.length} icon={s.icon} rows={s.rows} columns={binCols(s.title.replace(/ies$/, "y").replace(/s$/, ""))}
+              restoreTemplate="/api/insurance/bin/{id}/restore" purgeTemplate="/api/insurance/bin/{id}" itemLabel={s.item}
+            />
+          ))}
 
           {/* ── Employees ───────────────────────────────────────────────── */}
           {canEmployees && empTrashRows.length > 0 && (

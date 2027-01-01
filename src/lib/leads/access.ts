@@ -1,9 +1,11 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { leads } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/session";
 import { can, requireAny } from "@/lib/auth/rbac";
 import type { Tx } from "@/db/client";
 import { mobileFirmAccess, mobileSeesAll } from "@/lib/mobile/access";
+import { assertOwnLeadProduct, ownLeadSql, worksOnLine } from "@/lib/insurance/staff-line";
+import { lineOfLeadProduct } from "@/lib/insurance/leads/core";
 
 export function requireLeadView(session: SessionUser) {
   requireAny(session.roles, ["lead.view.all", "lead.view.assigned"], session.permissions);
@@ -86,13 +88,20 @@ async function isInsuranceLead(tx: Tx, session: SessionUser, leadId: string): Pr
 
 export function leadScopeCondition(session: SessionUser) {
   requireLeadView(session);
+  // Someone on one insurance line: the same leads, without the other line's.
+  if (session.insuranceLine) return leadScopeSql(session);
   if (isLeadBranchScoped(session)) return eq(leads.branchId, session.branchId!);
   if (canViewAllLeads(session)) return undefined;
   if (seesInsuranceLeads(session)) return leadScopeSql(session);
   return eq(leads.ownerId, session.userId);
 }
 
-export function leadScopeSql(session: SessionUser, alias = "leads") {
+export function leadScopeSql(session: SessionUser, alias = "leads"): SQL {
+  const book = leadBookSql(session, alias);
+  return session.insuranceLine ? sql`(${book} AND ${ownLeadSql(session, alias)})` : book;
+}
+
+function leadBookSql(session: SessionUser, alias: string): SQL {
   requireLeadView(session);
   if (isLeadBranchScoped(session)) return sql`${sql.raw(`${alias}.branch_id`)} = ${session.branchId}::uuid`;
   if (canViewAllLeads(session)) return sql`TRUE`;
@@ -100,10 +109,14 @@ export function leadScopeSql(session: SessionUser, alias = "leads") {
   return seesInsuranceLeads(session) ? sql`(${own} OR ${insuranceLeadSql(alias)})` : own;
 }
 
-export async function loadEditableLead(tx: Tx, session: SessionUser, leadId: string) {
+/** A deleted lead keeps its row with this lost_reason; only Trash (lib/leads/restore.ts) may open it. */
+export const DELETED_LEAD = "__deleted__";
+
+export async function loadEditableLead(tx: Tx, session: SessionUser, leadId: string, opts?: { deleted?: boolean }) {
   requireLeadEdit(session);
   const [lead] = await tx.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, session.tenantId))).limit(1);
-  if (!lead) throw Object.assign(new Error("lead not found"), { status: 404 });
+  if (!lead || (lead.lostReason === DELETED_LEAD && !opts?.deleted)) throw Object.assign(new Error("lead not found"), { status: 404 });
+  assertOwnLeadProduct(session, lead.insuranceProduct);
   if (isBranchScoped(session)) {
     if (lead.branchId === session.branchId) return lead;
     throw Object.assign(new Error("forbidden: lead is in another branch"), { status: 403 });
@@ -116,7 +129,7 @@ export async function loadEditableLead(tx: Tx, session: SessionUser, leadId: str
 export async function loadViewableLead(tx: Tx, session: SessionUser, leadId: string) {
   requireLeadView(session);
   const [lead] = await tx.select().from(leads).where(and(eq(leads.id, leadId), eq(leads.tenantId, session.tenantId))).limit(1);
-  if (!lead) return null;
+  if (!lead || lead.lostReason === DELETED_LEAD || !worksOnLine(session, lineOfLeadProduct(lead.insuranceProduct))) return null;
   if (isBranchScoped(session)) return lead.branchId === session.branchId ? lead : null;
   if (canViewAllLeads(session) || lead.ownerId === session.userId || (await isInsuranceLead(tx, session, leadId))) return lead;
   return null;

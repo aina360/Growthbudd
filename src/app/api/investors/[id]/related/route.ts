@@ -26,12 +26,17 @@ import {
   type RelatedRow,
 } from "@/lib/investors/related-lists";
 import { can } from "@/lib/auth/rbac";
+import { seesQuotes } from "@/lib/insurance/rfq/service";
 import { amountFields, MONEY_LISTS } from "@/lib/investors/amounts";
+import { ownIds } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
 /** Which money column holds an AUM figure, per list. */
 const AUM_COLUMN: Partial<Record<RelatedListKey, number>> = { holdings: 3, family: 2 };
+
+/** Lists with an insurance line: the other line's rows show, without a link, to someone who works on one line. */
+const LINE_KIND: Partial<Record<RelatedListKey, "policy" | "claim" | "opportunity">> = { insurance: "policy", claims: "claim", opportunities: "opportunity", rfqs: "opportunity", quotations: "opportunity" };
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -42,6 +47,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const hidden = new Set<RelatedListKey>();
     if (!amounts) for (const k of MONEY_LISTS) if (isRelatedListKey(k)) hidden.add(k);
     if (!can(session.roles, "insurance.claims.view", session.permissions)) hidden.add("claims");
+    if (!(await seesQuotes(session))) for (const k of ["rfqs", "quotations"] as const) hidden.add(k);
     if (!(isFieldAllowed(license, "investor", "risk_profile") || isFieldAllowed(license, "investor", "risk"))) hidden.add("risk_profiles");
     if (!showSip) hidden.add("sips");
     if (!(isFieldAllowed(license, "investor", "nominee_name") || isFieldAllowed(license, "investor", "nominee"))) hidden.add("nominees");
@@ -77,7 +83,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       // Without "View insurance policies": that there is cover, and when it renews.
       if (list === "insurance" && !seesPolicies) return NextResponse.json(await loadInsuranceBrief(tx, session.tenantId, id, limit, offset));
       const { columns, rows } = await loadRelatedRows(tx, session.tenantId, id, list, limit, offset);
-      return NextResponse.json({ columns, rows: gate(list, rows) });
+      const kind = LINE_KIND[list];
+      const own = kind ? await ownIds(tx, session, kind, rows.map((r) => r.id)) : null;
+      return NextResponse.json({ columns, rows: gate(list, own ? rows.map((r) => (own.has(r.id) ? r : { ...r, href: undefined })) : rows) });
     });
   } catch (err) {
     return handleApiError(err);

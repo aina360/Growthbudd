@@ -19,7 +19,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { sips, investors, users, eventsOutbox } from "@/db/schema";
 import { refreshActiveSipAmount } from "@/lib/metrics/sip";
 import { loadViewableInvestor } from "@/lib/investors/access";
-import { visibleClientSql } from "@/lib/transactions/client-scope";
+import { canViewClients, visibleClientSql } from "@/lib/transactions/client-scope";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -54,8 +54,10 @@ export async function GET(req: NextRequest) {
         OR EXISTS (SELECT 1 FROM transactions t WHERE t.tenant_id = ${session.tenantId}::uuid AND t.investor_id = ${sips.investorId} AND t.type = 'sip' AND t.status = 'rejected')))` : undefined,
     ];
     // SIPs expose client commitments. Managers see all; everyone else only SIPs
-    // for a client they manage (investors.rm_id).
+    // for a client they manage (investors.rm_id). In the app the client scope
+    // below decides: the SIPs of the clients on their Clients list (a branch head's branch).
     const seesAll =
+      (session.mobile && canViewClients(session)) ||
       can(session.roles, "investor.view.all", session.permissions) ||
       can(session.roles, "compliance.view", session.permissions);
     const ownScope = seesAll

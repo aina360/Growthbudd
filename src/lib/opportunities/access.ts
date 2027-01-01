@@ -12,6 +12,7 @@ import { can } from "@/lib/auth/rbac";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { clientOpportunities } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
+import { ownOpportunitySql } from "@/lib/insurance/staff-line";
 
 const WORK_CAPS = ["investor.edit.all", "investor.edit.assigned", "insurance.write", "lead.edit.all", "lead.edit.assigned"] as const;
 
@@ -28,7 +29,7 @@ export function requireWorkOpportunities(session: SessionUser) {
 /** The opportunity, if the viewer can see its client — else a 404 (never a 403, so ids don't leak). */
 export async function loadViewableOpportunity(tx: Tx, session: SessionUser, id: string) {
   const [opp] = await tx.select().from(clientOpportunities)
-    .where(and(eq(clientOpportunities.tenantId, session.tenantId), eq(clientOpportunities.id, id))).limit(1);
+    .where(and(eq(clientOpportunities.tenantId, session.tenantId), eq(clientOpportunities.id, id), ownOpportunitySql(session, "client_opportunities"))).limit(1);
   if (!opp) throw Object.assign(new Error("Opportunity not found"), { status: 404 });
   const inv = await loadViewableInvestor(tx, session, opp.investorId);
   if (!inv) throw Object.assign(new Error("Opportunity not found"), { status: 404 });

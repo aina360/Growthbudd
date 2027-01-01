@@ -18,9 +18,17 @@ import { taskScopeSql } from "@/lib/tasks/scope";
 import { serviceRequestScopeSql } from "@/lib/service-requests/access";
 import { meetingScopeSql, meetingSubjectVisibleSql } from "@/lib/review-meetings/scope";
 import { claimClientScopeSql } from "@/lib/insurance/register-access";
+import { ownClaimSql, ownLeadSql, ownTypeSql } from "@/lib/insurance/staff-line";
 
 export async function reportSubjectScope(tx: any, session: SessionUser, subject: string): Promise<SQL> {
-  const a = getCatalog(subject).alias;
+  const a = getCatalog(subject).alias, rows = await subjectScope(tx, session, subject, a);
+  // Someone on one insurance line, with or without the data wall (lib/insurance/staff-line.ts).
+  if (!session.insuranceLine) return rows;
+  const line = subject === "insurance" ? ownTypeSql(session, sql.raw(`${a}.policy_type`)) : subject === "claim" ? ownClaimSql(session, a, session.tenantId) : subject === "lead" ? ownLeadSql(session, a) : null;
+  return line ? sql`(${rows} AND ${line})` : rows;
+}
+
+async function subjectScope(tx: any, session: SessionUser, subject: string, a: string): Promise<SQL> {
   if (!(await dataWallApplies(tx, session))) return sql`TRUE`;
   const cap = (c: Parameters<typeof can>[1]) => can(session.roles, c, session.permissions);
   const invAllowed = cap("investor.view.all") || cap("investor.view.assigned");
@@ -58,7 +66,7 @@ export async function reportSubjectScope(tx: any, session: SessionUser, subject:
     case "claim":
       // A claim's client link is optional — clientOf would drop every
       // unlinked claim.
-      return claimClientScopeSql(tx, session, sql.raw(`${a}.investor_id`), sql.raw(`${a}.rm_id`));
+      return claimClientScopeSql(tx, session, a);
     case "business_entry": {
       // Own entries, entries for a visible client, and — for firm-wide client
       // viewers — entries keyed without a client record.

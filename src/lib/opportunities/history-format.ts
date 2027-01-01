@@ -220,8 +220,9 @@ export function describeRfqEvent(action: string, after: Record<string, unknown> 
   const names = Array.isArray(a.insurers) ? a.insurers.map(String).join(", ") : who;
   const line = (label: string, to: string | null = null): ChangeLine[] => [{ field: action, label, from: null, to: to ? clip(to, 200) : null, kind: "note", topic: "Insurer quotes" }];
   switch (action.slice("insurance_rfq.".length)) {
-    case "create": return line(a.renewalOf ? "Renewal RFQ raised" : "RFQ raised");
-    case "update": return line("RFQ edited");
+    case "create": return line(a.direct ? "Quotation entered" : a.renewalOf ? "Renewal RFQ raised" : "RFQ raised");
+    case "update": return line(a.direct ? "Quotation edited" : "RFQ edited");
+    case "offer": return line("Quotation made from the RFQ", names);
     case "file": return line("RFQ file added", a.name as string);
     case "delete": return line("RFQ deleted", a.rfqNo as string);
     case "asked": return line("Quote asked", names);

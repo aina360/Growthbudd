@@ -17,6 +17,7 @@ import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { leads, eventsOutbox, users } from "@/db/schema";
 import { canEditAllLeads, loadEditableLead, loadViewableLead } from "@/lib/leads/access";
 import { scoreFields } from "@/lib/leads/score";
+import { leadAmountInput } from "@/lib/leads/amount";
 import { transitionTo } from "@/lib/blueprints/engine";
 import {
   normalizeEmail,
@@ -31,6 +32,7 @@ import { LEAD_PRODUCTS, POLICY_NATURES } from "@/lib/insurance/leads/core";
 import { assertInsuranceStage, hasInsuranceLeads, insurancePatch } from "@/lib/insurance/leads/service";
 import { leadCells } from "@/lib/sheet/cells";
 import { clashBody, findSheetClash } from "@/lib/sheet/conflict-server";
+import { assertOwnLeadProduct } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +57,7 @@ const Patch = z.object({
   insuranceProduct: z.enum(LEAD_PRODUCTS as [string, ...string[]]).nullable().optional(),
   policyNature: z.enum(POLICY_NATURES).nullable().optional(),
   companyName: z.string().trim().max(200).nullable().optional(),
+  doNotContact: z.boolean().optional(),
   /** Sheet view: what these fields showed when it was opened (lib/sheet/conflict-server.ts). */
   expected: z.record(z.string(), z.string()).optional(),
 });
@@ -89,8 +92,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (clash) return { clash };
       const patch: Record<string, any> = { ...fields };
       if (!insurance) {
-        delete patch.insuranceProduct; delete patch.policyNature; delete patch.companyName;
+        delete patch.insuranceProduct; delete patch.policyNature; delete patch.companyName; delete patch.doNotContact;
       } else {
+        assertOwnLeadProduct(session, patch.insuranceProduct);
         if ("companyName" in patch) patch.companyName = patch.companyName || null;
         if ("insuranceProduct" in patch && patch.insuranceProduct !== before.insuranceProduct) Object.assign(patch, insurancePatch(before, patch.insuranceProduct));
         const product = "insuranceProduct" in patch ? patch.insuranceProduct : before.insuranceProduct;
@@ -143,6 +147,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           });
           if (!moved.ok) throw Object.assign(new Error(moved.reason ?? "The journey cannot move to that stage."), { status: 409 });
           patch.stageChangedAt = new Date();
+        }
+      }
+      // An amount already on file goes back as it is; a changed one must be a number.
+      if ("intendedAmount" in patch) {
+        if ((patch.intendedAmount ?? "") === (before.intendedAmount ?? "")) delete patch.intendedAmount;
+        else {
+          patch.intendedAmount = leadAmountInput(patch.intendedAmount);
+          // The pipeline reads expected_business_amount first, so it follows the edit.
+          if (before.expectedBusinessAmount != null) patch.expectedBusinessAmount = patch.intendedAmount;
         }
       }
       if (Object.prototype.hasOwnProperty.call(patch, "nextFollowUpAt")) {

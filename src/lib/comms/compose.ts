@@ -24,9 +24,12 @@ import { emailAdapter } from "./adapters/resend";
 import { renderTemplateText } from "./tokens";
 import { getConsent, loadTenant } from "./pipeline";
 import { consentDecision } from "./consent-rule";
+import { DO_NOT_CONTACT_REASON, messageLeadOptedOut } from "@/lib/leads/do-not-contact";
 import { resolveEmailSender } from "./sender";
 import { emailLogoHeaderHtml } from "./email-logo";
+import { asInsuranceFirm, insuranceFirm } from "@/lib/insurance/brand";
 import { durableDelivery } from "./durable-delivery";
+import { INSURANCE_DISCLAIMER } from "@/lib/email-designer/types";
 
 
 const MF_DISCLAIMER =
@@ -48,6 +51,8 @@ export interface ComposeEmailInput {
   inReplyTo?: string | null;
   /** Reply-To override — routes the client's reply to the sending RM's inbox. */
   replyTo?: string | null;
+  /** What the mail is about, for the disclaimer under it. Left out: mutual funds. */
+  about?: "insurance";
   /** Files sent with the mail (e.g. a MOM's supporting documents). Send-now
    *  only — the bytes are not stored, so a scheduled or retried send has none. */
   attachments?: Array<{ filename: string; content: Buffer }>;
@@ -76,13 +81,20 @@ function linkify(escaped: string): string {
   return escaped.replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="color:#1d4ed8">${u}</a>`);
 }
 
+/** The firm as this mail names it: insurance can go out under a name of its own. */
+async function firmFor(tx: Tx, tenantId: string, about?: "insurance") {
+  const row = await loadTenant(tx, tenantId);
+  return about === "insurance" && row ? asInsuranceFirm(row, await insuranceFirm(tx, tenantId)) : row;
+}
+
 /** Build the final email — resolves {{name}}/{{arn_*}}, appends the mandatory
  *  MF disclaimer + the firm's ARN signature, and produces a safe HTML body. */
 function buildEmailContent(
   tenantRow: any,
   recipientName: string | null | undefined,
   subjectRaw: string,
-  bodyRaw: string
+  bodyRaw: string,
+  about?: "insurance"
 ): RenderedEmail {
   const tokens: Record<string, string> = {
     name: recipientName ?? "",
@@ -97,15 +109,16 @@ function buildEmailContent(
     tenantRow?.legalName ? `— ${tenantRow.legalName}` : "",
     tenantRow?.arn ? `ARN-${tenantRow.arn}` : "",
   ].filter(Boolean);
+  const disclaimer = about === "insurance" ? INSURANCE_DISCLAIMER : MF_DISCLAIMER;
   const signature = sigParts.join(", ");
 
-  const text = [bodyText, "", MF_DISCLAIMER, signature].filter((l) => l !== undefined).join("\n");
+  const text = [bodyText, "", disclaimer, signature].filter((l) => l !== undefined).join("\n");
 
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1a1a1a;line-height:1.55">
-  ${emailLogoHeaderHtml(tenantRow?.logoUrl, tenantRow?.displayName ?? tenantRow?.legalName)}
+  ${emailLogoHeaderHtml(tenantRow?.logoUrl, tenantRow?.displayName ?? tenantRow?.legalName) || (about === "insurance" ? `<p style="font-size:18px;font-weight:700;margin:0 0 18px">${escapeHtml(tenantRow?.displayName ?? tenantRow?.legalName ?? "")}</p>` : "")}
   <p style="white-space:pre-wrap;margin:0 0 16px">${linkify(escapeHtml(bodyText))}</p>
   <hr style="border:none;border-top:1px solid #e5e7eb;margin:20px 0"/>
-  <p style="font-size:12px;color:#6b7280;margin:0 0 4px">${escapeHtml(MF_DISCLAIMER)}</p>
+  <p style="font-size:12px;color:#6b7280;margin:0 0 4px">${escapeHtml(disclaimer)}</p>
   ${signature ? `<p style="font-size:12px;color:#6b7280;margin:0">${escapeHtml(signature)}</p>` : ""}
 </div>`;
 
@@ -127,6 +140,7 @@ async function performEmailSend(
     /** The sending RM — picks their personal mailbox over the firm default. */
     actorUserId?: string | null;
     attachments?: Array<{ filename: string; content: Buffer }>;
+    about?: "insurance";
   }
 ): Promise<ComposeResult> {
   // 0. Suppression — never send to a hard-bounced / unsubscribed address.
@@ -149,7 +163,8 @@ async function performEmailSend(
   {
     const scope = args.category === "marketing" ? "marketing" : "transactional";
     const c = args.investorId ? await getConsent(tx, args.tenantId, args.investorId, "email", scope) : null;
-    const decision = consentDecision(args.category, c, "email");
+    const rule = consentDecision(args.category, c, "email");
+    const decision = !rule.blocked && !args.investorId && (await messageLeadOptedOut(tx, args.tenantId, args.commId)) ? { blocked: true as const, message: DO_NOT_CONTACT_REASON } : rule;
     if (decision.blocked) {
       await tx
         .update(communications)
@@ -161,7 +176,7 @@ async function performEmailSend(
   }
 
   // 2. Compliance gate (the same 11 deterministic rules every send passes).
-  const tenantRow = await loadTenant(tx, args.tenantId);
+  const tenantRow = await firmFor(tx, args.tenantId, args.about);
   const compliance = runComplianceChecks({
     channel: "email",
     category: args.category,
@@ -217,7 +232,7 @@ async function performEmailSend(
       smtp: sender.smtp,
       // From: explicit sender identity, else the mailbox login address.
       fromOverride: sender.fromEmail ?? (sender.smtp ? sender.smtp.user : undefined),
-      fromNameOverride: sender.fromName,
+      fromNameOverride: (args.about === "insurance" && (await insuranceFirm(tx, args.tenantId))?.name) || sender.fromName,
       // Reply-To routes the client's reply to the sending RM's own inbox.
       replyTo: args.replyTo ?? sender.replyTo ?? undefined,
       // Stable per-row key → Resend dedupes a re-fired send (retry / scheduled
@@ -246,8 +261,8 @@ async function performEmailSend(
 
 /** Insert a row + send immediately. */
 export async function composeAndSendEmail(tx: Tx, input: ComposeEmailInput): Promise<ComposeResult> {
-  const tenantRow = await loadTenant(tx, input.tenantId);
-  const rendered = buildEmailContent(tenantRow, input.recipientName, input.subject, input.body);
+  const tenantRow = await firmFor(tx, input.tenantId, input.about);
+  const rendered = buildEmailContent(tenantRow, input.recipientName, input.subject, input.body, input.about);
   const commId = uuid();
   const threadId = input.threadId ?? uuid(); // reuse the conversation, or start one
 
@@ -266,6 +281,7 @@ export async function composeAndSendEmail(tx: Tx, input: ComposeEmailInput): Pro
       rendered,
       recipient: input.recipient,
       category: input.category,
+      about: input.about,
       compose: true,
       // Names only — the timeline shows what went with the mail.
       attachments: input.attachments?.length ? input.attachments.map((a) => ({ filename: a.filename, bytes: a.content.length })) : undefined,
@@ -283,6 +299,7 @@ export async function composeAndSendEmail(tx: Tx, input: ComposeEmailInput): Pro
     replyTo: input.replyTo,
     actorUserId: input.actorUserId,
     attachments: input.attachments,
+    about: input.about,
   });
 }
 
@@ -294,8 +311,8 @@ export async function scheduleEmail(
   input: ComposeEmailInput,
   scheduledAt: Date
 ): Promise<ComposeResult> {
-  const tenantRow = await loadTenant(tx, input.tenantId);
-  const rendered = buildEmailContent(tenantRow, input.recipientName, input.subject, input.body);
+  const tenantRow = await firmFor(tx, input.tenantId, input.about);
+  const rendered = buildEmailContent(tenantRow, input.recipientName, input.subject, input.body, input.about);
 
   const compliance = runComplianceChecks({
     channel: "email",
@@ -326,7 +343,7 @@ export async function scheduleEmail(
     direction: "outbound",
     status: "scheduled",
     scheduledAt,
-    payload: { rendered, recipient: input.recipient, category: input.category, compose: true } as any,
+    payload: { rendered, recipient: input.recipient, category: input.category, about: input.about, compose: true } as any,
     complianceSnapshot: compliance.findings as any,
     complianceScore: String(compliance.score) as any,
   } as any);
@@ -371,6 +388,7 @@ export async function retryEmail(tx: Tx, commId: string, tenantId?: string): Pro
     investorId: row.investorId,
     rendered,
     actorUserId: row.userId,
+    about: payload.about === "insurance" ? "insurance" : undefined,
   });
 }
 
@@ -409,5 +427,6 @@ export async function sendScheduledEmail(tx: Tx, commId: string, claimToken?: st
     investorId: row.investorId,
     rendered,
     actorUserId: row.userId,
+    about: payload.about === "insurance" ? "insurance" : undefined,
   });
 }

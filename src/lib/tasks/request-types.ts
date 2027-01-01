@@ -517,6 +517,13 @@ export const FREQUENCIES: [string, string][] = [
   ["yearly", "Yearly"],
 ];
 
+/** A SIP can also be daily; an STP or SWP row does not offer it. */
+const DAILY_REQUESTS = new Set(["sip_registration", "sip_modification"]);
+export const frequenciesFor = (requestKey: string | null | undefined): [string, string][] =>
+  requestKey && DAILY_REQUESTS.has(requestKey) ? [...FREQUENCIES, ["daily", "Daily"]] : FREQUENCIES;
+/** Every frequency a row may hold, by name. */
+export const FREQUENCY_LABELS: Record<string, string> = Object.fromEntries(frequenciesFor("sip_registration"));
+
 /** One scheme row as stored on the task (meta.request.rows). */
 export type RequestRow = {
   schemeCode?: string;

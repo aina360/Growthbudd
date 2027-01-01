@@ -13,9 +13,10 @@ import { InsuranceReportFilters } from "@/components/reports/insurance/Insurance
 import { LIST_LIMIT } from "@/lib/reports/access";
 import { registerSeesAll } from "@/lib/insurance/register-access";
 import { LINE_LABEL } from "@/lib/insurance/book";
-import { firmReports, mayOpen, readInsQuery, runInsuranceRecords, runInsuranceReport } from "@/lib/reports/insurance/engine";
-import { AHEAD_PERIODS, looksAhead, PAST_PERIODS, periodName } from "@/lib/reports/insurance/period";
+import { firmReports, readInsQuery, runEarlier, runInsuranceRecords, runInsuranceReport } from "@/lib/reports/insurance/engine";
+import { AHEAD_PERIODS, COMPARE, looksAhead, PAST_PERIODS, periodName } from "@/lib/reports/insurance/period";
 import type { RecordKind } from "@/lib/reports/insurance/specs";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ const RECORD_PAGE: Record<RecordKind, string> = {
   meeting: "/dashboard/review-meetings/",
   task: "/dashboard/tasks/",
 };
-const FILTERS = ["by", "period", "from", "to", "rm", "branch", "line"] as const;
+const FILTERS = ["by", "period", "from", "to", "rm", "branch", "line", "compare"] as const;
 
 type SP = Record<string, string | string[] | undefined>;
 type Option = { value: string; label: string };
@@ -40,7 +41,8 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
   const sp = await searchParams;
   const session = await requireSession();
   const q = readInsQuery(key, sp);
-  const href = q && mayOpen(session, q.report) ? (await firmReports(session))(key, q.report) : null;
+  const mine = await firmReports(session);
+  const href = q && mine.hrefOf(key, q.report);
   if (!q || !href) notFound();
   if (q.report.elsewhere?.href === href) redirect(href);
   const r = q.report;
@@ -49,6 +51,7 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
 
   const data = await withTenant(session.tenantId, async (tx) => ({
     summary: opened ? null : await runInsuranceReport(tx, session, q),
+    earlier: opened ? null : await runEarlier(tx, session, q),
     records: opened ? await runInsuranceRecords(tx, session, q) : null,
     people: everyone
       ? ((await tx.execute(sql`
@@ -93,7 +96,14 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
   const columns = opened ? recordColumns : groupColumns;
   const rows = JSON.parse(JSON.stringify(data.records?.rows ?? groups)) as Record<string, unknown>[];
   const openedAs = [data.records?.label, metric?.label].filter(Boolean).join(" · ");
-  const totals = data.summary?.totals ?? {};
+  const totals = data.summary?.totals ?? {}, earlier = data.earlier;
+  /** What the figure was in the earlier period, and how much it moved. */
+  const was = (m: { key: string; format: ReportColumn["format"] }) => {
+    if (!earlier) return null;
+    const then = earlier.totals[m.key], a = Number(totals[m.key]), b = Number(then);
+    const moved = then != null && totals[m.key] != null && b !== 0 && m.format !== "pct" ? Math.round(((a - b) / b) * 100) : null;
+    return <div className="mt-1 text-xs text-muted-foreground tabular-nums">was {formatReportCell(then, m.format)}{moved !== null && ` (${moved > 0 ? "+" : ""}${moved}%)`}</div>;
+  };
 
   return (
     <div className="space-y-5 max-w-7xl">
@@ -108,22 +118,23 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
             <span className="text-xs text-muted-foreground">
               {rows.length >= LIST_LIMIT ? `First ${LIST_LIMIT.toLocaleString("en-IN")} rows` : `${rows.length.toLocaleString("en-IN")} rows`}
             </span>
-            <ReportExportButtons rows={rows} columns={columns.map((c) => ({ key: c.key, label: c.label }))} filename={`insurance-${key}`} />
+            {mine.exports && <ReportExportButtons rows={rows} columns={columns.map((c) => ({ key: c.key, label: c.label }))} filename={`insurance-${key}`} />}
           </div>
         }
       />
 
       <InsuranceReportFilters
-        period={{ key: q.period.key, from: q.period.from, to: q.period.to, label: `${r.dateLabel}: ${q.period.label}` }}
+        period={{ key: q.period.key, from: q.period.from, to: q.period.to, label: `${r.dateLabel}: ${q.period.label}${earlier ? `, compared with ${earlier.label}` : ""}` }}
         periods={(looksAhead(r.period) ? AHEAD_PERIODS : PAST_PERIODS).map((k) => ({ value: k, label: periodName(k) }))}
-        narrowed={["period", "rm", "branch", "line"].some((f) => !!sp[f])}
+        narrowed={["period", "rm", "branch", "line", "compare"].some((f) => !!sp[f])}
         picks={[
           { name: "by", label: "Group by", value: q.by, options: Object.entries(r.dims).map(([value, d]) => ({ value, label: d.label })) },
-          ...(r.line
+          ...(r.line && !staffLine(session)
             ? [{ name: "line", label: "Lines", value: q.line ?? "", blank: "All lines", options: [{ value: "personal", label: LINE_LABEL.personal }, { value: "commercial", label: LINE_LABEL.commercial }] }]
             : []),
           ...(data.people.length > 1 ? [{ name: "rm", label: "Team member", value: q.ownerId ?? "", blank: "Everyone", options: data.people }] : []),
           ...(data.branches.length > 1 ? [{ name: "branch", label: "Branch", value: q.branchId ?? "", blank: "All branches", options: data.branches }] : []),
+          ...(q.period.unbounded ? [] : [{ name: "compare", label: "Compare with", value: q.compare ?? "", blank: "Nothing", options: Object.entries(COMPARE).map(([value, label]) => ({ value, label })) }]),
         ]}
       />
 
@@ -135,6 +146,7 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
                 <>
                   <div className="text-xs text-muted-foreground">{m.label}</div>
                   <div className="mt-1 font-semibold tabular-nums xl:text-lg">{formatReportCell(totals[m.key], m.format)}</div>
+                  {was(m)}
                 </>
               );
               return m.only && Number(totals[m.key]) > 0 ? (

@@ -25,17 +25,20 @@ const C = [
   { id: id(), name: "Closed head", f: F3, st: "closed" },
   { id: id(), name: "Left behind", f: F3, st: "active" },
   { id: id(), name: "Individual", f: null, st: "active" },
-];
-const EVERY = ["Head", "Individual", "Left behind", "Member one", "Member two", "No head"];
-const HEADS = ["Head", "Individual", "Left behind", "No head"];
+  { id: id(), name: "Said member", f: null, st: "active", hh: "Family Member" },
+  { id: id(), name: "New one", f: null, st: "active", on: 100 },
+  { id: id(), name: "Old one", f: null, st: "active", on: 200 },
+] as Array<{ id: string; name: string; f: string | null; st: string; hh?: string; on?: number }>;
+const EVERY = ["Head", "Individual", "Left behind", "Member one", "Member two", "New one", "No head", "Old one", "Said member"];
+const HEADS = ["Head", "Individual", "Left behind", "New one", "No head", "Old one"];
 
 describe.skipIf(!TEST_DB)("who a review is counted for (DB)", () => {
   let withTenant: typeof import("@/db/client").withTenant;
   let withSystem: typeof import("@/db/client").withSystem;
   let sql: typeof import("drizzle-orm").sql;
   const run = <X>(fn: (tx: Tx) => Promise<X>) => withTenant(T, fn);
-  const setting = (tenant: string, value: string) => withSystem((tx) => tx.execute(sql`
-    INSERT INTO dashboard_settings (tenant_id, settings) VALUES (${tenant}::uuid, ${JSON.stringify({ reviewClients: value })}::jsonb)
+  const setting = (tenant: string, value: string, newDays?: number) => withSystem((tx) => tx.execute(sql`
+    INSERT INTO dashboard_settings (tenant_id, settings) VALUES (${tenant}::uuid, ${JSON.stringify({ reviewClients: value, reviewNewClientDays: newDays })}::jsonb)
     ON CONFLICT (tenant_id) DO UPDATE SET settings = EXCLUDED.settings`));
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
@@ -54,8 +57,8 @@ describe.skipIf(!TEST_DB)("who a review is counted for (DB)", () => {
         VALUES (${RM}::uuid, ${T}::uuid, ${`${RM.slice(0, 8)}@reviews.test`}, 'Rm', ARRAY['rm']::text[], 'active', ${BR}::uuid)`);
       for (const f of [F1, F2, F3]) await tx.execute(sql`INSERT INTO families (id, tenant_id, family_name, head_name) VALUES (${f}::uuid, ${T}::uuid, 'Fam', 'Fam')`);
       for (const [k, c] of C.entries()) {
-        await tx.execute(sql`INSERT INTO investors (id, tenant_id, name, pan, status, rm_id, branch_id, client_category, aum, family_id, next_review_at)
-          VALUES (${c.id}::uuid, ${T}::uuid, ${c.name}, ${`RCTPL${1000 + k}A`}, ${c.st}, ${RM}::uuid, ${BR}::uuid, 'A', 100, ${c.f}::uuid, now() - interval '40 days')`);
+        await tx.execute(sql`INSERT INTO investors (id, tenant_id, name, pan, status, rm_id, branch_id, client_category, aum, family_id, household_type, onboarded_at, next_review_at)
+          VALUES (${c.id}::uuid, ${T}::uuid, ${c.name}, ${`RCTPL${1000 + k}A`}, ${c.st}, ${RM}::uuid, ${BR}::uuid, 'A', 100, ${c.f}::uuid, ${c.hh ?? null}, now() - ${c.on ?? null}::int * interval '1 day', now() - interval '40 days')`);
       }
       await tx.execute(sql`UPDATE families SET primary_investor_id = ${C[0].id}::uuid WHERE id = ${F1}::uuid`);
       await tx.execute(sql`UPDATE families SET primary_investor_id = ${C[4].id}::uuid WHERE id = ${F3}::uuid`);
@@ -119,8 +122,8 @@ describe.skipIf(!TEST_DB)("who a review is counted for (DB)", () => {
     expect(await names({ reviews_due: "1" })).toEqual(EVERY);
     expect(await names({ review: "overdue" })).toEqual(EVERY);
     const f = await figures();
-    expect(f).toMatchObject({ metric: 6, metricRows: 6, attention: 6, overdueCard: 6, worklist: 6, reviewDesk: 6, reviewDeskRows: 6, ledger: 6, ledgerDue: 6, calendar: 6, queueHasMember: true });
-    expect(f.actionCentre).toBe(6);
+    expect(f).toMatchObject({ metric: 9, metricRows: 9, attention: 9, overdueCard: 9, worklist: 9, reviewDesk: 9, reviewDeskRows: 9, ledger: 9, ledgerDue: 9, calendar: 9, queueHasMember: true });
+    expect(f.actionCentre).toBe(9);
   });
 
   it("counts heads and clients without a family once the firm chooses it", async () => {
@@ -129,8 +132,21 @@ describe.skipIf(!TEST_DB)("who a review is counted for (DB)", () => {
     // Other lists still hold every client.
     expect(await names({})).toEqual(expect.arrayContaining(EVERY));
     const f = await figures();
-    expect(f).toMatchObject({ metric: 4, metricRows: 4, attention: 4, overdueCard: 4, worklist: 4, reviewDesk: 4, reviewDeskRows: 4, ledger: 4, ledgerDue: 4, calendar: 4, queueHasMember: false });
-    expect(f.actionCentre).toBe(4);
+    expect(f).toMatchObject({ metric: 6, metricRows: 6, attention: 6, overdueCard: 6, worklist: 6, reviewDesk: 6, reviewDeskRows: 6, ledger: 6, ledgerDue: 6, calendar: 6, queueHasMember: false });
+    expect(f.actionCentre).toBe(6);
+  });
+
+  it("leaves a new client's missed review out, and keeps one still ahead", async () => {
+    await setting(T, "heads", 180);
+    const left = HEADS.filter((n) => n !== "New one");
+    for (const sp of [{ reviews_due: "1" }, { review: "overdue" }, { review: "due" }] as Record<string, string>[]) expect(await names(sp)).toEqual(left);
+    const f = await figures();
+    expect(f).toMatchObject({ metric: 5, metricRows: 5, attention: 5, overdueCard: 5, worklist: 5, reviewDesk: 5, ledger: 5, calendar: 5 });
+    expect(f.actionCentre).toBe(5);
+    const newOne = C.find((c) => c.name === "New one")!.id;
+    await withSystem((tx) => tx.execute(sql`UPDATE investors SET next_review_at = now() + interval '3 days' WHERE id = ${newOne}::uuid`));
+    expect((await run(async (tx) => (await import("@/lib/metrics")).getReviewsDue(tx, { tenantId: T }, 20))).due30).toBe(1);
+    await withSystem((tx) => tx.execute(sql`UPDATE investors SET next_review_at = now() - interval '40 days' WHERE id = ${newOne}::uuid`));
   });
 
   it("goes back to every client when the setting is cleared", async () => {

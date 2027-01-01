@@ -8,6 +8,8 @@ export type QuotationRow = {
   opportunityId: string;
   /** The RFQ it came from; null when the quotes were entered on the opportunity's Quotation step. */
   rfqNo: string | null;
+  /** Typed in as a quotation, with no RFQ. */
+  direct?: boolean;
   client: string; policy: string; nature: RfqNature | null; sumInsured: number | null;
   status: "open" | "won" | "lost"; stage: string; stageName: string; lostReason: string | null; later: boolean;
   ownerId: string | null; ownerName: string | null;
@@ -17,7 +19,7 @@ export type QuotationRow = {
   /** Which version this is, and why the client turned it down (lib/insurance/issuance). */
   version: number; rejected: string | null;
   /** After the client's yes: what the policy waits for. */
-  next: { text: string; on: string } | null;
+  next: { text: string; on: string; step?: string } | null;
 };
 
 export const QUOTATION_COLUMNS = [
@@ -58,7 +60,7 @@ export function quotationTiles(rows: readonly QuotationRow[], today: string) {
   };
 }
 
-export type QuotationFilters = { q?: string; stage?: string[]; type?: string[]; nature?: string[]; owner?: string[]; valid?: string; closed?: string; status?: string };
+export type QuotationFilters = { q?: string; stage?: string[]; type?: string[]; nature?: string[]; owner?: string[]; valid?: string; closed?: string; status?: string; waits?: string[] };
 
 export function filterQuotations(rows: readonly QuotationRow[], f: QuotationFilters, today: string): QuotationRow[] {
   const q = f.q?.trim().toLowerCase();
@@ -72,6 +74,7 @@ export function filterQuotations(rows: readonly QuotationRow[], f: QuotationFilt
     && (!f.type?.length || f.type.includes(r.policy))
     && (!f.nature?.length || (r.nature != null && f.nature.includes(r.nature)))
     && (!f.owner?.length || (r.ownerId != null && f.owner.includes(r.ownerId)))
+    && (!f.waits?.length || (r.next?.step != null && f.waits.includes(r.next.step)))
     && (f.valid !== "soon" || endsSoon(r, today))
     && (f.closed !== "month" || (r.status !== "open" && thisMonth(r, today))));
 }

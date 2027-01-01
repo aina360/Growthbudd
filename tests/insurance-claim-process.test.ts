@@ -228,6 +228,29 @@ describe.skipIf(!TEST_DB)("the claim process on a database", () => {
     await expect(save({ dischargeDate: "2026-12-19" })).rejects.toThrow(/before the admission/);
   });
 
+  it("brings claims from a sheet once each, and moves or deletes several at a time", async () => {
+    const { importClaims } = await import("@/lib/insurance/claim-process/import"), bulk = await import("@/lib/insurance/claim-process/bulk");
+    const map = { Name: "client_name", Policy: "policy_no", No: "claim_no", Status: "status", Amount: "claim_amount", Paid: "settlement_amount", On: "settlement_date" };
+    const sheet = [
+      { Name: "Sheet One", Policy: "h1 ", No: "S-1", Status: "Pending", Amount: "1,000" },
+      { Name: "Sheet Two", No: "S-2", Status: "Settled", Amount: "500", Paid: "400", On: "05/12/2026" },
+      { Name: "Sheet Three", No: "S-3", Status: "Settled", Amount: "500" },
+      { Name: "", No: "S-4" },
+    ];
+    const first = await as(owner, (tx) => importClaims(tx, owner, sheet, map));
+    expect(first).toMatchObject({ inserted: 2, skipped: 0, errors: [{ rowIndex: 4 }, { rowIndex: 5 }] });
+    expect(await as(owner, (tx) => importClaims(tx, owner, sheet, map))).toMatchObject({ inserted: 0, skipped: 2 });
+    const got = await rows(sql`SELECT id, proposer_name, policy_id, investor_id, claim_status, settlement_date::text AS paid_on FROM insurance_claims WHERE tenant_id = ${T}::uuid AND proposer_name LIKE 'Sheet%' ORDER BY proposer_name`);
+    expect(got).toMatchObject([{ policy_id: POLICY, investor_id: CLIENT, claim_status: "file_awaited" }, { policy_id: null, claim_status: "settled_partially", paid_on: "2026-12-05" }]);
+    const ids = got.map((r) => r.id as string);
+    await expect(as(rm, (tx) => bulk.changeClaimOwner(tx, rm, ids, OTHER))).rejects.toMatchObject({ status: 403 });
+    expect(await as(owner, (tx) => bulk.changeClaimOwner(tx, owner, ids, OTHER))).toBe(2);
+    // Someone who cannot see a claim deletes nothing of it.
+    expect((await as(rm, (tx) => bulk.deleteClaims(tx, rm, [ids[1]]))).deleted).toBe(0);
+    expect((await as(owner, (tx) => bulk.deleteClaims(tx, owner, ids))).deleted).toBe(2);
+    await as(owner, (tx) => tx.execute(sql`UPDATE insurance_policies SET status = 'claim_filed' WHERE id = ${POLICY}::uuid`));
+  });
+
   it("lists each open claim under whose turn it is", async () => {
     const count = async (q: Parameters<typeof svc.queueSql>[0]) => (await rows(sql`SELECT count(*)::int AS c FROM insurance_claims WHERE tenant_id = ${T}::uuid AND ${svc.queueSql(q, T)}`))[0].c;
     expect([await count("insurer"), await count("us"), await count("client"), await count("overdue"), await count("route")]).toEqual([1, 1, 0, 0, 0]);
@@ -269,6 +292,13 @@ describe.skipIf(!TEST_DB)("the claim process on a database", () => {
     expect(out.view.process.steps.intimated).toBeTruthy();
     await svc.removeInsurer(rm, id);
     expect((await as(owner, (tx) => svc.loadSettings(tx, T))).insurers).toEqual([]);
+  });
+
+  it("rings for a new and a settled claim: its people, once each, never the one who did it", async () => {
+    const { ringClaim } = await import("@/lib/insurance/claim-process/bell");
+    expect(await as(owner, (tx) => ringClaim(tx, T, OWNER, CLAIM, "new"))).toBe(1);
+    expect(await as(rm, (tx) => ringClaim(tx, T, RM, CLAIM, "settled"))).toBe(0);
+    expect(await rows(sql`SELECT user_id, title, link_url FROM notifications WHERE tenant_id = ${T}::uuid AND kind = 'insurance_claim.new'`)).toEqual([{ user_id: RM, title: "New claim: Asha", link_url: `/dashboard/insurance-claims/${CLAIM}` }]);
   });
 
   it("prints the bill sheet", async () => {

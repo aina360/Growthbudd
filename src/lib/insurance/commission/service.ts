@@ -4,7 +4,8 @@
  *
  *   policySaved     every place that writes a policy's status or number calls
  *                   it: on issue the payin and the associate's payout are made
- *                   from the agreed rates; on cancellation what is pending is
+ *                   from the agreed rates (or on a later save, once there is a
+ *                   rate or an associate for it); on cancellation what is pending is
  *                   cancelled and a payin already received gets a clawback; a
  *                   policy brought back brings its commission back.
  *   policyRenewed   "Mark renewed" keeps the same policy, so each renewal makes
@@ -71,7 +72,7 @@ export async function commissionScopeSql(tx: Tx, session: SessionUser): Promise<
     ? sql`TRUE`
     : sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid OR c.created_by = ${session.userId}::uuid)`;
   return sql`c.tenant_id = ${session.tenantId}::uuid AND ${own}
-    AND (c.policy_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`p.investor_id`)})`;
+    AND (c.policy_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`p.investor_id`, sql`p.policy_type`)})`;
 }
 
 /** One commission in this person's scope, or null (→ 404). */
@@ -130,8 +131,15 @@ const audit = (tx: Tx, who: Who, action: "create" | "update", id: string, before
     entityType: "insurance_commission", entityId: id, before: before as never, after: after as never,
   });
 
+/** Someone deleted this policy's payin or payout: saving the policy again does not bring it back. */
+async function deletedByHand(tx: Tx, tenantId: string, p: InsurancePolicy, kind: Kind): Promise<boolean> {
+  return (await tx.execute(sql`
+    SELECT 1 FROM audit_log WHERE tenant_id = ${tenantId}::uuid AND action = 'insurance_commission.delete' AND before ->> 'kind' = ${kind}
+       AND (before ->> 'policyId' = ${p.id} OR before ->> 'policyNumber' = ${p.policyNumber}) LIMIT 1`)).rows.length > 0;
+}
+
 /** The payin, and the associate's payout, of one policy term at the agreed rates. Returns how many were made. */
-async function makeFromRates(tx: Tx, who: Who, p: InsurancePolicy, nature: Nature, term: string, renewal: boolean): Promise<number> {
+async function makeFromRates(tx: Tx, who: Who, p: InsurancePolicy, nature: Nature, term: string, renewal: boolean, again = false): Promise<number> {
   const row = policyRowOf(p);
   if (notWithUs(row)) return 0;
   const rates = (await listRates(tx, who.tenantId)).map(toRate);
@@ -144,14 +152,15 @@ async function makeFromRates(tx: Tx, who: Who, p: InsurancePolicy, nature: Natur
     // On issue, one the person has already entered stands; a renewal is one per due date.
     if (had.some((h) => h.kind === kind && (!renewal || h.term === term))) continue;
     const r = pickRate(kind, rates, row, nature);
-    if (!r) continue;
+    if (!r || (again && (await deletedByHand(tx, who.tenantId, p, kind)))) continue;
     const base = r.onOd && premium.od > 0 ? premium.od : premium.net;
     const [c] = await tx.insert(insuranceCommissions).values({
       tenantId: who.tenantId, kind, status: "pending", policyId: p.id, policyNumber: p.policyNumber, insurer: p.insurer,
       party: kind === "payin" ? p.insurer : associateOf(row), basePremium: String(base), rate: String(r.rate), amount: String(amountFrom(base, r.rate)),
       entryDate: today, dueOn: addDays(today, r.dueDays), commissionFor: nature === "renewal" ? "trail_renewal" : "first_year",
       remarks: `Made from the agreed rate when the policy was ${renewal ? "renewed" : "issued"}.${
-        premium.assumed && base === premium.net ? " No net premium is on the policy, so it is worked on the full premium: check it." : ""}`,
+        r.onOd && premium.od <= 0 ? " The rate is on the OD premium and none is on the policy, so it is worked on the net premium: check it."
+        : premium.assumed && base === premium.net ? " No net premium is on the policy, so it is worked on the full premium: check it." : ""}`,
       autoMade: true, termStart: term, createdBy: who.userId,
     }).onConflictDoNothing().returning();
     if (!c) continue;
@@ -213,10 +222,11 @@ export async function policySaved(tx: Tx, who: Who, policyId: string, before: Po
     return;
   }
   if (before?.status === "cancelled") return restoreWithPolicy(tx, who, p);
-  if (p.status !== "active" || !issued(p) || (before && issued(before))) return;
+  if (p.status !== "active" || !issued(p)) return;
   const today = istToday(), term = p.riskCoverStartDate ?? p.policyStartDate ?? today;
   if (term < addDays(today, -OLD_POLICY_DAYS)) return;
-  await makeFromRates(tx, who, p, natureOf(policyRowOf(p)), term, false);
+  // Already issued: only what is still missing, when a rate or an associate came later.
+  await makeFromRates(tx, who, p, natureOf(policyRowOf(p)), term, false, !!before && issued(before));
 }
 
 /** An instalment due in the policy's first year (monthly, quarterly …) is still first-year business. */

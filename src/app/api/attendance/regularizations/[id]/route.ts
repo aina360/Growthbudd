@@ -16,6 +16,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { formatDate } from "@/lib/format";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { attendance, attendanceRegularizations, notifications, users } from "@/db/schema";
 
@@ -98,7 +99,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           userId: before.employeeUserId,
           kind: "attendance.regularization.decided",
           title: `Attendance correction ${next}`,
-          body: `Your correction for ${before.attendanceDate} was ${next}.${decisionNotes ? ` Note: ${decisionNotes}` : ""}`,
+          body: `Your correction for ${formatDate(before.attendanceDate)} was ${next}.${decisionNotes ? ` Note: ${decisionNotes}` : ""}`,
           linkUrl: "/dashboard/attendance/regularizations?mine=1",
           severity: next === "approved" ? "success" : "warning",
           meta: { regularization_id: id } as any,

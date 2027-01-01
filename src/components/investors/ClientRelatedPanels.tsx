@@ -20,7 +20,7 @@ import { RiskProfileName } from "@/components/risk-profile/RiskProfileName";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeftRight, CalendarCheck, CalendarClock, ChevronRight, FileWarning, FolderOpen, Gauge,
+  ArrowLeftRight, CalendarCheck, CalendarClock, ChevronRight, FileQuestion, FileSignature, FileWarning, FolderOpen, Gauge,
   Landmark, LifeBuoy, ListChecks, ListTodo, Mail, MessageCircle, Paperclip, PhoneCall, Plus,
   ReceiptIndianRupee, Repeat, Share2, ShieldCheck, Sparkles, StickyNote, UserCheck, Users, Wallet,
   type LucideIcon,
@@ -34,7 +34,7 @@ const ICONS: Record<string, LucideIcon> = {
   open_tasks: ListTodo, closed_tasks: ListChecks, service_requests: LifeBuoy, calls: PhoneCall,
   open_meetings: CalendarClock, closed_meetings: CalendarCheck, notes: StickyNote, opportunities: Sparkles,
   holdings: FolderOpen, transactions: ArrowLeftRight, sips: Repeat, business_entries: ReceiptIndianRupee,
-  insurance: ShieldCheck, claims: FileWarning, fixed_deposits: Landmark, expected_inflows: Wallet,
+  insurance: ShieldCheck, rfqs: FileQuestion, quotations: FileSignature, claims: FileWarning, fixed_deposits: Landmark, expected_inflows: Wallet,
   risk_profiles: Gauge, nominees: UserCheck, family: Users, referrals: Share2,
   emails: Mail, whatsapp: MessageCircle, documents: Paperclip,
 };

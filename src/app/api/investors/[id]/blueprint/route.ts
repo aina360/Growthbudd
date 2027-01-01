@@ -29,6 +29,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
+import { ensureCatalogSeeded } from "@/lib/blueprints/poly-engine";
 import { requireSession } from "@/lib/auth/session";
 import { requireAny, can } from "@/lib/auth/rbac";
 import { getStage } from "@/lib/blueprints/engine";
@@ -130,8 +131,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const { id: investorId } = await params;
     const data = await withTenant(session.tenantId, async (tx) => {
       // Assigned-only roles may read just their own clients' journey. 404 (not
-      // 403) so we don't leak which investor ids exist outside their book.
-      if (!viewAll && !seesInsuranceClients(session)) {
+      // 403) so we don't leak which investor ids exist outside their book. In
+      // the app, whoever may open the client (checked above) sees its journey.
+      if (!viewAll && !session.mobile && !seesInsuranceClients(session)) {
         const own = await tx.execute(
           sql`SELECT 1 FROM investors WHERE id = ${investorId}::uuid AND tenant_id = ${session.tenantId}::uuid AND rm_id = ${session.userId}::uuid LIMIT 1` as any
         );
@@ -152,7 +154,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
       // Path 2: synthetic — DB-driven, always reflects current catalog
       const flow = await leadFlowOf(tx, session.tenantId);
-      const view = await syntheticClientStageView(tx, flow);
+      let view = await syntheticClientStageView(tx, flow);
+      if (!view) {
+        // A new firm that has not opened a journey yet: give it the standard steps now.
+        await ensureCatalogSeeded(tx as any, session.tenantId);
+        view = await syntheticClientStageView(tx, flow);
+      }
       return view ? { ...view, flow } : null;
     });
 

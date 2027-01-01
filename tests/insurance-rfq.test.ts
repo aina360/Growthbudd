@@ -103,6 +103,10 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
 
   it("mails each insurer apart, and only marks the ones it reached", async () => {
     const r = (await now())!;
+    // A health request waits for the members' ages paper, as in the firm's old CRM.
+    await expect(svc.sendToInsurers(me, OPP, r.quotes.map((q) => q.id), [])).rejects.toThrow("Attach this first: Member / age details.");
+    expect(mail.sent).toEqual([]);
+    await db.withTenant(T, (tx) => tx.execute(sql`UPDATE insurance_rfqs SET files = ${JSON.stringify([{ slot: "rc", documentId: crypto.randomUUID(), name: "ages.pdf" }])}::jsonb WHERE tenant_id = ${T}::uuid`));
     mail.refuse = "care@x.test";
     const out = await svc.sendToInsurers(me, OPP, r.quotes.map((q) => q.id), []);
     expect(out).toEqual({ sent: ["Star"], failed: [{ insurer: "Care", why: "mailbox full" }] });
@@ -134,7 +138,7 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
   it("makes the comparison PDF", async () => {
     const { pdf, name } = await svc.comparisonPdf(me, OPP);
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(name).toMatch(/^Quotation-RFQ-/);
+    expect(name).toBe("Asha.pdf");
   });
 
   it("counts replies per insurer in the report", async () => {
@@ -142,6 +146,22 @@ describe.skipIf(!TEST_DB)("quotes on a database", () => {
     const { groups, totals } = await db.withTenant(T, (tx) => runInsuranceReport(tx, me, readInsQuery("insurer-quotes", { period: "all" })!));
     expect(totals).toMatchObject({ rfqs: 1, asked: 2, quoted: 2, waiting: 0, reply_rate: 100 });
     expect(groups.map((g) => [g.label, g.quoted]).sort()).toEqual([["Care", 1], ["Niva", 0], ["Star", 1]]);
+  });
+
+  it("counts the request, its quotation and the insurer's time", async () => {
+    const { readInsQuery, runEarlier, runInsuranceReport } = await import("@/lib/reports/insurance/engine");
+    const { INSURANCE_REPORTS } = await import("@/lib/reports/insurance/specs");
+    const run = (key: string, by?: string) => db.withTenant(T, (tx) => runInsuranceReport(tx, me, readInsQuery(key, { period: "all", by })!));
+    for (const key of ["rfqs", "quotations", "insurer-turnaround"]) for (const by of Object.keys(INSURANCE_REPORTS[key].dims)) await run(key, by);
+    expect((await run("rfqs")).totals).toMatchObject({ rfqs: 1, quoted: 1, approved: 0, lost: 0, win_rate: 0 });
+    expect((await run("quotations")).totals).toMatchObject({ quotations: 1, approved: 0, rejected: 0, premium: 0 });
+    const process = { insurer: "Care", startedAt: "2026-12-02T05:00:00.000Z", sent: { at: "2026-12-02T20:00:00.000Z" }, proposals: [{ at: "2026-12-05T05:00:00.000Z" }], paid: { on: "2026-12-06" }, policy: { at: "2026-12-10T05:00:00.000Z" } };
+    await db.withTenant(T, (tx) => tx.execute(sql`INSERT INTO insurance_issuance (opportunity_id, tenant_id, process) VALUES (${OPP}::uuid, ${T}::uuid, ${JSON.stringify(process)}::jsonb)`));
+    // 1:30 at night on 3 December in India.
+    expect((await run("insurer-turnaround")).groups).toMatchObject([{ label: "Care", sent: 1, issued: 1, to_proposal: 2, paid_to_policy: 4, to_policy: 7, slowest: 7 }]);
+    await db.withTenant(T, (tx) => tx.execute(sql`DELETE FROM insurance_issuance WHERE tenant_id = ${T}::uuid`));
+    const earlier = await db.withTenant(T, (tx) => runEarlier(tx, me, readInsQuery("rfqs", { period: "month", compare: "before" })!));
+    expect(earlier!.totals).toMatchObject({ rfqs: 0, win_rate: null });
   });
 
   it("carries the quotes only at the Quotation step", async () => {

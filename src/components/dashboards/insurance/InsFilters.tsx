@@ -24,7 +24,7 @@ type Opt = { value: string; label: string };
 const KEYS = ["line", "nature", "grp", "branch", "rm", "exec", "insurer", "cat", "ctype", "mf", "pst", "band", "src", "cst", "ctyp", "ind", "lr"] as const;
 
 export function InsFilters({
-  branches, owners, execs, groups, insurers, sources, statuses, bands, claimGroups, claimTypes, industries = [], lossReasons = [], resetHref, active,
+  branches, owners, execs, groups, insurers, sources, statuses, bands, claimGroups, claimTypes, industries = [], lossReasons = [], resetHref, active, oneLine = false,
 }: {
   /** Null when the viewer is locked to one branch. */
   branches: Opt[] | null;
@@ -41,6 +41,8 @@ export function InsFilters({
   industries?: Opt[];
   /** Lapse / cancellation reasons recorded on policies. */
   lossReasons?: Opt[];
+  /** The viewer works on one line only: there is no line to choose. */
+  oneLine?: boolean;
   resetHref: string;
   active: boolean;
 }) {
@@ -67,7 +69,7 @@ export function InsFilters({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg border border-border bg-secondary/60 p-0.5" role="group" aria-label="Business type">
+        {!oneLine && <div className="inline-flex rounded-lg border border-border bg-secondary/60 p-0.5" role="group" aria-label="Business type">
           {[{ key: "", label: "All insurance" }, { key: "personal", label: "Personal" }, { key: "commercial", label: "Commercial" }].map((o) => {
             const on = val("line") === o.key;
             return (
@@ -78,7 +80,7 @@ export function InsFilters({
               </button>
             );
           })}
-        </div>
+        </div>}
         <div className="inline-flex rounded-lg border border-border bg-secondary/60 p-0.5" role="group" aria-label="Business nature">
           {[{ key: "", label: "New + Renewal" }, { key: "new", label: "New" }, { key: "renewal", label: "Renewal" }].map((o) => {
             const on = val("nature") === o.key;

@@ -2,7 +2,7 @@
 
 import { and, eq, sql } from "drizzle-orm";
 import { withTenant, type Tx } from "@/db/client";
-import { insurancePolicies, investors } from "@/db/schema";
+import { insurancePolicies, insuranceRfqs, investors } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import { assertActiveLicense, assertInvestorQuota } from "@/lib/auth/license";
 import { requireAny } from "@/lib/auth/rbac";
@@ -11,16 +11,18 @@ import { investorScopeSql, loadViewableInvestor } from "@/lib/investors/access";
 import { healthFields } from "@/lib/investors/health";
 import { assertAssignable, opportunityAssignees } from "@/lib/opportunities/assignees";
 import { createOpportunity } from "@/lib/opportunities/journey";
+import { attachPolicyCopy } from "./files";
 import { productOfType, type Answers, type Schedules } from "./form";
 import { renewalDetails } from "./renewal-core";
 import { renewalRfqsOf, whyNotRenewable } from "./renewal";
 import { emailFor, fail, insurerEmails, quotableOpportunity, saveRfq, scope, type RfqInput } from "./service";
+import { ownTypeSql, worksOnType } from "../staff-line";
 
 export type NewClient = { name: string; mobile: string; email?: string | null };
 const digits = (v: string) => v.replace(/[^0-9]/g, "").slice(-10);
 
 /** Someone the firm does not have yet. The PAN and the rest are filled on the client page later. */
-async function addClient(tx: Tx, s: SessionUser, c: NewClient): Promise<string> {
+export async function addClient(tx: Tx, s: SessionUser, c: NewClient, of: { rmId?: string | null; branchId?: string | null; from?: string } = {}): Promise<string> {
   const mobile = digits(c.mobile), email = c.email?.trim().toLowerCase() || null;
   if (mobile.length !== 10) throw fail("Enter a 10-digit mobile number.");
   // One at a time per number, so two clicks make one client.
@@ -34,12 +36,12 @@ async function addClient(tx: Tx, s: SessionUser, c: NewClient): Promise<string> 
   if (has) throw fail(has.mine ? `${has.name} already has this mobile or email. Pick them as the client.` : "Someone with this mobile or email is already a client.", 409);
   const id = crypto.randomUUID();
   await tx.insert(investors).values({
-    id, tenantId: s.tenantId, branchId: s.branchId ?? null, rmId: s.userId, name: c.name.replace(/\s+/g, " ").trim(),
+    id, tenantId: s.tenantId, branchId: of.branchId ?? s.branchId ?? null, rmId: of.rmId ?? s.userId, name: c.name.replace(/\s+/g, " ").trim(),
     // PAN is optional in the database (migration 0129) though the Drizzle type says NOT NULL.
     pan: sql`NULL` as unknown as string, dedupPan: false,
     phone: mobile, whatsappPhone: mobile, email, kycStatus: "pending", status: "active", onboardedAt: new Date(), ...healthFields({ status: "active", kycStatus: "pending" }),
   });
-  await recordAudit(tx, { tenantId: s.tenantId, actorUserId: s.userId, action: "investor.create", entityType: "investor", entityId: id, after: { name: c.name, from: "insurance_rfq" } });
+  await recordAudit(tx, { tenantId: s.tenantId, actorUserId: s.userId, action: "investor.create", entityType: "investor", entityId: id, after: { name: c.name, from: of.from ?? "insurance_rfq" } });
   return id;
 }
 
@@ -57,6 +59,10 @@ export async function createRfq(s: SessionUser, input: RfqInput & { client: { id
       investorId, product: productOfType(input.policyType), ownerId: input.ownerId || s.userId, source: "manual", alwaysNew: true,
     });
     await saveRfq(tx, s, await quotableOpportunity(tx, s, opportunity.id), input);
+    const [made] = await tx.select({ id: insuranceRfqs.id, rfqNo: insuranceRfqs.rfqNo, policyId: insurancePolicies.id, documents: insurancePolicies.documents }).from(insuranceRfqs)
+      .innerJoin(insurancePolicies, and(eq(insurancePolicies.id, insuranceRfqs.renewalOf), eq(insurancePolicies.tenantId, s.tenantId)))
+      .where(and(eq(insuranceRfqs.tenantId, s.tenantId), eq(insuranceRfqs.opportunityId, opportunity.id))).limit(1);
+    if (made) await attachPolicyCopy(tx, { id: made.id, rfqNo: made.rfqNo, tenantId: s.tenantId, investorId, userId: s.userId }, { id: made.policyId, documents: made.documents });
     return { opportunityId: opportunity.id };
   }, scope(s));
 }
@@ -75,7 +81,7 @@ export async function findPolicies(tx: Tx, s: SessionUser, by: { investorId: str
   const rows = (await tx.execute(sql`
     SELECT p.id, p.investor_id, i.name AS client, p.policy_number, p.insurer, p.policy_type, p.next_premium_due_date::text AS due_on, p.details->>'vehicleRegNo' AS reg_no
       FROM insurance_policies p JOIN investors i ON i.id = p.investor_id AND i.tenant_id = p.tenant_id
-     WHERE p.tenant_id = ${s.tenantId}::uuid AND i.deleted_at IS NULL AND ${visible} AND ${which} AND p.status <> 'cancelled'
+     WHERE p.tenant_id = ${s.tenantId}::uuid AND i.deleted_at IS NULL AND ${visible} AND ${ownTypeSql(s, sql`p.policy_type`)} AND ${which} AND p.status <> 'cancelled'
      ORDER BY (p.status = 'active') DESC, p.next_premium_due_date DESC NULLS LAST LIMIT 50`)).rows as Array<Record<string, string | null>>;
   return rows.map((r) => ({ id: r.id!, investorId: r.investor_id!, client: r.client!, policyNumber: r.policy_number, insurer: r.insurer ?? "", policyType: r.policy_type!, dueOn: r.due_on, regNo: r.reg_no }));
 }
@@ -89,7 +95,7 @@ export type PolicyStart = {
 /** What the form starts with when it is about a policy on file. */
 export async function startFromPolicy(tx: Tx, s: SessionUser, policyId: string, nature: string): Promise<PolicyStart> {
   const [p] = await tx.select().from(insurancePolicies).where(and(eq(insurancePolicies.id, policyId), eq(insurancePolicies.tenantId, s.tenantId))).limit(1);
-  if (!p) throw fail("Not found", 404);
+  if (!p || !worksOnType(s, p.policyType)) throw fail("Not found", 404);
   const client = await loadViewableInvestor(tx, s, p.investorId);
   const claims = (await tx.execute(sql`
     SELECT COALESCE(intimation_date, (created_at AT TIME ZONE 'Asia/Kolkata')::date)::text AS "on", claim_status AS status, claimed_amount AS amount FROM insurance_claims

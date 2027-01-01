@@ -45,7 +45,8 @@ export async function GET(req: NextRequest) {
   try {
     const session = await requireSession();
     requireAny(session.roles, ["investor.view.all", "investor.view.assigned"], session.permissions);
-    const canViewAll = can(session.roles, "investor.view.all", session.permissions);
+    // In the app the client scope decides alone: the clients on their list (a branch head's branch).
+    const canViewAll = !!session.mobile || can(session.roles, "investor.view.all", session.permissions);
     const sp = req.nextUrl.searchParams;
     const raw = (sp.get("filter") ?? "").split(",").map((f) => f.trim()).filter(Boolean);
     const all = raw.includes("all");

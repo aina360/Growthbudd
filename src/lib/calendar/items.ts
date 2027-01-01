@@ -20,10 +20,13 @@ import type { SessionUser } from "@/lib/auth/session";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { dataWallApplies, investorScopeSql } from "@/lib/investors/access";
 import { leadScopeSql } from "@/lib/leads/access";
+import { leadOpenSql } from "@/lib/metrics/leads";
 import { reviewCountedSql } from "@/lib/investors/review-clients";
 import { meetingSubjectVisibleSql } from "@/lib/review-meetings/scope";
 import { taskScopeSql } from "@/lib/tasks/scope";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
+import { can } from "@/lib/auth/rbac";
+import { mobileMeetingScope, mobileTaskScope } from "@/lib/mobile/access";
 
 export type CalendarKind = "task" | "follow_up" | "meeting" | "review" | "sip" | "campaign" | "compliance" | "training";
 
@@ -107,6 +110,12 @@ export async function getCalendarItems(
         OR ${await meetingSubjectVisibleSql(tx, s, "rm")})`;
     }
   }
+  // In the app a calendar entry is one its list would show: anything else opens as "not found".
+  if (s?.mobile) {
+    taskScopeF = sql` AND ${mobileTaskScope(s, "tasks")}`;
+    meetingScopeF = sql` AND ${mobileMeetingScope(s, "rm")}`;
+    if (can(s.roles, "lead.view.all", s.permissions) || can(s.roles, "lead.view.assigned", s.permissions)) leadScopeF = sql` AND ${leadScopeSql(s, "leads")}`;
+  }
 
   const [tasks, leads, meetings, reviews, sips, campaigns, compliance] = await Promise.all([
     tx.execute(sql`
@@ -128,7 +137,7 @@ export async function getCalendarItems(
       FROM leads
       WHERE next_follow_up_at IS NOT NULL
         AND next_follow_up_at::date >= ${fromIso} AND next_follow_up_at::date <= ${toIso}
-        AND converted_investor_id IS NULL AND stage NOT IN ('lost')${leadScopeF}
+        AND ${leadOpenSql("leads")} AND leads.lost_reason IS DISTINCT FROM '__deleted__'${leadScopeF}
       LIMIT 500
     `),
     // Actually-scheduled meetings (from the Meetings module / review_meetings

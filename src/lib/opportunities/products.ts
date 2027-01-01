@@ -56,6 +56,22 @@ export function proposalTypesFor(product: string): string[] {
   return ["mixed", "comprehensive"];
 }
 
+/**
+ * Does this proposal answer an opportunity for `product`? A mixed or
+ * comprehensive one only when it has a line for it: a deposit proposal, saved
+ * as "mixed", moved the client's health-insurance opportunity on. One with no
+ * lines to read (an uploaded PDF) is taken at its type.
+ */
+export function proposalAnswers(product: string, p: { type: string; products?: unknown }): boolean {
+  if (!proposalTypesFor(product).includes(p.type)) return false;
+  if (p.type !== "mixed" && p.type !== "comprehensive") return true;
+  const kinds = (Array.isArray(p.products) ? p.products : []).map((l) => l?.kind).filter((k) => typeof k === "string");
+  if (!kinds.length) return true;
+  const line = productPipeline(product);
+  const wanted = line === "mf" ? ["mf"] : line === "insurance" ? ["insurance"] : product === "pms" ? ["pms", "aif"] : ["other", "aif"];
+  return kinds.some((k) => wanted.includes(k));
+}
+
 /** A lead's product interest (LEAD_PRODUCTS) as an opportunity product. */
 export function fromLeadProduct(v: string): string {
   switch (v) {

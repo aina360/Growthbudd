@@ -23,6 +23,7 @@ import { requireSession } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
+import { shortenKycNumbers } from "@/lib/onboarding/short-numbers";
 import { kycValuesFromClient, mergeKycPrefill, matchSelectOptions } from "@/lib/onboarding/client-prefill";
 import { clientMetaFromHeaders } from "@/lib/audit";
 import { transitionTo } from "@/lib/blueprints/engine";
@@ -66,7 +67,7 @@ function prefill(
     seed("address_city", lead?.city);
     seed("address_pincode", lead?.pincode);
   }
-  return base;
+  return shortenKycNumbers(base);
 }
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -128,11 +129,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const { remarks } = parsed.data;
     const advance = parsed.data.advance !== false;
     // Drop empty values so we never overwrite a stored value with a blank.
-    const values: Record<string, string> = {};
+    const typed: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed.data.values)) {
       const t = String(v ?? "").trim();
-      if (t) values[k] = t;
+      if (t) typed[k] = t;
     }
+    const values = shortenKycNumbers(typed);
     const clientMeta = clientMetaFromHeaders(req.headers);
 
     const res = await withTenant(session.tenantId, async (tx) => {
@@ -194,7 +196,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             .update(investors)
             .set({
               ...update,
-              kycData: { ...((inv?.kycData as any) ?? {}), ...values },
+              kycData: shortenKycNumbers({ ...((inv?.kycData as any) ?? {}), ...values }),
               updatedAt: new Date(),
             } as any)
             .where(eq(investors.id, investorId));
@@ -204,7 +206,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           // mappable lead columns so the lead record stays useful.
           const existing = (lead as any).kycData as Record<string, string> | null;
           const leadSet: Record<string, any> = {
-            kycData: { ...(existing ?? {}), ...values },
+            kycData: shortenKycNumbers({ ...(existing ?? {}), ...values }),
             updatedAt: new Date(),
           };
           const pan = (values["pan"] ?? "").toUpperCase();

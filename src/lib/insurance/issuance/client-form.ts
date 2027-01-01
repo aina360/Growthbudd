@@ -9,7 +9,7 @@ import { withSystem, withTenant, type Tx } from "@/db/client";
 import { insuranceClientForms, insuranceIssuance, investors, users } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
 import type { SessionUser } from "@/lib/auth/session";
-import { loadPdfBrand } from "@/lib/client-portal/pdf";
+import { loadInsuranceBrand } from "../brand";
 import { decrypt, encrypt } from "@/lib/crypto";
 import { canNominate } from "@/lib/investors/client-types";
 import { createNotification } from "@/lib/notifications/create";
@@ -17,6 +17,7 @@ import { CONSENT_REQUIRED_ERROR, recordFormConsent } from "@/lib/privacy/consent
 import { getObjectBytes } from "@/lib/storage/s3";
 import { isAllowedDocType } from "@/lib/storage/file-sniff";
 import { typeLabel } from "../rfq/core";
+import { formStart } from "./carry";
 import { IssuanceError, withLog } from "./core";
 import { type Answers, checkAnswers, compareWithClient, type Conflict, fieldShown, type FileCount, keepAnswers, type OnFile, type Problem, rowsOf } from "./form-check";
 import { effectiveForm, FORMS, type FormSection } from "./forms";
@@ -194,12 +195,15 @@ function startValues(sections: FormSection[], i: InvestorRow, had: Answers): { v
   return { values, onFile };
 }
 
+/** A choice the form does not offer is left for the client to make. */
+const startFor = (sections: FormSection[], from: Answers): Answers => Object.fromEntries(shown(sections).flatMap((f) => (from[f.k] !== undefined && (f.type !== "select" || f.options?.includes(text(from[f.k]))) ? [[f.k, from[f.k]]] : [])));
+
 export async function openPublicForm(token: string): Promise<PublicForm> {
   const at = await byToken(token);
   if (!at) return { state: "gone", firm: "", tenantId: null };
   return withTenant(at.tenantId, async (tx) => {
     const [row] = await tx.select().from(insuranceClientForms).where(and(eq(insuranceClientForms.id, at.id), eq(insuranceClientForms.tenantId, at.tenantId))).limit(1);
-    const o = await openRaw(tx, at.tenantId, at.opportunityId), b = await loadPdfBrand(tx, at.tenantId), firm = b.displayName || b.legalName || "";
+    const o = await openRaw(tx, at.tenantId, at.opportunityId), b = await loadInsuranceBrand(tx, at.tenantId), firm = b.displayName || b.legalName || "";
     const end = (state: "gone" | "expired" | "done"): PublicForm => ({ state, firm, tenantId: at.tenantId });
     if (row.status === "submitted" || row.status === "reviewed") return end("done");
     if (row.status === "cancelled" || !o.facts.open) return end("gone");
@@ -208,7 +212,7 @@ export async function openPublicForm(token: string): Promise<PublicForm> {
     const i = await investorOf(tx, o), def = effectiveForm(row.formKey, (await loadIssuanceSettings(tx, at.tenantId)).forms, firm);
     return {
       state: "open", firm, tenantId: at.tenantId, label: def.label, blurb: def.blurb, minutes: def.minutes, needs: def.needs, sections: def.sections, client: i.name, insurer: o.process.insurer, plan: o.chosen?.plan ?? null,
-      policy: typeLabel(o.policyType), ...startValues(def.sections, i, row.answers), expiresOn: istDay(row.expiresAt),
+      policy: typeLabel(o.policyType), ...startValues(def.sections, i, { ...startFor(def.sections, formStart(o.policyType, o.rfq?.details)), ...row.answers }), expiresOn: istDay(row.expiresAt),
     };
   });
 }
@@ -224,7 +228,7 @@ export async function submitPublicForm(token: string, raw: Answers, uploads: Arr
   if (!privacyConsent) throw new IssuanceError(CONSENT_REQUIRED_ERROR);
   const plan = await withTenant(at.tenantId, async (tx) => {
     const [row] = await tx.select().from(insuranceClientForms).where(eq(insuranceClientForms.id, at.id)).limit(1), o = await openRaw(tx, at.tenantId, at.opportunityId), i = await investorOf(tx, o);
-    const b = await loadPdfBrand(tx, at.tenantId), form = effectiveForm(row.formKey, (await loadIssuanceSettings(tx, at.tenantId)).forms, b.displayName || b.legalName || "");
+    const b = await loadInsuranceBrand(tx, at.tenantId), form = effectiveForm(row.formKey, (await loadIssuanceSettings(tx, at.tenantId)).forms, b.displayName || b.legalName || "");
     return { row, o, i, form, onFile: startValues(form.sections, i, {}).onFile };
   });
   if (plan.row.status === "submitted" || plan.row.status === "reviewed") throw new IssuanceError("We already have your form. Thank you.", 409);
@@ -330,7 +334,7 @@ export async function openPublicCheck(token: string): Promise<PublicCheck> {
   const at = await checkAt(token);
   if (!at) return { state: "gone", firm: "", tenantId: null };
   return withTenant(at.tenantId, async (tx) => {
-    const o = await openRaw(tx, at.tenantId, at.opportunityId), b = await loadPdfBrand(tx, at.tenantId), firm = b.displayName || b.legalName || "", state = checkState(o);
+    const o = await openRaw(tx, at.tenantId, at.opportunityId), b = await loadInsuranceBrand(tx, at.tenantId), firm = b.displayName || b.legalName || "", state = checkState(o);
     if (state === "gone" || state === "expired") return { state, firm, tenantId: at.tenantId };
     const i = await investorOf(tx, o);
     return { state, firm, tenantId: at.tenantId, client: i.name, insurer: o.process.insurer, plan: o.chosen?.plan ?? null, policy: typeLabel(o.policyType), premium: o.chosen?.premium ?? null, sumInsured: o.chosen?.sumInsured ?? null,

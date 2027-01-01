@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The New task form's Attachments box (flag `taskAttachmentsMulti`): pick
+ * The New task form's Attachments box: pick
  * several files at once or drag them in, see them listed, remove any. The
  * form uploads them to the task once it is created (lib/tasks/upload-attachments).
  */
