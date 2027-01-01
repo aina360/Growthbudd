@@ -148,6 +148,7 @@ export default function MeetingDetail() {
   const dateMoved = !!meetingDay && (meetingDay !== origDay || meetingTime !== origTime);
   const prep = m.prep;
   const myId = me?.user?.id ?? team.data?.me ?? null;
+  const deletesAny = me?.license?.featureFlags?.meetingDelete === true;
   const mayCancel = canCancelMeeting(m, myId, hasCap(me?.capabilities, "review_meeting.manage.all"));
   /** A null is not a zero: no AUM on record reads "—", not ₹0. */
   const money = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? "—" : inr(v));
@@ -210,7 +211,7 @@ export default function MeetingDetail() {
   });
   /** A meeting entered by mistake (not completed, nothing recorded) is deleted outright. */
   const doPurge = () => confirmDelete(
-    { title: "Delete this meeting?", message: "Only for a meeting entered by mistake — it is removed completely.", confirmLabel: "Delete" },
+    { title: "Delete this meeting?", message: deletesAny ? "It is removed completely, with its notes." : "Only for a meeting entered by mistake — it is removed completely.", confirmLabel: "Delete" },
     async () => {
       try {
         await api.del(`/api/review-meetings/${id}/purge`);
@@ -396,9 +397,9 @@ export default function MeetingDetail() {
           {mayCancel && m.status !== "cancelled" && m.status !== "completed" ? (
             <Button label="Cancel meeting" variant="danger" loading={cancel.isPending} onPress={doCancel} icon={<Feather name="x-circle" size={15} color={palette.white} />} style={{ marginTop: spacing.lg }} />
           ) : null}
-          {/* The server deletes only a meeting with nothing recorded: not completed, no action items. */}
-          {mayCancel && m.status !== "completed" && !(Array.isArray(m.action_items) && m.action_items.length) ? (
-            <Button label="Delete — entered by mistake" variant="ghost" onPress={doPurge} style={{ marginTop: spacing.sm }} />
+          {/* The server deletes only a meeting with nothing recorded, unless the firm's meetingDelete switch is on. */}
+          {mayCancel && (deletesAny || (m.status !== "completed" && !(Array.isArray(m.action_items) && m.action_items.length))) ? (
+            <Button label={deletesAny ? "Delete meeting" : "Delete — entered by mistake"} variant="ghost" onPress={doPurge} style={{ marginTop: spacing.sm }} />
           ) : null}
         </Animated.View>
       </ScrollView>

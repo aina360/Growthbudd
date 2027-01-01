@@ -12,9 +12,11 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { assertActiveLicense } from "@/lib/auth/license";
+import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { leads, eventsOutbox, users } from "@/db/schema";
+import { createNotification } from "@/lib/notifications/create";
+import { LEAD_ASSIGN_FLAG, mayChangeLeadOwner } from "@/lib/leads/assign-rule";
 import { canEditAllLeads, loadEditableLead, loadViewableLead } from "@/lib/leads/access";
 import { scoreFields } from "@/lib/leads/score";
 import { leadAmountInput } from "@/lib/leads/amount";
@@ -84,6 +86,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!parse.success) return NextResponse.json({ error: "invalid body", issues: parse.error.issues }, { status: 400 });
     const clientMeta = clientMetaFromHeaders(req.headers);
     const insurance = await hasInsuranceLeads(session);
+    // This firm lets whoever may edit a lead hand it to anyone in the team.
+    const handsOver = (await loadTenantLicense(session.tenantId)).featureFlags?.[LEAD_ASSIGN_FLAG] === true;
 
     const result = await withTenant(session.tenantId, async (tx) => {
       const before = await loadEditableLead(tx, session, id);
@@ -101,7 +105,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (!product) patch.policyNature = null;
         else if (!("policyNature" in patch ? patch.policyNature : before.policyNature)) patch.policyNature = "New";
       }
-      if (!canEditAllLeads(session) && !(session.mobile && session.roles.includes("rm"))) delete patch.ownerId;
+      // loadEditableLead has already refused a lead this person may not edit.
+      if (!mayChangeLeadOwner({ editsAll: canEditAllLeads(session), editsOwn: true, flag: handsOver }) && !(session.mobile && session.roles.includes("rm"))) delete patch.ownerId;
       // Reassigning the owner must stay inside the firm — a uuid from another
       // tenant would orphan the lead under someone who can't see it.
       if (patch.ownerId && patch.ownerId !== before.ownerId) {
@@ -112,7 +117,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           .limit(1);
         if (!u) return "bad_owner" as const;
         if (u.status !== "active") return "bad_owner" as const;
-        if (session.mobile && !session.roles.some(r => ["owner", "ops", "back_office"].includes(r))
+        if (session.mobile && !handsOver && !session.roles.some(r => ["owner", "ops", "back_office"].includes(r))
           && (!session.branchId || u.branchId !== session.branchId)) return "bad_owner" as const;
         if (session.mobile) patch.branchId = u.branchId;
       }
@@ -196,6 +201,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         after: (after[0] ?? before) as any,
         meta: { userId: session.userId } as any,
       } as any);
+
+      if (handsOver && patch.ownerId && patch.ownerId !== before.ownerId && patch.ownerId !== session.userId) {
+        await createNotification(tx, {
+          tenantId: session.tenantId,
+          userId: patch.ownerId,
+          kind: "lead.assigned",
+          title: "Lead assigned to you",
+          body: before.name,
+          linkUrl: `/dashboard/leads/${id}`,
+        });
+      }
 
       await recordAudit(tx, {
         tenantId: session.tenantId,

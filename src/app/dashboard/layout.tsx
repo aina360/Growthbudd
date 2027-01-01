@@ -102,6 +102,7 @@ import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
 import { TASK_ASSIGN_TO_FLAG, TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
 import { NO_FOLLOW_UP_MEETING_FLAG } from "@/lib/review-meetings/type-choices";
 import { MEETING_REMINDERS_FLAG } from "@/lib/review-meetings/reminders";
+import { MEETING_DELETE_FLAG } from "@/lib/review-meetings/delete-rule";
 import { CLIENT_GSTIN_FLAG } from "@/lib/investors/client-types";
 import { CanDeleteProvider } from "@/components/common/CanDelete";
 import { SeesAmountsProvider } from "@/components/common/SeesAmounts";
@@ -874,6 +875,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [TASK_TIMES_FLAG]: license.featureFlags?.[TASK_TIMES_FLAG] === true,
       [TASK_ASSIGN_TO_FLAG]: license.featureFlags?.[TASK_ASSIGN_TO_FLAG] === true,
       [TASK_CLEAR_DESCRIPTION_FLAG]: license.featureFlags?.[TASK_CLEAR_DESCRIPTION_FLAG] === true,
+      [MEETING_DELETE_FLAG]: license.featureFlags?.[MEETING_DELETE_FLAG] === true,
       [MEETING_REMINDERS_FLAG]: license.featureFlags?.[MEETING_REMINDERS_FLAG] === true,
       [CLIENT_GSTIN_FLAG]: license.featureFlags?.[CLIENT_GSTIN_FLAG] === true,
       [NO_FOLLOW_UP_MEETING_FLAG]: license.featureFlags?.[NO_FOLLOW_UP_MEETING_FLAG] === true,

@@ -11,7 +11,7 @@
  * `convertedAt`, `lostAt`, `createdAt` stay read-only (set by the backend).
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Save, X, Loader2 } from "lucide-react";
 import { formatDate } from "@/lib/format";
@@ -21,6 +21,7 @@ import { leadSourceLabel } from "@/lib/leads/sources";
 import { LEAD_TYPE_KEYS, LEAD_TYPE_LABELS } from "@/lib/leads/conversion";
 import { panProblem } from "@/lib/leads/pan-field";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { LEAD_EDIT_EVENT } from "@/components/leads/LeadEditAssign";
 import { ProductOptions } from "@/components/leads/insurance/ProductOptions";
 import { INSURANCE_LEADS_FLAG, POLICY_NATURES } from "@/lib/insurance/leads/core";
 
@@ -80,6 +81,15 @@ export function LeadEditPanel({ lead }: { lead: any }) {
     setForm(fromLead());
     setEditing(true);
   }
+
+  // The page header's Edit button. Already editing: keep what is typed.
+  const openRef = useRef(() => {});
+  openRef.current = () => { if (!isConverted && !editing) startEditing(); };
+  useEffect(() => {
+    const on = () => openRef.current();
+    window.addEventListener(LEAD_EDIT_EVENT, on);
+    return () => window.removeEventListener(LEAD_EDIT_EVENT, on);
+  }, []);
 
   function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
     setForm((s) => ({ ...s, [k]: v }));

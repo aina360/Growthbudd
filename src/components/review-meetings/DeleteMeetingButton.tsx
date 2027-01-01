@@ -11,6 +11,8 @@
  */
 
 import { useCanDelete } from "@/components/common/CanDelete";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { MEETING_DELETE_FLAG } from "@/lib/review-meetings/delete-rule";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
@@ -20,10 +22,13 @@ import { buttonClass } from "@/components/ui/button-class";
 
 export function DeleteMeetingButton({
   id,
+  status,
   variant = "icon",
   className = "",
 }: {
   id: string;
+  /** A completed meeting gets the button only where the firm lets any meeting be deleted. */
+  status: string;
   variant?: "icon" | "button";
   className?: string;
 }) {
@@ -32,7 +37,8 @@ export function DeleteMeetingButton({
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const canDelete = useCanDelete();
-  if (!canDelete) return null;
+  const anyMeeting = useFirmFlag(MEETING_DELETE_FLAG);
+  if (!canDelete || (status === "completed" && !anyMeeting)) return null;
 
   async function doDelete() {
     setBusy(true);
@@ -59,7 +65,7 @@ export function DeleteMeetingButton({
           type="button"
           onClick={(e) => { e.stopPropagation(); setConfirm(true); }}
           className="rounded-md p-1.5 text-muted-foreground hover:bg-rose-50 hover:text-rose-600"
-          title="Delete meeting (entered by mistake)"
+          title={anyMeeting ? "Delete meeting" : "Delete meeting (entered by mistake)"}
           aria-label="Delete meeting"
           data-no-row-nav
         >
@@ -78,7 +84,9 @@ export function DeleteMeetingButton({
       <ConfirmDialog
         open={confirm}
         title="Delete this meeting?"
-        message="Use this for a meeting entered by mistake. It is removed from every list and its reminder is cancelled. A meeting that has notes, an outcome or action items can only be cancelled."
+        message={anyMeeting
+          ? "It is removed from every list, with its notes, and its reminder is cancelled. Tasks made from it stay. This can't be undone."
+          : "Use this for a meeting entered by mistake. It is removed from every list and its reminder is cancelled. A meeting that has notes, an outcome or action items can only be cancelled."}
         confirmLabel="Delete meeting"
         cancelLabel="Keep"
         tone="danger"
