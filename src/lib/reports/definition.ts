@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { REPORT_AGGREGATES } from "@/db/schema";
 import { categoryColumnsSchema } from "./categories";
+import { OPEN_PERIODS } from "./view";
 
 /** A group-by / pivot key: a catalog field, or "<date field>@<grain>", or "cat:<category id>". */
 const groupKey = z.string().min(1).max(80);
@@ -36,6 +37,8 @@ export const MatrixSchema = z.object({
 export const ChartOptionsSchema = z.object({
   target: z.number().finite().nullable().optional(),
   limit: z.number().int().min(1).max(100).nullable().optional(),
+  /** The period the report opens on (the "Filter by" bar); absent = all time. */
+  openPeriod: z.enum(OPEN_PERIODS).nullable().optional(),
 });
 
 export const ScheduleSchema = z.object({

@@ -5,7 +5,8 @@
  * what is downloaded is what is on screen. It can only narrow.
  */
 import { and, type FilterAST } from "@/lib/filter/ast";
-import { branchField, clientPickFields, deskField } from "@/lib/filter/catalog";
+import { CATALOGS, branchField, clientPickFields, deskField } from "@/lib/filter/catalog";
+import { resolvePeriod } from "@/lib/dashboards/system/period";
 import { withDateRange } from "./range";
 
 /** The bar's part of the page's address (components/reports/ReportFilterBar `reportFilterQuery`). */
@@ -40,4 +41,19 @@ export function viewNarrowing(subject: string, filter: FilterAST | null | undefi
   const branchAst = field && pick ? ({ type: "predicate", field: { kind: "attr", path: field.key }, op: "eq", value: pick } as FilterAST) : null;
   const parts = [dated, branchAst, clientPickAst(subject, bar.client)].filter((x): x is FilterAST => !!x);
   return parts.length > 1 ? and(...parts) : (parts[0] ?? null);
+}
+
+/** The periods a report may be set to open on (the bar's own list, without All time and Custom). */
+export const OPEN_PERIODS = ["today", "week", "month", "last_month", "quarter", "fy", "last_fy"] as const;
+
+/**
+ * The saved filter narrowed to the report's opening period, on the same date
+ * field the bar starts on: what its scheduled email sends, so the email shows
+ * what the page shows when it opens.
+ */
+export function openingFilter(subject: string, ast: FilterAST | null, openPeriod: string | null | undefined): FilterAST | null {
+  const field = CATALOGS[subject]?.fields.find((f) => !f.retired && (f.type === "date" || f.type === "datetime"))?.key;
+  if (!openPeriod || !field || !(OPEN_PERIODS as readonly string[]).includes(openPeriod)) return ast;
+  const { from, to } = resolvePeriod(openPeriod);
+  return withDateRange(subject, ast, { field, from, to });
 }
