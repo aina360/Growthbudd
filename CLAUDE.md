@@ -1492,7 +1492,7 @@ KFintech, Physical) on each Financial row, kept in the row's `platform`, so the 
 (lumpsum), Additional purchase, Redemption, SIP modification, New mandate, Mandate renewal and SIP rejection follow-up out of
 New task and Edit requests; a saved task keeps its request. Web only (the app's New task reads no firm list).
 
-**Business Type** (2027-01-01, ARN-249212, switch `entryBusinessType`, migration 0491): Liquid / Equity / Liquid to Equity
+**Business Type** (2027-01-01, ARN-249212, switch `entryBusinessType`, migration 0492): Liquid / Equity / Liquid to Equity
 on the entry (`business_entries.business_type`). Recorded, shown, exported, and written back to Zoho as each mutual fund
 purchase row's Type (over what the scheme's class says). It changes no figure; a line's asset class still follows the scheme.
 Tasks do not fill it.
@@ -2054,6 +2054,16 @@ We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for 
 - The sheet is `?layout=sheet` (`view` is whose tasks), 100 rows, needs `data.sheet` and a task edit right. No
   bulk write: each row is the task's own PATCH, with `expected` compared under the row lock (409 `conflict`).
 - Columns, cells and the body are `lib/sheet/tasks.ts`. A date-only due shows no time and stays date-only.
+
+## Business Entries — Sheet view (one firm only)
+
+We Care, 2027-01-01. Firm switch `businessEntrySheetView` (on for ARN-249212 by migration 0491).
+
+- `?view=sheet`, one row per entry, 100 rows, for `data.sheet` and a role that manages entries. Each row is the
+  entry's own PATCH with `expected` (409 `conflict`), so a status change counts the business and books its SIPs as
+  on the form. Columns, cells and the body are `lib/sheet/entries.ts`.
+- Client, product, schemes, amount and folio are changed on the entry's page; the cheque opens only for a
+  Physical platform.
 
 ## Tasks — the work statuses on every task (one firm only)
 

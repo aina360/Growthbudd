@@ -5,7 +5,7 @@
 
 import { useCanDelete } from "@/components/common/CanDelete";
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
 import { TableSkeleton } from "@/components/common/Skeleton";
@@ -13,6 +13,7 @@ import { DateField } from "@/components/ui/DateField";
 import Link from "next/link";
 import { FamilyHeadPicker, type HeadCandidate } from "@/components/families/FamilyHeadPicker";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
+import { EditDmatDialog } from "./EditDmatDialog";
 
 type Account = {
   id: string;
@@ -23,6 +24,7 @@ type Account = {
   closedDate: string | null;
   status: string;
   investorId?: string | null;
+  rmId?: string | null;
   rmName?: string | null;
 };
 
@@ -44,6 +46,7 @@ export function EquityDmatManager({ enhanced = false }: { enhanced?: boolean } =
   const [form, setForm] = useState({ clientName: "", dmatNumber: "", broker: "", openedDate: todayStr() });
   const [busy, setBusy] = useState(false);
   const [client, setClient] = useState<HeadCandidate | null>(null);
+  const [editing, setEditing] = useState<Account | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -192,7 +195,7 @@ export function EquityDmatManager({ enhanced = false }: { enhanced?: boolean } =
                 {enhanced && <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wide">RM</th>}
                 <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wide">Opened</th>
                 <th className="px-3 py-2 text-xs font-semibold uppercase tracking-wide">Status</th>
-                {canDelete && <th className="px-3 py-2 w-10" />}
+                {(enhanced || canDelete) && <th className="px-3 py-2 w-10" />}
               </tr>
             </thead>
             <tbody>
@@ -204,7 +207,7 @@ export function EquityDmatManager({ enhanced = false }: { enhanced?: boolean } =
                   {enhanced && <td className="px-3 py-1.5 text-muted-foreground">{a.broker ?? "—"}</td>}
                   <td className="px-3 py-1.5 text-muted-foreground">{a.dmatNumber ?? "—"}</td>
                   {enhanced && <td className="px-3 py-1.5 text-muted-foreground">{a.rmName ?? "—"}</td>}
-                  <td className="px-3 py-1.5 tabular-nums">{a.openedDate}</td>
+                  <td className="px-3 py-1.5 tabular-nums whitespace-nowrap">{a.openedDate}</td>
                   <td className="px-3 py-1.5">
                     <SelectField className="w-32" value={a.status} onChange={(e) => setStatus(a.id, e.target.value)}>
                       <option value="active">Active</option>
@@ -212,11 +215,18 @@ export function EquityDmatManager({ enhanced = false }: { enhanced?: boolean } =
                       <option value="closed">Closed</option>
                     </SelectField>
                   </td>
-                  {canDelete && (
-                    <td className="px-3 py-1.5 text-center">
-                      <button type="button" onClick={() => remove(a.id)} className="text-muted-foreground hover:text-rose-600" aria-label="Delete">
-                        <Trash2 className="size-4" />
-                      </button>
+                  {(enhanced || canDelete) && (
+                    <td className="px-3 py-1.5 text-center whitespace-nowrap">
+                      {enhanced && (
+                        <button type="button" onClick={() => setEditing(a)} className="btn-icon align-middle" aria-label={`Edit the DMAT account of ${a.clientName}`} title="Edit">
+                          <Pencil className="size-4" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button type="button" onClick={() => remove(a.id)} className={enhanced ? "btn-icon align-middle hover:text-rose-600" : "text-muted-foreground hover:text-rose-600"} aria-label="Delete">
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
                     </td>
                   )}
                 </tr>
@@ -224,6 +234,17 @@ export function EquityDmatManager({ enhanced = false }: { enhanced?: boolean } =
             </tbody>
           </table>
         </div>
+      )}
+      {editing && (
+        <EditDmatDialog
+          key={editing.id}
+          account={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            void load();
+          }}
+        />
       )}
     </div>
   );

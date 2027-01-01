@@ -7,9 +7,16 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
+import { associateOptions, platformOptions } from "@/lib/business/dropdowns";
+import { loadBusinessDropdowns } from "@/lib/business/dropdowns-server";
+import { ENTRY_ASSOCIATE_FLAG, ENTRY_STATUS_FLAG, ENTRY_BUSINESS_TYPE_FLAG, ENTRY_TXN_TYPE_FLAG, offeredStatuses } from "@/lib/business/entry-options";
+import { RTA_STATUS_LABEL, entryRtaStatus } from "@/lib/business/rta-status";
+import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
+import { lineTypeLabel } from "@/lib/investors/business-entry-types";
+import { formatINR } from "@/lib/utils";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import type { LicenseState } from "@/lib/auth/license";
-import { can } from "@/lib/auth/rbac";
+import { can, rolesWithoutSharedBook } from "@/lib/auth/rbac";
 import { categoryIsAuto } from "@/lib/investors/category-rules-server";
 import { categoryLabels, categoryOptions } from "@/lib/investors/client-categories";
 import { loadCategoryRows } from "@/lib/investors/client-categories-server";
@@ -26,6 +33,7 @@ import { seesAmounts } from "@/lib/auth/money-access";
 import { clientCells, leadCells } from "./cells";
 import { clientSheetColumns, leadSheetColumns, type ClientColumnKey, type SheetPerson } from "./columns";
 import { indiaDate, type SheetColumn, type SheetModule, type SheetRow } from "./core";
+import { entryCells, entrySheetColumns, type EntryLike } from "./entries";
 import { taskCells, taskSheetColumns, type TaskLike } from "./tasks";
 
 /** Rows on one page of a sheet. */
@@ -35,6 +43,8 @@ export const SHEET_PAGE_SIZE = 100;
 export function canUseSheet(session: SessionUser, module: SheetModule): boolean {
   const has = (c: Parameters<typeof can>[1]) => can(session.roles, c, session.permissions);
   if (!has("data.sheet")) return false;
+  // Who may open and change Business Entries at all (the routes' own rule).
+  if (module === "entries") return ["owner", "branch_head", "rm", "back_office", "ops"].some((r) => session.roles.includes(r));
   if (module === "tasks") return has("task.edit.all") || has("task.edit.assigned");
   return module === "leads" ? has("lead.edit.all") || has("lead.edit.assigned") : has("investor.edit.all") || has("investor.edit.assigned");
 }
@@ -160,6 +170,50 @@ export async function taskSheet(tx: Tx, session: SessionUser, records: TaskRecor
     };
   });
   const columns = taskSheetColumns({ rows, ...(await loadPeople(tx, session.tenantId)), workStatusOn: scope !== "none", clearDescription: flags[TASK_CLEAR_DESCRIPTION_FLAG] === true });
+  const shown = new Set(columns.map((c) => c.key));
+  for (const row of rows) row.cells = Object.fromEntries(Object.entries(row.cells).filter(([k]) => shown.has(k)));
+  return { columns, rows };
+}
+
+type EntryRecord = EntryLike & {
+  id: string; clientName: string; productType: string; totalAmount: string | number;
+  lines?: Array<{ t: string; a: string; s?: string | null }> | null;
+  rta: Record<string, number> | null;
+};
+
+/** A page of the Business Entries list as a sheet. A row is locked where the entry's own save would refuse it. */
+export async function entrySheet(
+  tx: Tx, session: SessionUser, records: EntryRecord[], productLabels: Record<string, string>, flags: Record<string, unknown>,
+): Promise<SheetData> {
+  const roles = rolesWithoutSharedBook(session.roles);
+  const editsAll = can(roles, "investor.view.all", session.permissions) || can(roles, "reports.business", session.permissions);
+  const rows = records.map((e): SheetRow => {
+    const counted = e.status === "confirmed" || e.status === "emailed";
+    const rta = counted ? entryRtaStatus(e.rta) : null;
+    return {
+      id: e.id,
+      href: `/dashboard/business-entries/${e.id}`,
+      cells: {
+        ...entryCells(e),
+        name: e.clientName,
+        product: productLabels[e.productType] ?? e.productType,
+        schemes: (e.lines ?? []).map((l) => `${lineTypeLabel(l.t)} ${formatINR(Number(l.a))}${l.s ? ` · ${l.s}` : ""}`).join(", "),
+        amount: String(e.totalAmount ?? "").replace(/^(-?\d+)\.0+$/, "$1"),
+        rta: rta ? RTA_STATUS_LABEL[rta] : "",
+      },
+      ...(editsAll || e.rmId === session.userId ? {} : { locks: { "*": "Only the person who booked it can change it" } }),
+    };
+  });
+  const lists = await loadBusinessDropdowns(tx);
+  const columns = entrySheetColumns({
+    rows, ...(await loadPeople(tx, session.tenantId)),
+    statuses: offeredStatuses(BUSINESS_ENTRY_STATUSES, flags[ENTRY_STATUS_FLAG] === true),
+    platforms: platformOptions(lists.platforms),
+    associates: flags[ENTRY_ASSOCIATE_FLAG] === true ? associateOptions(lists.associates) : null,
+    transactionType: flags[ENTRY_TXN_TYPE_FLAG] === true,
+    businessType: flags[ENTRY_BUSINESS_TYPE_FLAG] === true,
+    cheque: flags.businessEntryPhysical === true,
+  });
   const shown = new Set(columns.map((c) => c.key));
   for (const row of rows) row.cells = Object.fromEntries(Object.entries(row.cells).filter(([k]) => shown.has(k)));
   return { columns, rows };
