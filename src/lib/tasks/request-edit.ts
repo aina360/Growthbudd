@@ -52,7 +52,7 @@ export function storedLines(type: string | null | undefined, meta: unknown, clie
       folio: r.folio,
       frequency: r.frequency,
       txnStatus: (r as { txnStatus?: unknown }).txnStatus,
-      booked: (r as { booked?: unknown }).booked === true,
+      ...(typeof (r as { booked?: unknown }).booked === "boolean" ? { booked: (r as { booked: boolean }).booked } : {}),
     }),
   ];
 }
@@ -89,12 +89,12 @@ export function setRowStatus(meta: unknown, index: number, status: TxnStatus): O
 }
 
 /** The task's meta with each row marked as in Business Entries or not. */
-export function setRowsBooked(meta: unknown, booked: boolean[]): Obj {
+export function setRowsBooked(meta: unknown, booked: (boolean | undefined)[]): Obj {
   const m: Obj = { ...obj(meta) };
   const r = obj(m.request);
   const put = (x: Obj, on: boolean | undefined): Obj => {
     const { booked: _b, ...rest } = x;
-    return on ? { ...rest, booked: true } : rest;
+    return on === undefined ? rest : { ...rest, booked: on };
   };
   const list = (["lines", "rows"] as const).find((k) => Array.isArray(r[k]) && (r[k] as unknown[]).length);
   m.request = list ? { ...r, [list]: (r[list] as Obj[]).map((x, i) => put(x, booked[i])) } : put(r, booked[0]);

@@ -10,6 +10,8 @@ import { REQUEST_TYPE_BY_KEY } from "@/lib/tasks/request-types";
 export const ENTRY_ON_STATUS_FLAG = "taskEntryOnStatus";
 /** One Delete button per row of the Business Entries list. */
 export const ENTRY_ROW_DELETE_FLAG = "businessEntryRowDelete";
+/** "Add scheme" under the last scheme of the entry form, not above the first. */
+export const ENTRY_ADD_BELOW_FLAG = "businessEntryAddBelow";
 
 /** May this request's Status offer "Business Entry"? Only one that books business. */
 export const offersEntryStatus = (requestKey: string | undefined, forLead = false) =>

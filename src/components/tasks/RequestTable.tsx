@@ -503,7 +503,7 @@ export function RequestTable({
                     {hasTxnStatus(l.requestKey, category, serviceStatus) ? (
                       <ThemeSelect
                         value={txnStatusShown(rowStatuses, l.txnStatus || "pending")}
-                        onChange={(v) => setLine(i, { txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}
+                        onChange={(v) => setLine(i, { ...(l.booked === false ? { booked: undefined } : {}), txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}
                         options={txnStatusChoices(rowStatuses, l.txnStatus || "pending", entryStatus && offersEntryStatus(l.requestKey, forLead))}
                         className={CELL}
                         aria-label={`Row ${i + 1} transaction status`}
@@ -529,7 +529,7 @@ export function RequestTable({
                         className="btn-icon text-muted-foreground"
                         title="Copy this row"
                         aria-label={`Copy row ${i + 1}`}
-                        onClick={() => onChange([...lines.slice(0, i + 1), { ...l, key: emptyLine().key, txnStatus: "", booked: false }, ...lines.slice(i + 1)])}
+                        onClick={() => onChange([...lines.slice(0, i + 1), { ...l, key: emptyLine().key, txnStatus: "", booked: undefined }, ...lines.slice(i + 1)])}
                       >
                         <Copy className="size-3.5" />
                       </button>

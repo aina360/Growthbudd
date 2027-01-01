@@ -326,8 +326,8 @@ export async function rebookBusinessFromLines(
  * Flag taskEntryOnStatus: the rows set to "Business Entry" are the ones in
  * Business Entries (lib/business/entry-on-status). `before` / `after` are the
  * task's rows; the returned ones carry `booked`, and only the entries still
- * there are kept. A row whose entry was deleted or cancelled is booked again
- * when it is set to "Business Entry" again.
+ * there are kept. A row whose entry was deleted or cancelled stays out, whatever
+ * else changes on the task, until it is moved off "Business Entry" and set again.
  */
 export async function bookRowsOnStatus(
   tx: Tx,
@@ -341,7 +341,9 @@ export async function bookRowsOnStatus(
   const liveKeys = new Set(live.map((e) => `${e.investorId}|${e.productType}`));
   const gone = new Set(t.before.flatMap((l) => { const k = bookingKeyOf(l); return l.booked && k && !liveKeys.has(k) ? [k] : []; }));
   const held = (l: TableLine) => { const k = bookingKeyOf(l); return l.booked === true && k !== null && !gone.has(k); };
-  const wanted = (l: TableLine) => bookingKeyOf(l) !== null && (l.txnStatus === "business_entry" || (l.txnStatus === "completed" && held(l)));
+  // Kept as `booked: false`, so a later entry of the same client and product is not taken for its own.
+  const dropped = (l: TableLine) => l.txnStatus === "business_entry" && (l.booked === false || (l.booked === true && gone.has(bookingKeyOf(l) ?? "")));
+  const wanted = (l: TableLine) => bookingKeyOf(l) !== null && !dropped(l) && (l.txnStatus === "business_entry" || (l.txnStatus === "completed" && held(l)));
   const after = t.after.filter(wanted);
   const fresh = after.filter((l) => !held(l));
   if (fresh.length && !canBookBusiness(ctx.roles)) {
@@ -354,6 +356,7 @@ export async function bookRowsOnStatus(
   const left = new Set(r.leftKeys);
   const lines = t.after.map((l) => {
     const { booked: _b, ...rest } = l;
+    if (dropped(l)) return { ...rest, booked: false };
     return wanted(l) || (held(l) && left.has(bookingKeyOf(l)!)) ? { ...rest, booked: true } : (rest as TableLine);
   });
   return { ...r, lines };

@@ -405,7 +405,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         const lines = held.map((l, i) => (i === rowStatus.row ? { ...l, txnStatus: rowStatus.status === "pending" ? undefined : rowStatus.status } : l));
         if (onStatus && requestClientId(before)) {
           const rows = await bookByStatus(held, lines);
-          if (nowHeld.entries) patch.meta = withEntries(setRowsBooked(patch.meta, rows.map((l) => l.booked === true)));
+          if (nowHeld.entries) patch.meta = withEntries(setRowsBooked(patch.meta, rows.map((l) => l.booked)));
         }
         const m = (before.meta ?? {}) as Record<string, unknown>;
         const booked = !onStatus && !!(m.businessEntryId || (m.businessEntryIds as unknown[] | undefined)?.length || m.businessEntryDropped);

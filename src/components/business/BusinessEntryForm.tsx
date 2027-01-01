@@ -33,6 +33,8 @@ import {
   ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, SIP_NO_ASSET_CLASS_FLAG,
   TRANSACTION_TYPE_LABEL, isSipLine, takesUnits, ENTRY_ASSOCIATE_FLAG, ENTRY_SHORT_FORM_FLAG, moveSifLines, offersTxnType,
 } from "@/lib/business/entry-options";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { ENTRY_ADD_BELOW_FLAG } from "@/lib/business/entry-on-status";
 import { LINE_REMARKS_MAX } from "@/lib/business/line-limits";
 
 /**
@@ -613,6 +615,7 @@ function ProductLines({
   function patchLine(i: number, p: Partial<Line>) {
     setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...p } : l)));
   }
+  const addBelow = useFirmFlag(ENTRY_ADD_BELOW_FLAG);
   function addLine() {
     setLines((ls) => [...ls, blankLineFor(productType)]);
   }
@@ -639,13 +642,17 @@ function ProductLines({
     return inn - out;
   }, [lines]);
 
+  const addButton = (
+    <button type="button" onClick={addLine} className="btn-secondary text-xs inline-flex items-center gap-1.5">
+      <Plus className="size-3.5" /> Add {cfg.schemeLabel.toLowerCase()}
+    </button>
+  );
+
   return (
     <div className="card-surface p-5">
       <div className="flex items-center justify-between mb-3">
         <h3 className="font-semibold text-sm">{title ?? (productType === "mutual_fund" ? "Schemes" : cfg.schemeLabel + "s")}</h3>
-        <button type="button" onClick={addLine} className="btn-secondary text-xs inline-flex items-center gap-1.5">
-          <Plus className="size-3.5" /> Add {cfg.schemeLabel.toLowerCase()}
-        </button>
+        {addBelow ? null : addButton}
       </div>
 
       <div className="space-y-3">
@@ -890,6 +897,7 @@ function ProductLines({
           );
         })}
       </div>
+      {addBelow ? <div className="mt-3">{addButton}</div> : null}
 
       {/* Totals */}
       <div className="mt-4 pt-3 border-t space-y-2">

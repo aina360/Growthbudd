@@ -64,7 +64,7 @@ export const TRANSACT_THROUGH_OPTIONS: string[] = ["MFU", "NSE", "AMC", "CAMS", 
 /** A row as the web form stores it: request-lines' row, plus the insurance type
  *  (a policy type), a change's old and new details, a SIP's start date
  *  (YYYY-MM-DD) and the mode of payment. */
-export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string; txnStatus?: StoredTxnStatus; paymentMode?: PaymentMode; /** In Business Entries (lib/business/entry-on-status). */ booked?: boolean };
+export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string; txnStatus?: StoredTxnStatus; paymentMode?: PaymentMode; /** In Business Entries; false: its entry was deleted or cancelled (lib/business/entry-on-status). */ booked?: boolean };
 
 /** How a Financial row's transaction went (every firm, 2026-12-28). A row
  *  with nothing stored is Pending. */

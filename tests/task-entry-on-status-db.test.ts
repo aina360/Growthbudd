@@ -145,15 +145,21 @@ describe.skipIf(!TEST_DB)("the Business Entry status books the entry — databas
   });
 
   it("a deleted entry is let go of by its task and can be booked again", async () => {
-    const id = await create([row("Fund A", 1000)]);
+    const id = await create([row("Fund A", 1000), row("Fund B", 2000)]);
     await mark(id, 0, "business_entry");
     const [e] = await entries(id);
     expect(await remove(e.id)).toMatchObject({ ok: true, count: 1 });
     expect((await task(id)).meta).not.toHaveProperty("businessEntryId");
     expect((await task(id)).meta).not.toHaveProperty("businessEntryIds");
+    // Another row's step, or an edit, does not bring the deleted one back.
+    await mark(id, 1, "link_sent");
+    await edit(id, storedLines("purchase", (await task(id)).meta, { id: client, name: "" }).map((l, i) => (i ? { ...l, amount: 2100 } : l)) as unknown as Row[]);
+    expect(await all(id)).toEqual([]);
+    await mark(id, 1, "business_entry");
+    expect(await entries(id)).toMatchObject([{ status: "draft", lines: ["Fund B 2100 lumpsum"] }]);
     await mark(id, 0, "started");
     await mark(id, 0, "business_entry");
-    expect(await entries(id)).toMatchObject([{ status: "draft", total: 1000 }]);
+    expect(await entries(id)).toMatchObject([{ status: "draft", total: 3100 }]);
   });
 
   it("refuses it where there is nothing to book, on a cancelled task, for a role that may not, and with the switch off", async () => {
