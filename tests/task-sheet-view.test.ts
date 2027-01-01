@@ -8,7 +8,7 @@ import { checkCell, cleanValue, rowColumn, showValue, type SheetRow } from "@/li
 import { SheetModel } from "@/lib/sheet/model";
 import { saveRow } from "@/lib/sheet/save";
 import { taskCells, taskSheetColumns } from "@/lib/sheet/tasks";
-import { statusBody, statusBoxOf, TASK_LIST_STATUS_FLAG, TASK_SHEET_FLAG } from "@/lib/tasks/status-choices";
+import { statusBody, statusBoxOf, workScopeOf, TASK_LIST_STATUS_FLAG, TASK_SHEET_FLAG } from "@/lib/tasks/status-choices";
 
 const NEHA = "11111111-1111-4111-8111-111111111111";
 const people = [{ id: NEHA, name: "Neha Shah", email: "n@x.in" }];
@@ -23,8 +23,8 @@ const cols = (workStatusOn = true, clearDescription = true) =>
 const col = (key: string) => cols().find((c) => c.key === key)!;
 const row = (id: string, t = task()): SheetRow => ({
   id, href: `/dashboard/tasks/${id}`,
-  cells: taskCells(t, true),
-  allow: { status: statusBoxOf(t, true).options.map((o) => o.value) },
+  cells: taskCells(t, "financial"),
+  allow: { status: statusBoxOf(t, "financial").options.map((o) => o.value) },
 });
 const sheet = (rows: SheetRow[]) => new SheetModel(cols(), rows, "p1");
 const set = (m: SheetModel, key: string, text: string, r = 0) => m.set([{ row: m.rows[r], col: m.cols.find((c) => c.key === key)!, text }]);
@@ -33,10 +33,10 @@ const sentBy = (send: ReturnType<typeof vi.fn>) => JSON.parse(send.mock.calls[0]
 
 describe("the status choices are the task page's", () => {
   it("plain statuses for an ordinary task, work steps for a Financial one", () => {
-    expect(statusBoxOf(task(), true).options.map((o) => o.label)).toEqual(["Open", "In Progress", "Blocked", "Completed", "Cancelled"]);
-    expect(statusBoxOf(money(), true).options.map((o) => o.label)).toEqual(["Started", "In Process", "Link Sent", "Link Approved", "Link Not Approved", "Not Solved", "Rejected"]);
-    expect(statusBoxOf(money({ status: "completed" }), true).value).toBe("completed");
-    expect(statusBoxOf(money(), false).options.map((o) => o.value)).toContain("blocked");
+    expect(statusBoxOf(task(), "financial").options.map((o) => o.label)).toEqual(["Open", "In Progress", "Blocked", "Completed", "Cancelled"]);
+    expect(statusBoxOf(money(), "financial").options.map((o) => o.label)).toEqual(["Started", "In Process", "Link Sent", "Link Approved", "Link Not Approved", "Not Solved", "Rejected"]);
+    expect(statusBoxOf(money({ status: "completed" }), "financial").value).toBe("completed");
+    expect(statusBoxOf(money(), "none").options.map((o) => o.value)).toContain("blocked");
   });
   it("a step is sent as a step, with its reason", () => {
     expect(statusBody("in_progress")).toEqual({ status: "in_progress" });
@@ -45,10 +45,38 @@ describe("the status choices are the task page's", () => {
   });
 });
 
+describe("the work steps on every task (taskAllWorkStatus)", () => {
+  const ADDED = ["Started", "In Process", "Link Sent", "Link Approved", "Link Not Approved", "Not Solved"];
+  const labels = (t: ReturnType<typeof task>) => statusBoxOf(t, "all").options.map((o) => o.label);
+
+  it("needs the work status switch as well", () => {
+    expect(workScopeOf({ taskAllWorkStatus: true })).toBe("none");
+    expect(workScopeOf({ taskFinancialWorkStatus: true })).toBe("financial");
+    expect(workScopeOf({ taskFinancialWorkStatus: true, taskAllWorkStatus: true })).toBe("all");
+  });
+  it("adds the six beside the plain statuses, and leaves a Financial task's box alone", () => {
+    expect(labels(task())).toEqual(["Open", "In Progress", "Blocked", "Completed", "Cancelled", ...ADDED]);
+    expect(labels(money())).toEqual(statusBoxOf(money(), "financial").options.map((o) => o.label));
+  });
+  it("reads a step only while the task's status is the step's own", () => {
+    const value = (status: string, meta: Record<string, unknown>) => statusBoxOf(task({ status, meta }), "all").value;
+    expect(value("in_progress", { workStatus: "link_sent" })).toBe("link_sent");
+    expect(value("blocked", { workStatus: "link_sent" })).toBe("blocked");
+    expect(value("completed", { workStatus: "link_sent" })).toBe("completed");
+    expect(value("in_progress", { workStatus: "", zohoStatus: "Link Sent" })).toBe("in_progress");
+    expect(value("in_progress", { zohoStatus: "Link Sent" })).toBe("link_sent");
+  });
+  it("takes the step off when a plain status is picked over it", () => {
+    expect(statusBody("in_progress", undefined, "link_sent")).toEqual({ status: "in_progress", workStatus: null });
+    expect(statusBody("blocked", undefined, "open")).toEqual({ status: "blocked" });
+    expect(statusBody("link_sent", undefined, "open")).toEqual({ workStatus: "link_sent" });
+  });
+});
+
 describe("a task as cells", () => {
   it("shows the India due time, and none for a date-only due", () => {
-    expect(taskCells(task(), true)).toMatchObject({ dueDate: "2026-12-31", dueTime: "16:15", status: "open" });
-    expect(taskCells(task({ dueAt: "2026-12-31T00:00:00Z" }), true)).toMatchObject({ dueDate: "2026-12-31", dueTime: "" });
+    expect(taskCells(task(), "financial")).toMatchObject({ dueDate: "2026-12-31", dueTime: "16:15", status: "open" });
+    expect(taskCells(task({ dueAt: "2026-12-31T00:00:00Z" }), "financial")).toMatchObject({ dueDate: "2026-12-31", dueTime: "" });
     expect(showValue(col("dueTime"), "16:15")).toBe("4:15 PM");
   });
   it("reads a typed time and takes a long title", () => {

@@ -61,11 +61,21 @@ export function TaskRequestEditor({
   const [marking, setMarking] = useState(false);
   useEffect(() => setPicked({}), [task.meta]);
 
+  // The firm's switches are read with the page, not with the editor: the rows' Status
+  // and the Transact Through heading need them before Edit requests is pressed.
+  useEffect(() => {
+    let gone = false;
+    void fetch("/api/me").then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j) => !gone && setFlags(j?.license?.featureFlags ?? {}));
+    return () => {
+      gone = true;
+    };
+  }, []);
+
   useEffect(() => {
     if (!open || !clientId) return;
     let gone = false;
     const get = (url: string) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    void get("/api/me").then((j) => !gone && setFlags(j?.license?.featureFlags ?? {}));
     // Someone who cannot open the client still sees the people already on the rows.
     void get(`/api/investors/${clientId}/family-members`).then((j) => !gone && Array.isArray(j?.members) && setMembers(j.members));
     return () => {
