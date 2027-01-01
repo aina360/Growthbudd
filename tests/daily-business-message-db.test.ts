@@ -18,7 +18,7 @@ describe.skipIf(!TEST_DB)("Daily business message — database", () => {
   let store: typeof import("@/lib/business/daily-message/store");
   const q = (t: ReturnType<typeof import("drizzle-orm").sql>) => db.withSystem((tx) => tx.execute(t));
   const at = (t: string, day = DAY) => new Date(`${day}T${t}:00+05:30`);
-  const setUp = (t: string, more = {}) => db.withTenant(t, (tx) => store.saveDailyMessage(tx, t, { url: "https://n8n.firm.in/x", sendAt: "18:30", ...more }));
+  const setUp = (t: string, more = {}) => db.withTenant(t, (tx) => store.saveDailyMessage(tx, t, "business", { url: "https://n8n.firm.in/x", sendAt: "18:30", ...more }));
 
   async function entry(client: string | null, rm: string | null, type: string, amount: number, more: { status?: string; product?: string; day?: string; rta?: string } = {}) {
     const id = randomUUID();
@@ -40,7 +40,7 @@ describe.skipIf(!TEST_DB)("Daily business message — database", () => {
     for (const t of [on, off]) {
       await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn) VALUES (${t}::uuid, 'Dm', 'Dm', ${"ARN-DM-" + t.slice(0, 6)})`);
       await q(sql`INSERT INTO subscriptions (tenant_id, package_id, package_key, status, feature_flags_override)
-                  VALUES (${t}::uuid, ${pkg}::uuid, 'dm', 'active', ${JSON.stringify(t === on ? { dailyBusinessMessage: true } : {})}::jsonb)`);
+                  VALUES (${t}::uuid, ${pkg}::uuid, 'dm', 'active', ${JSON.stringify(t === on ? { dailyBusinessMessage: true, dailyBirthdayMessage: true } : {})}::jsonb)`);
     }
     for (const [id, name, roles] of [[a, "Asha", "rm"], [b, "Bina", "rm"], [idle, "No clients", "rm"], [staff, "Staff", "back_office"]] as const)
       await q(sql`INSERT INTO users (id, tenant_id, email, name, roles, status) VALUES (${id}::uuid, ${on}::uuid, ${`${id}@firm.in`}, ${name}, ARRAY[${roles}]::text[], 'active')`);
@@ -73,33 +73,57 @@ describe.skipIf(!TEST_DB)("Daily business message — database", () => {
 
   it("goes once, at its time, even with two workers", async () => {
     await setUp(on);
-    expect(await send.sendDueMessage(on, at("18:00"))).toBe("not_due");
-    const out = await Promise.all([send.sendDueMessage(on, at("18:31")), send.sendDueMessage(on, at("18:31"))]);
+    expect(await send.sendDueMessage(on, "business", at("18:00"))).toBe("not_due");
+    const out = await Promise.all([send.sendDueMessage(on, "business", at("18:31")), send.sendDueMessage(on, "business", at("18:31"))]);
     expect(out.sort()).toEqual(["not_due", "sent"]);
-    expect(await send.sendDueMessage(on, at("20:00"))).toBe("not_due");
+    expect(await send.sendDueMessage(on, "business", at("20:00"))).toBe("not_due");
     expect(http.calls).toHaveLength(1);
     expect(http.calls[0].body.text).toContain("Asha: ₹1,17,000 // ₹15,000");
-    expect(await send.sendDueMessage(on, at("18:31", "2026-12-31"))).toBe("sent");
+    expect(await send.sendDueMessage(on, "business", at("18:31", "2026-12-31"))).toBe("sent");
   });
 
   it("tries a failed send again, three times, and keeps the reason", async () => {
     await setUp(on);
     http.status = 500;
-    for (let i = 0; i < 3; i++) expect(await send.sendDueMessage(on, at("18:40"))).toBe("failed");
-    expect(await send.sendDueMessage(on, at("18:50"))).toBe("not_due");
-    const c = await db.withTenant(on, (tx) => store.loadDailyMessage(tx, on));
+    for (let i = 0; i < 3; i++) expect(await send.sendDueMessage(on, "business", at("18:40"))).toBe("failed");
+    expect(await send.sendDueMessage(on, "business", at("18:50"))).toBe("not_due");
+    const c = await db.withTenant(on, (tx) => store.loadDailyMessage(tx, on, "business"));
     expect(c?.failed).toMatchObject({ day: DAY, tries: 3 });
     expect(c?.doneFor ?? null).toBeNull();
     http.status = 200;
-    expect(await send.sendDueMessage(on, at("18:31", "2026-12-31"))).toBe("sent");
+    expect(await send.sendDueMessage(on, "business", at("18:31", "2026-12-31"))).toBe("sent");
   });
 
   it("does nothing for a firm without the switch, and keeps the address unreadable", async () => {
     await setUp(off);
-    expect(await send.sendDueMessage(off, at("19:00"))).toBe("off");
+    expect(await send.sendDueMessage(off, "business", at("19:00"))).toBe("off");
     expect(http.calls).toHaveLength(0);
     const raw = (await q(sql`SELECT encrypted_config AS c FROM tenant_integrations WHERE tenant_id = ${off}::uuid`)).rows[0] as { c: string };
     expect(raw.c).not.toContain("n8n");
+  });
+
+  it("posts the day's birthdays from live clients only, apart from the business message", async () => {
+    const person = async (tenant: string, name: string, dob: string | null, status = "active", gone = false) => {
+      const id = randomUUID();
+      await q(sql`INSERT INTO investors (id, tenant_id, name, pan, dob, status, deleted_at)
+                  VALUES (${id}::uuid, ${tenant}::uuid, ${name}, ${"BD" + id.slice(0, 8)}, ${dob}::date, ${status}, ${gone ? "2026-12-01" : null}::timestamptz)`);
+    };
+    await person(on, "zoya", "1990-12-30");
+    await person(on, "Arun", "2015-12-30");
+    await person(on, "Other day", "1990-12-31");
+    await person(on, "Left", "1990-12-30", "exited");
+    await person(on, "Trashed", "1990-12-30", "active", true);
+    await person(off, "Another firm", "1990-12-30");
+    await setUp(on, { doneFor: DAY });
+    await db.withTenant(on, (tx) => store.saveDailyMessage(tx, on, "birthday", { url: "https://n8n.firm.in/b", sendAt: "09:00" }));
+    const mine = (await send.dailyMessagesSetUp()).filter((x) => x.tenantId === on).map((x) => x.kind).sort();
+    expect(mine).toEqual(["birthday", "business"]);
+    expect(await send.sendDueMessage(on, "birthday", at("08:59"))).toBe("not_due");
+    const out = await Promise.all([1, 2].map(() => send.sendDueMessage(on, "birthday", at("09:01"))));
+    expect(out.sort()).toEqual(["not_due", "sent"]);
+    expect(http.calls).toHaveLength(1);
+    expect(http.calls[0]).toMatchObject({ url: "https://n8n.firm.in/b", body: { names: ["Arun", "zoya"], count: 2 } });
+    expect(await send.buildBirthdays(on, "2026-06-15")).toEqual([]);
   });
 
   it("0441 takes hashes out of old audit rows and touches nothing else", async () => {

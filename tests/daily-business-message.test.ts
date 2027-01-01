@@ -1,6 +1,6 @@
 /** The evening MF summary to Teams: its words, its shape and when it goes (flag dailyBusinessMessage). */
 import { describe, expect, it } from "vitest";
-import { dayBusiness, isDue, isTeamsWebhook, isWebhookUrl, messageHtml, messageText, webhookBody, type BusinessRow } from "@/lib/business/daily-message/core";
+import { birthdayBody, birthdayText, dayBusiness, isDue, isTeamsWebhook, isWebhookUrl, messageHtml, messageText, webhookBody, type BusinessRow } from "@/lib/business/daily-message/core";
 
 const rows: BusinessRow[] = [
   { name: "Asha", lumpsum: 0, sip: 0 },
@@ -35,6 +35,17 @@ describe("daily business message", () => {
     const b = dayBusiness("2026-12-30", [{ name: "<b>A_b*", lumpsum: 1, sip: 0 }]);
     expect(messageHtml(b)).toContain("&lt;b&gt;A_b*");
     expect(JSON.stringify(webhookBody("https://x.logic.azure.com/a", b))).toContain("A\\\\_b\\\\*");
+  });
+
+  it("lists birthdays as the firm's own flow did, and says so when there are none", () => {
+    const n8n = "https://n8n.firm.in/webhook/x";
+    expect(birthdayBody(n8n, "2027-01-02", ["Asha", "<b>Bina"])).toMatchObject({
+      date: "2027-01-02", count: 2, html: "🎉 <b>Today's Birthday List</b> 🎉<br><br>1. Asha<br>2. &lt;b&gt;Bina",
+    });
+    expect(birthdayText(["Asha", "Bina"])).toBe("🎉 Today's Birthday List 🎉\n\n1. Asha\n2. Bina");
+    expect(birthdayBody(n8n, "2027-01-02", [])).toMatchObject({ html: "No birthdays today.", text: "No birthdays today.", count: 0 });
+    const card = birthdayBody("https://x.logic.azure.com/a", "2027-01-02", ["A_b"]) as any;
+    expect(card.attachments[0].content.body.map((l: any) => l.text)).toEqual(["🎉 Today's Birthday List 🎉", "1\\. A\\_b"]);
   });
 
   it("takes only a plain https address", () => {

@@ -2361,6 +2361,13 @@ n8n + Zoho message). Code: `lib/business/daily-message/`, worker
 - Once a day at the firm's time; the day is claimed before the send and given
   back on failure, at most three tries. Saved after today's time: starts
   tomorrow.
+- **The birthday list** (flag `dailyBirthdayMessage`, We Care, migration 0494)
+  is the second message of the same code: every function takes a `kind`
+  (`DAILY_MESSAGES` in core.ts), each with its own flag, saved address and
+  time. Names only, by the header cake's rule (active, not merged, not in the
+  Trash); a day with none says "No birthdays today.". A third message = a row
+  in `DAILY_MESSAGES`, a branch in `buildMessage`, its provider in
+  `dailyMessagesSetUp` and a card.
 
 ### Secrets never reach the audit log
 

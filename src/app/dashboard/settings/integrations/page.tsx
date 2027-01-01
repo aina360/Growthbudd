@@ -60,6 +60,7 @@ export default function IntegrationsPage() {
         <TeamsCard />
       </Suspense>
       <DailyBusinessMessageCard />
+      <DailyBusinessMessageCard kind="birthday" />
 
       {/* Self-serve: direct RTA mailback auto-import via email forwarding. */}
       <RtaMailbackCard />
