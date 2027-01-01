@@ -9,11 +9,13 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { appForSignIn } from "@/lib/comms/mailbox-app";
+import { teamsOrigin } from "@/lib/integrations/teams/origin";
 import {
   buildAuthUrl,
   buildRedirectUri,
-  isOAuthConfigured,
   signState,
   type OAuthProvider,
 } from "@/lib/comms/oauth";
@@ -25,7 +27,7 @@ const SETTINGS = "/dashboard/settings/email";
 export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: string }> }) {
   const { provider: raw } = await ctx.params;
   const provider = raw as OAuthProvider;
-  const origin = new URL(req.url).origin;
+  const origin = teamsOrigin(req);
   const back = (params: string) => NextResponse.redirect(new URL(`${SETTINGS}?${params}`, origin));
 
   if (provider !== "google" && provider !== "microsoft") {
@@ -38,7 +40,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
   if (scope === "tenant" && !session.roles?.includes("owner")) {
     return back("oauth_error=only_owner_can_connect_firm_mailbox");
   }
-  if (!isOAuthConfigured(provider)) {
+  const use = await withTenant(session.tenantId, (tx) => appForSignIn(tx, session.tenantId, provider));
+  if (!use) {
     return back(`oauth_error=${provider}_oauth_not_configured`);
   }
 
@@ -52,5 +55,5 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
     iat: Date.now(),
   });
 
-  return NextResponse.redirect(buildAuthUrl(provider, redirectUri, state));
+  return NextResponse.redirect(buildAuthUrl(provider, redirectUri, state, use.app));
 }

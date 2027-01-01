@@ -32,7 +32,8 @@ function microsoftTenant(): string {
   return process.env.MICROSOFT_OAUTH_TENANT?.trim() || "common";
 }
 
-export function getProviderDef(provider: OAuthProvider): OAuthProviderDef {
+/** `directoryId`: the Microsoft directory of a firm's own app. */
+export function getProviderDef(provider: OAuthProvider, directoryId?: string): OAuthProviderDef {
   if (provider === "google") {
     return {
       id: "google",
@@ -45,7 +46,7 @@ export function getProviderDef(provider: OAuthProvider): OAuthProviderDef {
       smtp: { host: "smtp.gmail.com", port: 465, secure: true },
     };
   }
-  const t = microsoftTenant();
+  const t = directoryId ? encodeURIComponent(directoryId) : microsoftTenant();
   return {
     id: "microsoft",
     label: "Outlook / Microsoft 365",
@@ -64,12 +65,15 @@ export function getProviderDef(provider: OAuthProvider): OAuthProviderDef {
   };
 }
 
-interface OAuthCreds {
+/** An app registered with the provider: the platform's, or a firm's own (lib/comms/mailbox-app.ts). */
+export interface OAuthApp {
   clientId: string;
   clientSecret: string;
+  /** Microsoft only: the firm's directory (tenant) ID. */
+  directoryId?: string;
 }
 
-export function getOAuthCreds(provider: OAuthProvider): OAuthCreds | null {
+export function getOAuthCreds(provider: OAuthProvider): OAuthApp | null {
   const prefix = provider === "google" ? "GOOGLE" : "MICROSOFT";
   const clientId = process.env[`${prefix}_OAUTH_CLIENT_ID`]?.trim();
   const clientSecret = process.env[`${prefix}_OAUTH_CLIENT_SECRET`]?.trim();
@@ -131,9 +135,9 @@ export function verifyState(token: string): OAuthState | null {
   }
 }
 
-export function buildAuthUrl(provider: OAuthProvider, redirectUri: string, state: string): string {
-  const def = getProviderDef(provider);
-  const creds = getOAuthCreds(provider);
+export function buildAuthUrl(provider: OAuthProvider, redirectUri: string, state: string, app?: OAuthApp): string {
+  const def = getProviderDef(provider, app?.directoryId);
+  const creds = app ?? getOAuthCreds(provider);
   if (!creds) throw new Error(`${provider} OAuth is not configured`);
   const params = new URLSearchParams({
     client_id: creds.clientId,
@@ -142,7 +146,9 @@ export function buildAuthUrl(provider: OAuthProvider, redirectUri: string, state
     scope: def.scopes.join(" "),
     state,
     access_type: "offline", // Google: ask for a refresh token
-    prompt: "consent", // force a refresh token even on re-consent
+    // Google gives a refresh token again only on a new consent. Microsoft always
+    // gives one, and asking again would stop a user whose admin already agreed.
+    prompt: provider === "microsoft" ? "select_account" : "consent",
   });
   return `${def.authorizeUrl}?${params.toString()}`;
 }
@@ -171,10 +177,11 @@ function emailFromIdToken(idToken?: string): string | undefined {
 export async function exchangeCodeForTokens(
   provider: OAuthProvider,
   code: string,
-  redirectUri: string
+  redirectUri: string,
+  app?: OAuthApp
 ): Promise<OAuthTokens> {
-  const def = getProviderDef(provider);
-  const creds = getOAuthCreds(provider);
+  const def = getProviderDef(provider, app?.directoryId);
+  const creds = app ?? getOAuthCreds(provider);
   if (!creds) throw new Error(`${provider} OAuth is not configured`);
   const body = new URLSearchParams({
     client_id: creds.clientId,
@@ -205,10 +212,11 @@ export async function exchangeCodeForTokens(
  *  so callers can persist it. */
 export async function refreshAccessToken(
   provider: OAuthProvider,
-  refreshToken: string
+  refreshToken: string,
+  app?: OAuthApp
 ): Promise<OAuthTokens> {
-  const def = getProviderDef(provider);
-  const creds = getOAuthCreds(provider);
+  const def = getProviderDef(provider, app?.directoryId);
+  const creds = app ?? getOAuthCreds(provider);
   if (!creds) throw new Error(`${provider} OAuth is not configured`);
   const body = new URLSearchParams({
     client_id: creds.clientId,

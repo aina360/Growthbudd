@@ -5,7 +5,9 @@ import { ChevronLeft, Mail, Check, AlertCircle, User2, Building2 } from "lucide-
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { getTenantIntegration, getUserMailbox } from "@/lib/comms/integrations";
+import { appForSignIn } from "@/lib/comms/mailbox-app";
 import { isOAuthConfigured } from "@/lib/comms/oauth";
+import { teamsFlagOn } from "@/lib/integrations/teams/links";
 import { tenants } from "@/db/schema";
 import { EmailSenderForm } from "@/components/settings/EmailSenderForm";
 import { MailboxForm } from "@/components/settings/MailboxForm";
@@ -43,7 +45,7 @@ export default async function EmailSettingsPage({
   const oauthError = typeof sp.oauth_error === "string" ? sp.oauth_error : null;
   const isOwner = !!session.roles?.includes("owner");
 
-  const { resolved, mailbox, userMailbox, tenant } = await withTenant(session.tenantId, async (tx) => {
+  const { resolved, mailbox, userMailbox, tenant, microsoft } = await withTenant(session.tenantId, async (tx) => {
     const resolved = await getTenantIntegration(tx, session.tenantId, "resend");
     const mailbox = await getTenantIntegration(tx, session.tenantId, "mailbox");
     const userMailbox = await getUserMailbox(tx, session.tenantId, session.userId);
@@ -52,10 +54,13 @@ export default async function EmailSettingsPage({
       .from(tenants)
       .where(eq(tenants.id, session.tenantId))
       .limit(1);
-    return { resolved, mailbox, userMailbox, tenant: t };
+    const microsoft = !!(await appForSignIn(tx, session.tenantId, "microsoft"));
+    return { resolved, mailbox, userMailbox, tenant: t, microsoft };
   });
 
-  const oauthAvailable = { google: isOAuthConfigured("google"), microsoft: isOAuthConfigured("microsoft") };
+  const oauthAvailable = { google: isOAuthConfigured("google"), microsoft };
+  // Microsoft 365 needs the firm's own app first (lib/comms/mailbox-app.ts).
+  const needsMicrosoftApp = isOwner && !microsoft && (await teamsFlagOn(session.tenantId));
 
   const platformConfigured = !!(process.env.RESEND_API_KEY && !process.env.RESEND_API_KEY.includes("xxx"));
   const ownKey = resolved?.config?.apiKey ?? "";
@@ -132,6 +137,11 @@ export default async function EmailSettingsPage({
           <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground pt-2 flex items-center gap-1.5">
             <Building2 className="size-3.5" /> Firm · Option B — Connect the firm mailbox
           </div>
+          {needsMicrosoftApp && (
+            <p className="rounded-lg border bg-card p-3 text-sm">
+              Is your mail on Microsoft 365? <Link href="/dashboard/settings/integrations" className="font-medium text-primary hover:underline">Add your Microsoft app first</Link>
+            </p>
+          )}
           <MailboxForm
             scope="tenant"
             oauth={oauthOf(mailbox)}

@@ -22,7 +22,8 @@ import {
   getUserMailbox,
   type TenantIntegrationResolved,
 } from "./integrations";
-import { getProviderDef, refreshAccessToken, type OAuthProvider } from "./oauth";
+import { appOfMailbox } from "./mailbox-app";
+import { getProviderDef, refreshAccessToken, type OAuthApp, type OAuthProvider } from "./oauth";
 
 export interface EmailSender {
   /** Present when sending through an SMTP/OAuth mailbox (vs Resend). */
@@ -44,24 +45,27 @@ async function mailboxToSmtp(
 ): Promise<Omit<EmailSender, "source"> | null> {
   if (!m?.isActive) return null;
   const cfg: any = m.config ?? {};
-  const oauth = cfg.oauth as { provider?: OAuthProvider; refreshToken?: string; email?: string } | undefined;
+  const oauth = cfg.oauth as { provider?: OAuthProvider; refreshToken?: string; email?: string; app?: OAuthApp } | undefined;
 
   // ── OAuth mailbox (Gmail / M365) ──────────────────────────────────────────
   if (oauth?.provider && oauth.refreshToken) {
     let accessToken: string;
     let rotatedRefresh: string | undefined;
+    let app: OAuthApp | undefined;
     try {
-      const t = await refreshAccessToken(oauth.provider, oauth.refreshToken);
+      app = await appOfMailbox(tx, m.tenantId, oauth.app);
+      const t = await refreshAccessToken(oauth.provider, oauth.refreshToken, app);
       accessToken = t.accessToken;
       rotatedRefresh = t.refreshToken;
     } catch (e) {
       console.error(`[sender] OAuth token refresh failed for ${m.tenantId}/${m.userId ?? "firm"}:`, (e as Error).message);
       return null; // fall through to the next sender
     }
-    // Persist a rotated refresh token (Microsoft rotates) — best-effort.
-    if (rotatedRefresh && rotatedRefresh !== oauth.refreshToken) {
+    // Persist a rotated refresh token (Microsoft rotates), or the firm's renewed
+    // app secret — best-effort.
+    if (rotatedRefresh && (rotatedRefresh !== oauth.refreshToken || app?.clientSecret !== oauth.app?.clientSecret)) {
       try {
-        const next = { ...cfg, oauth: { ...oauth, refreshToken: rotatedRefresh } };
+        const next = { ...cfg, oauth: { ...oauth, refreshToken: rotatedRefresh, ...(app ? { app } : {}) } };
         await tx
           .update(tenantIntegrations)
           .set({ encryptedConfig: encrypt(JSON.stringify(next)), updatedAt: new Date() })

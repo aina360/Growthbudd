@@ -26,7 +26,12 @@ export function TeamsCard() {
   const [edit, setEdit] = useState(false);
   const [f, setF] = useState({ directoryId: "", clientId: "", clientSecret: "" });
   const [busy, setBusy] = useState<string | null>(null);
-  const redirect = typeof window === "undefined" ? "" : `${window.location.origin}/api/integrations/teams/callback`;
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  // One Microsoft app serves Teams links and the firm's mailbox (Settings → Email).
+  const redirects = [
+    { label: "Teams links", url: `${origin}/api/integrations/teams/callback` },
+    { label: "Mailbox", url: `${origin}/api/settings/integrations/mailbox/oauth/microsoft/callback` },
+  ];
 
   const load = useCallback(async () => {
     const r = await fetch("/api/integrations/teams").catch(() => null);
@@ -104,17 +109,19 @@ export function TeamsCard() {
         }}>
           <ol className="list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
             <li>In entra.microsoft.com open App registrations → New registration (accounts in this organisation only).</li>
-            <li>Redirect URI: choose Web and paste the address below.</li>
-            <li>API permissions → Microsoft Graph → Delegated → OnlineMeetings.ReadWrite, then Grant admin consent.</li>
+            <li>Authentication → Add a platform → Web: add both addresses below.</li>
+            <li>API permissions → Microsoft Graph → Delegated: OnlineMeetings.ReadWrite for Teams links, IMAP.AccessAsUser.All and SMTP.Send for the mailbox. Then Grant admin consent.</li>
             <li>Certificates &amp; secrets → New client secret; copy its Value.</li>
           </ol>
-          <div className="flex items-center gap-2">
-            <code className="flex-1 break-all rounded-md bg-secondary px-2.5 py-1.5 text-2xs">{redirect}</code>
-            <button type="button" className="btn-icon" aria-label="Copy the redirect address"
-              onClick={() => navigator.clipboard?.writeText(redirect).then(() => toast.success("Copied."), () => {})}>
-              <Copy className="size-4" />
-            </button>
-          </div>
+          {redirects.map((r) => (
+            <div key={r.url} className="flex items-center gap-2">
+              <code className="flex-1 break-all rounded-md bg-secondary px-2.5 py-1.5 text-2xs">{r.url}</code>
+              <button type="button" className="btn-icon" aria-label={`Copy the redirect address for ${r.label}`}
+                onClick={() => navigator.clipboard?.writeText(r.url).then(() => toast.success("Copied."), () => {})}>
+                <Copy className="size-4" />
+              </button>
+            </div>
+          ))}
           <Field label="Directory (tenant) ID" required>
             {(id) => <input id={id} required className="input-base" value={f.directoryId} onChange={(e) => setF({ ...f, directoryId: e.target.value })} />}
           </Field>
