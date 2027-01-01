@@ -5,7 +5,10 @@
  * Nothing is sent and nothing fires at import time: no event, no notification.
  * Every row keeps its WCA id (details.wcaId), so a second run — the cut-over
  * day — adds only what is new and brings forward what WCA changed. A row a
- * person has edited in Aina since (updated_at moved) is left as they made it.
+ * person has edited in Aina since (updated_at moved) is left as they made it,
+ * except whose it is: a policy or claim that stands under another client than
+ * the file says moves to the right one. WCA had joined people who share an
+ * email or a mobile (2027-01-01); no screen can change a policy's client.
  *
  * A client in the Trash who has insurance in WCA is restored, not added again
  * (2026-12-30). Only once: someone moved to the Trash after an import stays there.
@@ -25,8 +28,9 @@ import { nameKey } from "../zoho/values";
 import { cleanPan, personKey, mapWcaClaim, mapWcaPolicy, findWcaClients, renewedIds, wcaPolicyType, wcaPremium, type AinaClient, type WcaExport, type WcaRow } from "./map";
 
 export type WcaActor = { tenantId: string; userId: string; branchId: string | null; roles: string[] };
-type Line = { total: number; created: number; updated: number; already: number; keptAsEdited: number; skipped: number };
-const line = (total: number): Line => ({ total, created: 0, updated: 0, already: 0, keptAsEdited: 0, skipped: 0 });
+/** `moved`: already here, now under the client the file names. */
+type Line = { total: number; created: number; updated: number; moved: number; already: number; keptAsEdited: number; skipped: number };
+const line = (total: number): Line => ({ total, created: 0, updated: 0, moved: 0, already: 0, keptAsEdited: 0, skipped: 0 });
 
 export type WcaResult = {
   dryRun: boolean;
@@ -45,6 +49,8 @@ export type WcaResult = {
   skipped: Array<{ kind: "policy" | "claim"; ref: string; who: string; why: string }>;
   notes: string[];
 };
+
+type Move = { id: string; from: string | null; to: AinaClient };
 
 class Rollback extends Error {
   constructor(public result: WcaResult) {
@@ -80,7 +86,7 @@ export async function importWca(
 
     // ── Clients ─────────────────────────────────────────────────────
     const everyone = (await tx.execute(sql`
-      SELECT id, name, pan, phone, email, dob::text AS dob, rm_id, branch_id, deleted_at IS NOT NULL AS trashed FROM investors
+      SELECT id, name, pan, phone, email, dob::text AS dob, rm_id, branch_id, custom_fields->>'cf_zoho_record_id' AS zoho, deleted_at IS NOT NULL AS trashed FROM investors
        WHERE tenant_id = ${T}::uuid AND merged_into_id IS NULL
     `)).rows as Array<AinaClient & { trashed: boolean }>;
     const aina: AinaClient[] = everyone.filter((c) => !c.trashed);
@@ -189,6 +195,31 @@ export async function importWca(
       agencies.created++;
     }
 
+    /** Puts rows under the right client; one still held by the old client's RM goes to the new one's. */
+    const moves = { insurance_policies: [] as Move[], insurance_claims: [] as Move[] };
+    const moveAll = async (table: "insurance_policies" | "insurance_claims") => {
+      const list = moves[table], t = sql.raw(table), held = sql.raw(table === "insurance_policies" ? "sold_by_user_id" : "rm_id"), type = table === "insurance_policies" ? "policy" : "claim";
+      const who = table === "insurance_claims" ? sql`, proposer_name = m.name, email = m.email, phone = m.phone` : sql``;
+      for (let i = 0; i < list.length; i += CHUNK) {
+        const rows = JSON.stringify(list.slice(i, i + CHUNK).map((m) => ({ id: m.id, to: m.to.id, branch: m.to.branch_id, rm: m.to.rm_id, name: m.to.name, email: m.to.email, phone: m.to.phone })));
+        const given = sql`jsonb_to_recordset(${rows}::jsonb) AS m(id uuid, "to" uuid, branch uuid, rm uuid, name text, email text, phone text)`;
+        // Waiting for an owner with no login yet: held by the client's RM until then.
+        await tx.execute(sql`
+          WITH w AS (
+            UPDATE waiting_owners w SET held_by = m.rm FROM ${given}, ${t} r
+             WHERE w.tenant_id = ${T}::uuid AND w.record_type = ${type} AND w.record_id = m.id AND w.settled_at IS NULL
+               AND r.id = m.id AND r.tenant_id = w.tenant_id AND r.${held} IS NOT DISTINCT FROM w.held_by
+            RETURNING w.record_id)
+          UPDATE ${t} r SET ${held} = m.rm FROM ${given} WHERE r.id = m.id AND r.tenant_id = ${T}::uuid AND r.id IN (SELECT record_id FROM w)`);
+        await tx.execute(sql`UPDATE ${t} r SET investor_id = m."to", branch_id = COALESCE(m.branch, r.branch_id)${who} FROM ${given} WHERE r.id = m.id AND r.tenant_id = ${T}::uuid`);
+        if (type === "policy") await tx.execute(sql`UPDATE insurance_commission_entries e SET investor_id = m."to" FROM ${given} WHERE e.policy_id = m.id AND e.tenant_id = ${T}::uuid AND e.investor_id IS NOT NULL`);
+        await tx.insert(auditLog).values(list.slice(i, i + CHUNK).map((m) => ({
+          id: uuid(), tenantId: T, actorUserId: actor.userId, actorType: "user" as const, action: `insurance.${type}_client_corrected`, entityType: `insurance_${type}`, entityId: m.id,
+          before: { investorId: m.from }, after: { investorId: m.to.id },
+        })));
+      }
+    };
+
     // ── Policies ────────────────────────────────────────────────────
     const skipped: WcaResult["skipped"] = [];
     const policies = line(data.policies.length);
@@ -242,6 +273,7 @@ export async function importWca(
         premium.aina += paid;
         seenNo.add(key);
         inLine(m.policyType, paid);
+        if (old.investor_id !== client.id) { moves.insurance_policies.push({ id: old.id, from: old.investor_id, to: client }); policies.moved++; }
         if (!old.untouched) { policies.keptAsEdited++; continue; }
         if (old.status === m.status && old.lapse_reason === m.lapseReason && old.due === m.due && old.premium === m.annualPremium
           && old.remarks === m.remarks && same(old.details) === same(m.details)) { policies.already++; continue; }
@@ -277,6 +309,7 @@ export async function importWca(
       policies.created++;
     }
     for (let i = 0; i < rows.length; i += CHUNK) await tx.insert(insurancePolicies).values(rows.slice(i, i + CHUNK));
+    await moveAll("insurance_policies");
 
     // ── Claims ──────────────────────────────────────────────────────
     const claims = line(data.claims.length);
@@ -285,10 +318,10 @@ export async function importWca(
     let unclear = 0, noClient = 0;
     const claimRows: Array<typeof insuranceClaims.$inferInsert> = [];
     const haveClaims = new Map(((await tx.execute(sql`
-      SELECT id, details->>'wcaId' AS wca, claim_status, claimed_amount::float8 AS claimed, settled_amount::float8 AS settled, settlement_date::text AS settled_on,
+      SELECT id, investor_id, details->>'wcaId' AS wca, claim_status, claimed_amount::float8 AS claimed, settled_amount::float8 AS settled, settlement_date::text AS settled_on,
              details, comments, (updated_at = created_at) AS untouched
         FROM insurance_claims WHERE tenant_id = ${T}::uuid AND details ? 'wcaId'
-    `)).rows as Array<{ id: string; wca: string; claim_status: string; claimed: number; settled: number; settled_on: string | null; details: Record<string, unknown> | null; comments: string | null; untouched: boolean }>).map((c) => [c.wca, c]));
+    `)).rows as Array<{ id: string; investor_id: string | null; wca: string; claim_status: string; claimed: number; settled: number; settled_on: string | null; details: Record<string, unknown> | null; comments: string | null; untouched: boolean }>).map((c) => [c.wca, c]));
     const clientOfPolicy = new Map(data.policies.map((p) => [str(p.id), str(p.client_id)]));
     for (const raw of data.claims) {
       const m = mapWcaClaim(raw);
@@ -307,6 +340,7 @@ export async function importWca(
       };
       const old = haveClaims.get(m.wcaId);
       if (old) {
+        if (client && old.investor_id !== client.id) { moves.insurance_claims.push({ id: old.id, from: old.investor_id, to: client }); claims.moved++; }
         if (!old.untouched) { claims.keptAsEdited++; continue; }
         if (old.claim_status === m.status && old.claimed === m.claimed && old.settled === m.settled && old.settled_on === m.settlementDate
           && old.comments === m.comments && same(old.details) === same(m.details)) { claims.already++; continue; }
@@ -327,11 +361,13 @@ export async function importWca(
       claims.created++;
     }
     for (let i = 0; i < claimRows.length; i += CHUNK) await tx.insert(insuranceClaims).values(claimRows.slice(i, i + CHUNK));
+    await moveAll("insurance_claims");
 
     await waitForOwners(tx, T, waiting);
     await giveWaitingWork(tx, T);
 
     const notes: string[] = [];
+    if (policies.moved + claims.moved) notes.push(`${policies.moved} policies and ${claims.moved} claims already here stand under another client. They move to the client this file names.`);
     if (back.size) notes.push(`${back.size} clients are in the Trash. They come back with their insurance, under the RM they had.`);
     if (ends.assumed) notes.push(`${ends.assumed} policies have no end date in WCA, or one before the start. It is read from the start date, and each says so in its remarks.`);
     if (ends.none) notes.push(`${ends.none} policies have no start or end date in WCA. They come in without dates.`);

@@ -122,7 +122,7 @@ describe.skipIf(!TEST_DB)("on a database", () => {
     for (const id of [CLIENT, HEAD, OTHER]) await q(sql`INSERT INTO investors (id, tenant_id, name, rm_id, status, family_id) VALUES (${id}::uuid, ${T}::uuid, 'Asha', ${RM}::uuid, 'active', NULL)`);
   }, 60_000);
   afterAll(async () => {
-    for (const t of ["attendance", "events_outbox", "notifications", "compliance_documents", "review_meetings", "investors", "families", "users"]) await q(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${T}::uuid`);
+    for (const t of ["zoho_attachments", "insurance_claims", "attendance", "events_outbox", "notifications", "compliance_documents", "review_meetings", "investors", "families", "users"]) await q(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${T}::uuid`);
     await q(sql`DELETE FROM tenants WHERE id = ${T}::uuid`).catch(() => {});
   });
 
@@ -191,5 +191,38 @@ describe.skipIf(!TEST_DB)("on a database", () => {
       expect((await zoho.zohoFileOf(tx, p, head))?.id).toBe(head);
       expect([await zoho.zohoFileOf(tx, p, strange), await zoho.zohoFileOf(tx, p, "x"), await zoho.zohoFilesOf(tx, { ...p, policyNumber: null })]).toEqual([null, null, []]);
     });
+  });
+
+  it("finds a claim's Zoho files by the record it came from, and a policy's whatever its number", async () => {
+    const engine = await import("@/lib/imports/zoho/attachments/engine");
+    const copy = async (parent: string, owner: string, name: string, doc: boolean) => {
+      const id = randomUUID(), key = doc ? `k-${id}` : null;
+      await q(sql`INSERT INTO zoho_attachments (tenant_id, zoho_id, parent_zoho_id, parent_module, file_name, size_bytes, status, target_type, target_id, storage_key)
+        VALUES (${T}::uuid, ${id}, ${parent}, 'WCFW_Claim', ${name}, 10, ${doc ? "done" : "skipped"}, 'investor', ${owner}::uuid, ${key})`);
+      if (doc) await q(sql`INSERT INTO compliance_documents (id, tenant_id, name, description, category, related_entity_type, related_entity_id, storage_key)
+        VALUES (${id}::uuid, ${T}::uuid, ${name}, 'From Zoho · Claim · Health', 'other', 'investor', ${owner}::uuid, ${key})`);
+      return id;
+    };
+    const A = "900000000000000001", B = "900000000000000002", C = "900000000000000003";
+    const bill = await copy(A, CLIENT, "bill.pdf", true), strange = await copy(A, OTHER, "other.pdf", true);
+    await copy(B, CLIENT, "BILL.pdf", false); // the same paper on another record: kept once
+    await copy(C, CLIENT, "elsewhere.pdf", true);
+    const claim = { tenantId: T, investorId: CLIENT, comments: `From Zoho WCFW Claim #${A}` };
+    expect(zoho.zohoRecordsIn(`a #${A}\nb #${B}, #12`)).toEqual([A, B]);
+    await db.withTenant(T, async (tx: never) => {
+      const names = async (c: object) => (await zoho.zohoFilesOfClaim(tx, { ...claim, ...c })).map((f) => f.id);
+      expect([await names({}), await names({ comments: `#${B}` }), await names({ comments: null }), await names({ investorId: null })]).toEqual([[bill], [bill], [], []]);
+      expect([(await zoho.zohoFileOfClaim(tx, claim, bill))?.storageKey, await zoho.zohoFileOfClaim(tx, claim, strange)]).toEqual([`k-${bill}`, null]);
+      expect((await zoho.zohoFilesOf(tx, { tenantId: T, investorId: CLIENT, policyNumber: null, remarks: `#${A}` })).map((f) => f.id)).toEqual([bill]);
+    });
+    // Zoho names no client: the claim here says whose the file is, and a new look picks it up.
+    await q(sql`INSERT INTO insurance_claims (tenant_id, investor_id, proposer_name, comments) VALUES (${T}::uuid, ${CLIENT}::uuid, 'Asha', ${`From Zoho #${B}`})`);
+    await q(sql`INSERT INTO zoho_attachments (tenant_id, zoho_id, parent_zoho_id, parent_module, file_name, status, reason) VALUES
+      (${T}::uuid, '1', ${B}, 'Personal_Claim', 'x', 'skipped', 'Claim with no client in Aina'), (${T}::uuid, '2', ${B}, 'Calls', 'x', 'skipped', 'Call with no client in Aina')`);
+    await db.withTenant(T, async (tx: never) => {
+      expect([await engine.clientOfImported(tx, T, B), await engine.clientOfImported(tx, T, C)]).toEqual([CLIENT, null]);
+      await engine.reopenInsurance(tx, T);
+    });
+    expect((await q(sql`SELECT zoho_id, status FROM zoho_attachments WHERE tenant_id = ${T}::uuid AND zoho_id IN ('1', '2') ORDER BY 1`)).map((r) => r.status)).toEqual(["pending", "skipped"]);
   });
 });
