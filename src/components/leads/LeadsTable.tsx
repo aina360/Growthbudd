@@ -328,9 +328,9 @@ export function LeadsTable({
   }
 
   return (
-    <div className="card-surface overflow-hidden relative">
+    <div className="card-surface overflow-x-clip relative">
       {/* Table Sub-header with Density Switcher */}
-      <div className="flex items-center justify-between px-4 py-2 bg-muted/20 border-b border-border text-xs">
+      <div className="flex items-center justify-between rounded-t-[inherit] px-4 py-2 bg-muted/20 border-b border-border text-xs">
         <div className="flex items-center gap-2">
           {/* Count lives in the filter bar above; repeating it here was noise. */}
         </div>

@@ -421,10 +421,11 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
   };
 
   return (
-    <div data-table="tasks" className="border rounded-lg bg-card bg-white overflow-hidden shadow-sm flex flex-col">
+    // Clipped sideways only: overflow-hidden also cut the Filters panel off at the foot of a short list.
+    <div data-table="tasks" className="border rounded-lg bg-card bg-white overflow-x-clip shadow-sm flex flex-col">
       {/* Bulk action bar — appears when rows are selected. */}
       {selected.size > 0 && (
-        <div className="px-3 py-2 border-b bg-brand-cyan-light/20 flex items-center gap-2 flex-wrap text-xs">
+        <div className="rounded-t-lg px-3 py-2 border-b bg-brand-cyan-light/20 flex items-center gap-2 flex-wrap text-xs">
           <span className="font-semibold text-foreground">{selected.size} selected</span>
           {/* The three things a selection is for, first: done, whose, when. */}
           <button onClick={() => runBulk("status", "completed")} disabled={bulkBusy} className="btn-secondary text-xs py-1 px-2.5 inline-flex items-center gap-1">
@@ -487,7 +488,7 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
           search / filter / sort / view controls stay reachable. */}
       <div className="group/list">
         {/* Table header — select control (hover-reveal) + search/filter/sort/view toolbar. */}
-        <div className="px-3 sm:px-4 py-2 border-b bg-white flex items-center gap-3">
+        <div className="rounded-t-lg px-3 sm:px-4 py-2 border-b bg-white flex items-center gap-3">
           <div className={`flex items-center gap-2 shrink-0 transition-opacity ${selected.size > 0 ? "opacity-100" : "opacity-0 group-hover/list:opacity-100 focus-within:opacity-100"}`}>
             <input
               type="checkbox"
