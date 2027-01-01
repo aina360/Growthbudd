@@ -206,4 +206,25 @@ describe.skipIf(!TEST_DB)("team chat against the database", () => {
     await expect(send(bimal, id, "Hello?")).rejects.toMatchObject({ status: 400 });
     await q(sql`UPDATE users SET status = 'active' WHERE id = ${chetan}::uuid`);
   });
+
+  it("names who a phone should buzz for: not the writer, not who has read it, muted it or left", async () => {
+    const news = (by: string, id: string, seq?: number) => as(by, (tx, me) => chat.newsFor(tx, me, id, seq));
+    const id = await group("Phones", owner, [asha, bimal]);
+    expect(await news(owner, id)).toEqual({ title: "Phones", body: expect.stringContaining("created the group"), people: expect.arrayContaining([asha, bimal]) });
+    const { seq } = await send(asha, id, "Call the client");
+    expect(await news(asha, id, seq)).toMatchObject({ title: "Phones", body: "Asha: Call the client" });
+    expect((await news(asha, id, seq))!.people.sort()).toEqual([owner, bimal].sort());
+    await as(owner, (tx, me) => chat.markRead(tx, me, id, seq));
+    expect((await news(asha, id, seq))!.people).toEqual([bimal]);
+    await change(bimal, id, { action: "mute", muted: true });
+    expect(await news(asha, id, seq)).toBeNull();
+    // Only the one who was added hears of it.
+    await change(owner, id, { action: "add", userIds: [chetan] });
+    expect((await news(owner, id))!.people).toEqual([chetan]);
+    // Someone else's message is not mine to announce.
+    expect(await news(owner, id, seq)).toBeNull();
+    const one = await direct(asha, bimal);
+    const f = await send(asha, one, "", { files: [file("Plan.pdf")] });
+    expect(await news(asha, one, f.seq)).toEqual({ title: "Asha", body: "Plan.pdf", people: [bimal] });
+  });
 });

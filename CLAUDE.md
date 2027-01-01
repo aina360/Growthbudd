@@ -2089,7 +2089,30 @@ and not WhatsApp with clients.
   is about the firm's records.
 - **Alerts** reuse the bell's pop-up and chime (`alertNew`), never a bell row per
   message; a muted chat and the one being looked at stay quiet.
-- Not in the mobile app, and no editing, mentions, message search or calls.
+- **On the phone** (`lib/chat/phone.ts`, 2027-01-01): a message, a new group and
+  being added to one reach the phone with the app closed, a few seconds after
+  sending and only if still unread. A new way to write in a chat must call
+  `tellPhones`. See "Phone alerts".
+- No editing, mentions, message search or calls.
+
+## Phone alerts
+
+Every bell notification also goes to the person's phone, whatever its kind and
+wherever it was raised (the firm's ask of 2027-01-01; before, a fixed list of
+kinds every five minutes). `workers/phone-alerts.ts` runs
+`deliverMobileAlerts` (`lib/notifications/mobile.ts`) every 20 seconds for
+firms with a signed-in phone.
+
+- **Claimed before sending**, so an alert goes at most once; the bell row stays
+  whatever happens. Nothing read, archived or older than an hour is sent, and
+  more than three at once for one person become one line.
+- **10 pm to 7 am (India) is silent** except a task or meeting reminder, whose
+  time a person chose.
+- **Never an insert that skips the bell to reach a phone**: write the
+  notification, the worker does the rest. Text is scrubbed (`lib/push/scrub.ts`).
+- **Android needs the store build with Firebase (1.9.2 on)**; that build also
+  carries the sounds and channels `pushMessage` (`lib/push/expo.ts`) names.
+  Older installs are sent the phone's default sound and no channel.
 
 ## RFQs — quotes from insurers
 

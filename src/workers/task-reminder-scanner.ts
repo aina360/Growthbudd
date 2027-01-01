@@ -38,7 +38,7 @@ import { withSystem, withTenant } from "@/db/client";
 import { eventsOutbox } from "@/db/schema";
 import { createNotification } from "@/lib/notifications/create";
 import { sendStaffEmails, type StaffEmailJob } from "@/lib/tasks/staff-email";
-import { createMeetingReminders, deliverMobileAlerts } from "@/lib/notifications/mobile";
+import { createMeetingReminders } from "@/lib/notifications/mobile";
 import { escalateOverdueRevisits } from "@/lib/opportunities/later";
 import { loadLadder } from "@/lib/tasks/escalation-ladder";
 import { runEscalationLadder } from "@/lib/tasks/escalation-run";
@@ -321,9 +321,8 @@ export async function runTaskReminderScan(): Promise<{ overdue: number; reminder
     }
     try {
       await createMeetingReminders(t);
-      await deliverMobileAlerts(t);
     } catch (err) {
-      console.error(`[task-scan] mobile alerts failed for tenant ${t}:`, (err as Error).message);
+      console.error(`[task-scan] meeting reminders failed for tenant ${t}:`, (err as Error).message);
     }
     // Best-effort staff email — sent outside the scan transactions.
     if (emailJobs.length) {

@@ -8,6 +8,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { require as requireCap } from "@/lib/auth/rbac";
 import { requireSession } from "@/lib/auth/session";
 import { badRequest, chatCaller, idOr404 } from "@/lib/chat/http";
+import { tellPhones } from "@/lib/chat/phone";
 import { RoomChange } from "@/lib/chat/rules";
 import { changeRoom, getRoom } from "@/lib/chat/service";
 
@@ -35,6 +36,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const b = RoomChange.safeParse(await req.json().catch(() => null));
     if (!b.success) throw badRequest(b.error.issues[0]?.message ?? "Check the details.");
     await run((tx) => changeRoom(tx, me, id, b.data));
+    if (b.data.action === "add") tellPhones(me, id);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return handleApiError(err);
