@@ -2057,7 +2057,7 @@ We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for 
 
 ## Tasks — one status, outside and inside (one firm only)
 
-We Care, 2027-01-01, the firm's rule. Firm switch `taskRowStatusSync` (ARN-249212, migration 0492; needs `taskFinancialWorkStatus`
+We Care, 2027-01-01, the firm's rule. Firm switch `taskRowStatusSync` (ARN-249212, migration 0493; needs `taskFinancialWorkStatus`
 and `taskRowWorkStatuses`): the task's own Status and the Status of its request rows follow each other, Financial and Non-financial.
 The rules are `lib/tasks/row-status-sync.ts` (pure, tested); the server applies them, so the list, the page, the board, bulk, the
 sheet and the app all get them.
