@@ -1,4 +1,4 @@
-import { date, index, integer, numeric, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { date, index, integer, numeric, pgTable, text, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { id, tenantId, timestamps } from "./_shared";
 import { tenants } from "./tenants";
 import { investors } from "./investors";
@@ -68,12 +68,71 @@ export const equityBrokerageDays = pgTable(
     activeClients: integer("active_clients"),
     notes: text("notes"),
     zohoId: text("zoho_id"),
+    /** The broker report that added this day; empty once someone types or corrects it. */
+    importId: uuid("import_id").references((): AnyPgColumn => equityBrokerageImports.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").references(() => users.id),
     ...timestamps,
   },
   (t) => ({
     dateIdx: index("equity_brokerage_days_date_idx").on(t.tenantId, t.tradeDate),
   })
+);
+
+/** One broker report taken in (migration 0489). */
+export const equityBrokerageImports = pgTable(
+  "equity_brokerage_imports",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    broker: text("broker").notNull(),
+    fileName: text("file_name").notNull(),
+    fromDate: date("from_date").notNull(),
+    toDate: date("to_date").notNull(),
+    createdBy: uuid("created_by").references(() => users.id),
+    ...timestamps,
+  },
+  (t) => ({ tenantIdx: index("equity_brokerage_imports_tenant_idx").on(t.tenantId, t.createdAt) })
+);
+
+/** Brokerage by client code, trading day and segment, as the broker reports it. */
+export const equityClientBrokerage = pgTable(
+  "equity_client_brokerage",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    importId: uuid("import_id").notNull().references(() => equityBrokerageImports.id, { onDelete: "cascade" }),
+    broker: text("broker").notNull(),
+    tradeDate: date("trade_date").notNull(),
+    clientCode: text("client_code").notNull(),
+    partnerCode: text("partner_code").notNull().default(""),
+    segment: text("segment").notNull(),
+    brokerage: numeric("brokerage", { precision: 18, scale: 2 }).notNull().default("0"),
+    turnover: numeric("turnover", { precision: 20, scale: 2 }).notNull().default("0"),
+    deliveryBrokerage: numeric("delivery_brokerage", { precision: 18, scale: 2 }).notNull().default("0"),
+    intradayBrokerage: numeric("intraday_brokerage", { precision: 18, scale: 2 }).notNull().default("0"),
+    onlineBrokerage: numeric("online_brokerage", { precision: 18, scale: 2 }).notNull().default("0"),
+    offlineBrokerage: numeric("offline_brokerage", { precision: 18, scale: 2 }).notNull().default("0"),
+    ...timestamps,
+  },
+  (t) => ({
+    rowUq: uniqueIndex("equity_client_brokerage_uq").on(t.tenantId, t.broker, t.tradeDate, t.clientCode, t.segment, t.partnerCode),
+    importIdx: index("equity_client_brokerage_import_idx").on(t.importId),
+  })
+);
+
+/** Whose a client code is, when its DMAT account is not on the desk. */
+export const equityClientCodes = pgTable(
+  "equity_client_codes",
+  {
+    id,
+    tenantId: tenantId.references(() => tenants.id),
+    broker: text("broker").notNull(),
+    clientCode: text("client_code").notNull(),
+    investorId: uuid("investor_id").notNull().references(() => investors.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by").references(() => users.id),
+    ...timestamps,
+  },
+  (t) => ({ codeUq: uniqueIndex("equity_client_codes_uq").on(t.tenantId, t.broker, t.clientCode) })
 );
 
 export type EquityDmatAccount = typeof equityDmatAccounts.$inferSelect;

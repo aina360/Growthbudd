@@ -3,14 +3,15 @@ import { LineChart } from "lucide-react";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { EquityDmatManager } from "@/components/equity/EquityDmatManager";
 import { EquityBrokerageDesk } from "@/components/equity/EquityBrokerageDesk";
+import { EquityClientBrokerage } from "@/components/equity/EquityClientBrokerage";
 import { requireSession } from "@/lib/auth/session";
 import { equityDeskEnabled, mayUseEquityDesk } from "@/lib/equity/access";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Direct Equity. A firm with the Equity desk (We Care, 2026-11-20) gets two
- * tabs — daily brokerage and DMAT accounts; every other firm keeps the DMAT
+ * Direct Equity. A firm with the Equity desk (We Care, 2026-11-20) gets
+ * tabs — daily brokerage, client-wise brokerage and DMAT accounts; every other firm keeps the DMAT
  * register as it was.
  */
 export default async function EquityPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -27,9 +28,11 @@ export default async function EquityPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const tab = (await searchParams).tab === "dmat" ? "dmat" : "brokerage";
+  const asked = (await searchParams).tab;
+  const tab = asked === "dmat" || asked === "clients" ? asked : "brokerage";
   const tabs = [
     { key: "brokerage", label: "Daily brokerage" },
+    { key: "clients", label: "Client-wise" },
     { key: "dmat", label: "DMAT accounts" },
   ];
   return (
@@ -42,7 +45,7 @@ export default async function EquityPage({ searchParams }: { searchParams: Promi
           </Link>
         ))}
       </nav>
-      {tab === "brokerage" ? <EquityBrokerageDesk /> : <EquityDmatManager enhanced />}
+      {tab === "brokerage" ? <EquityBrokerageDesk /> : tab === "clients" ? <EquityClientBrokerage /> : <EquityDmatManager enhanced />}
     </div>
   );
 }

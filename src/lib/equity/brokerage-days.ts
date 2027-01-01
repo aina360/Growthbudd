@@ -19,6 +19,8 @@ export type BrokerageDay = {
   activeClients: number | null;
   notes: string | null;
   fromZoho: boolean;
+  /** Added by the broker's report (lib/equity/brokerage-import.ts). */
+  fromReport: boolean;
   createdByName: string | null;
 };
 
@@ -42,7 +44,7 @@ export const periodOf = (isoDate: string): string => isoDate.slice(0, 7);
 export async function listBrokerageDays(tx: Tx, tenantId: string, period: string): Promise<BrokerageDay[]> {
   const res = await tx.execute(sql`
     SELECT d.id, to_char(d.trade_date, 'YYYY-MM-DD') AS trade_date, d.brokerage, d.turnover, d.active_clients, d.notes,
-           d.zoho_id IS NOT NULL AS from_zoho, u.name AS created_by_name
+           d.zoho_id IS NOT NULL AS from_zoho, d.import_id IS NOT NULL AS from_report, u.name AS created_by_name
       FROM equity_brokerage_days d
       LEFT JOIN users u ON u.id = d.created_by
      WHERE d.tenant_id = ${tenantId}::uuid AND to_char(d.trade_date, 'YYYY-MM') = ${period}
@@ -56,6 +58,7 @@ export async function listBrokerageDays(tx: Tx, tenantId: string, period: string
     activeClients: num(r.active_clients),
     notes: (r.notes as string | null) ?? null,
     fromZoho: !!r.from_zoho,
+    fromReport: !!r.from_report,
     createdByName: (r.created_by_name as string | null) ?? null,
   }));
 }
@@ -119,6 +122,7 @@ export async function updateBrokerageDay(tx: Tx, tenantId: string, id: string, i
       turnover = CASE WHEN ${input.turnover !== undefined}::boolean THEN ${input.turnover == null ? null : String(input.turnover)}::numeric ELSE turnover END,
       active_clients = CASE WHEN ${input.activeClients !== undefined}::boolean THEN ${input.activeClients ?? null}::int ELSE active_clients END,
       notes = CASE WHEN ${input.notes !== undefined}::boolean THEN ${input.notes?.trim() || null} ELSE notes END,
+      import_id = NULL,
       updated_at = now()
     WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid
   `);
@@ -142,7 +146,8 @@ export async function deleteBrokerageDay(tx: Tx, tenantId: string, id: string): 
  * Zoho "Equity" rows → days, keyed by the Zoho record id so a re-sync updates
  * instead of duplicating. A day already edited in the CRM after its import is
  * still overwritten by Zoho — Zoho stays the source until the firm stops
- * entering there. Returns the months touched (each then re-summed).
+ * entering there. A day the broker's report already added is not added again.
+ * Returns the months touched (each then re-summed).
  */
 export async function upsertZohoBrokerageDays(
   tx: Tx,
@@ -158,6 +163,7 @@ export async function upsertZohoBrokerageDays(
       INSERT INTO equity_brokerage_days (id, tenant_id, trade_date, brokerage, turnover, active_clients, zoho_id, created_at, updated_at)
       SELECT gen_random_uuid(), ${tenantId}::uuid, v.d, v.b, v.t, v.a, v.z, now(), now()
         FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb) AS v(z text, d date, b numeric, t numeric, a int)
+       WHERE NOT EXISTS (SELECT 1 FROM equity_brokerage_days x WHERE x.tenant_id = ${tenantId}::uuid AND x.trade_date = v.d AND x.import_id IS NOT NULL AND x.zoho_id IS DISTINCT FROM v.z)
       ON CONFLICT (tenant_id, zoho_id) WHERE zoho_id IS NOT NULL DO UPDATE SET
         trade_date = EXCLUDED.trade_date, brokerage = EXCLUDED.brokerage, turnover = EXCLUDED.turnover,
         active_clients = EXCLUDED.active_clients, updated_at = now()
