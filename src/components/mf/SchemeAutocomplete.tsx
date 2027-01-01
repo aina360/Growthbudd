@@ -60,6 +60,7 @@ export function SchemeAutocomplete({
   source = "master",
   plan,
   allowFreeText = false,
+  sifOnly = false,
   id,
   "aria-describedby": describedBy,
   floating = false,
@@ -82,6 +83,8 @@ export function SchemeAutocomplete({
   /** Also list the new fund offers open on AMFI today (proposals). */
   nfo?: boolean;
   allowFreeText?: boolean;
+  /** List the SIF strategies in the Scheme Master only. */
+  sifOnly?: boolean;
   id?: string;
   "aria-describedby"?: string;
   /** Draw the list in a fixed layer, so a scrolling table cell does not clip it. */
@@ -152,6 +155,7 @@ export function SchemeAutocomplete({
         if (amc && source === "master") p.set("amc", amc);
         if (plan) p.set("plan", plan);
         if (nfo) p.set("nfo", "1");
+        if (sifOnly) p.set("sif", "1");
         const res = await fetch(`/api/mf/schemes?${p}`);
         const j = await res.json().catch(() => ({}));
         if (id === reqId.current) {
@@ -164,7 +168,7 @@ export function SchemeAutocomplete({
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [q, amc, source, plan, nfo, open, picked]);
+  }, [q, amc, source, plan, nfo, sifOnly, open, picked]);
 
   function pick(s: SchemePick) {
     onSelect(s);

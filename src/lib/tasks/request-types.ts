@@ -443,6 +443,14 @@ export const requestTypesFor = (c: Exclude<TaskCategory, "general">, more = fals
   return extraFinancial && c === "financial" ? [...list, ...REQUEST_TYPES.filter((r) => r.own && r.category === c)] : list;
 };
 
+/** Flag `taskSifRequests`: SIF and SIF Redemption alone, for a firm without the
+ *  rest of the extra list (which already holds them). */
+export const SIF_REQUESTS_FLAG = "taskSifRequests";
+export const withSifRequests = (list: RequestType[], c: Exclude<TaskCategory, "general">, sif: boolean): RequestType[] =>
+  sif && c === "financial"
+    ? [...list, ...["fn_sif", "fn_sif_redemption"].map((k) => REQUEST_TYPE_BY_KEY[k]).filter((r) => !list.includes(r))]
+    : list;
+
 /** A task whose request table (lib/tasks/request-lines) holds different
  *  requests: any row moves money → multi_financial, else multi_service. */
 export const MULTI_FINANCIAL = "multi_financial";

@@ -7,7 +7,7 @@
  * Long-Short Fund)"), an AMC line, then rows — but the scheme codes read "SIF-120", not
  * a number, and the columns carry Plan and Option.
  *
- * With the firm switch `sifSchemes` (Akshar Invest, ARN-110756), "Sync from AMFI" also
+ * With the firm switch `sifSchemes`, "Sync from AMFI" also
  * reads that file and files each strategy in the firm's own Scheme Master. The shared
  * `scheme_nav` table is NOT touched: it feeds valuation and the scheme pickers of every
  * firm, and a SIF must not appear there for a firm that never asked for it. So a SIF
@@ -21,7 +21,7 @@ import { parseNavAll, type NavRecord } from "@/lib/finance/nav-feed";
 import { coarseSql, planSql } from "./classify";
 import { schemeRulesRefusal, type SchemeRules } from "./regular-growth";
 
-export const SIF_SCHEMES_FLAG = "sifSchemes";
+export { SIF_SCHEMES_FLAG } from "./sif-flag";
 
 export const SIF_NAVALL_URL =
   process.env.AMFI_SIF_NAVALL_URL ?? "https://portal.amfiindia.com/spages/SIF_NAVAll.txt";
