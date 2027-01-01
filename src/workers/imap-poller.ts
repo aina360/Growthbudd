@@ -22,7 +22,8 @@ import { matchInbound } from "@/lib/comms/inbound-match";
 import { describeMailError } from "@/lib/comms/connection-error";
 import { tenantIntegrations } from "@/db/schema/tenant_integrations";
 import { communications } from "@/db/schema";
-import { refreshAccessToken, getProviderDef, type OAuthProvider } from "@/lib/comms/oauth";
+import { appOfMailbox } from "@/lib/comms/mailbox-app";
+import { refreshAccessToken, getProviderDef, type OAuthApp, type OAuthProvider } from "@/lib/comms/oauth";
 import { captureError } from "@/lib/observability/capture";
 
 /** Whole-batch failures at one UID before a still-failing message is held. */
@@ -166,7 +167,7 @@ async function pollMailbox(row: MailboxRow): Promise<void> {
     return; // can't decrypt (key rotated?) — skip, not fatal
   }
 
-  const oauth = config?.oauth as { provider?: OAuthProvider; refreshToken?: string; email?: string } | undefined;
+  const oauth = config?.oauth as { provider?: OAuthProvider; refreshToken?: string; email?: string; app?: OAuthApp } | undefined;
   const imap = config?.imap ?? {};
   const lastUid = Number(imap.lastUid ?? 0);
 
@@ -175,7 +176,8 @@ async function pollMailbox(row: MailboxRow): Promise<void> {
   let rotatedRefresh: string | undefined;
   if (oauth?.provider && oauth.refreshToken) {
     try {
-      const t = await refreshAccessToken(oauth.provider, oauth.refreshToken);
+      const app = await withTenant(row.tenantId, (tx) => appOfMailbox(tx, row.tenantId, oauth.app));
+      const t = await refreshAccessToken(oauth.provider, oauth.refreshToken, app);
       rotatedRefresh = t.refreshToken;
       const def = getProviderDef(oauth.provider);
       cfg = {

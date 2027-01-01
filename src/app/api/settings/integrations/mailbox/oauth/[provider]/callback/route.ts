@@ -11,7 +11,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
-import { upsertTenantIntegration } from "@/lib/comms/integrations";
+import { eq } from "drizzle-orm";
+import { tenants } from "@/db/schema";
+import { getTenantIntegration, getUserMailbox, upsertTenantIntegration } from "@/lib/comms/integrations";
+import { appForSignIn } from "@/lib/comms/mailbox-app";
+import { teamsOrigin } from "@/lib/integrations/teams/origin";
 import {
   exchangeCodeForTokens,
   getProviderDef,
@@ -27,7 +31,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
   const { provider: raw } = await ctx.params;
   const provider = raw as OAuthProvider;
   const url = new URL(req.url);
-  const origin = url.origin;
+  const origin = teamsOrigin(req);
   const back = (params: string) => NextResponse.redirect(new URL(`${SETTINGS}?${params}`, origin));
 
   if (provider !== "google" && provider !== "microsoft") return back("oauth_error=unknown_provider");
@@ -50,9 +54,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
     return back("oauth_error=only_owner_can_connect_firm_mailbox");
   }
 
+  const use = await withTenant(session.tenantId, (tx) => appForSignIn(tx, session.tenantId, provider));
+  if (!use) return back(`oauth_error=${provider}_oauth_not_configured`);
+
   let tokens;
   try {
-    tokens = await exchangeCodeForTokens(provider, code, state.redirectUri);
+    tokens = await exchangeCodeForTokens(provider, code, state.redirectUri, use.app);
   } catch (e) {
     return back(`oauth_error=${encodeURIComponent((e as Error).message).slice(0, 200)}`);
   }
@@ -65,19 +72,23 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ provider: s
   const def = getProviderDef(provider);
   const email = tokens.email ?? "";
   const config = {
-    oauth: { provider, refreshToken: tokens.refreshToken, email },
+    oauth: { provider, refreshToken: tokens.refreshToken, email, ...(use.own ? { app: use.app } : {}) },
     imap: { host: def.imap.host, port: def.imap.port, secure: def.imap.secure, user: email },
     smtp: { host: def.smtp.host, port: def.smtp.port, secure: def.smtp.secure, user: email },
   };
   const userId = state.scope === "user" ? state.userId : null;
 
   await withTenant(session.tenantId, async (tx) => {
+    // The name clients see: the one already set, else the firm's on the firm mailbox.
+    const before = userId ? await getUserMailbox(tx, session.tenantId, userId) : await getTenantIntegration(tx, session.tenantId, "mailbox");
+    const [firm] = userId ? [] : await tx.select({ name: tenants.displayName }).from(tenants).where(eq(tenants.id, session.tenantId)).limit(1);
+    const fromName = before?.senderConfig?.fromName || firm?.name || undefined;
     await upsertTenantIntegration(
       tx,
       session.tenantId,
       "mailbox",
       config,
-      { fromEmail: email || undefined, replyTo: email || undefined },
+      { fromName, fromEmail: email || undefined, replyTo: email || undefined },
       { userId }
     );
   });
