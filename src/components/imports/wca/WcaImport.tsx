@@ -106,9 +106,9 @@ function Report({ r }: { r: WcaResult }) {
   const p = r.policies, c = r.claims;
   const rows: Array<[string, string, string, string]> = [
     ["Clients", n(r.clients.total), `${n(r.clients.matched)} found${r.clients.restored ? ` · ${n(r.clients.restored)} from Trash` : ""} · ${n(r.clients.created)} new`, n(r.clients.left)],
-    ["Policies", n(p.total), `${n(p.created)} new${p.already + p.updated + p.keptAsEdited ? ` · ${n(p.already + p.updated + p.keptAsEdited)} already here` : ""}`, n(p.skipped)],
+    ["Policies", n(p.total), `${n(p.created)} new${p.already + p.updated + p.keptAsEdited ? ` · ${n(p.already + p.updated + p.keptAsEdited)} already here` : ""}${p.moved ? ` · ${n(p.moved)} to their own client` : ""}`, n(p.skipped)],
     ["Premium", rs(p.premium.wca), rs(p.premium.aina), rs(p.premium.skipped)],
-    ["Claims", n(c.total), `${n(c.created)} new${c.already + c.updated + c.keptAsEdited ? ` · ${n(c.already + c.updated + c.keptAsEdited)} already here` : ""}`, n(c.skipped)],
+    ["Claims", n(c.total), `${n(c.created)} new${c.already + c.updated + c.keptAsEdited ? ` · ${n(c.already + c.updated + c.keptAsEdited)} already here` : ""}${c.moved ? ` · ${n(c.moved)} to their own client` : ""}`, n(c.skipped)],
     ["Claimed", rs(c.claimed.wca), rs(c.claimed.aina), rs(c.claimed.skipped)],
     ["Settled", rs(c.settled.wca), rs(c.settled.aina), rs(c.settled.skipped)],
   ];
