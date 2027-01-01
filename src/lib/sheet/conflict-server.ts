@@ -14,7 +14,7 @@ export type SheetClash = { conflicts: Record<string, string>; by: string | null 
 
 export async function findSheetClash(
   tx: Tx,
-  args: { tenantId: string; entityType: "lead" | "investor"; entityId: string; now: Record<string, string>; expected: Record<string, string> | undefined },
+  args: { tenantId: string; entityType: "lead" | "investor" | "business_entry"; entityId: string; now: Record<string, string>; expected: Record<string, string> | undefined },
 ): Promise<SheetClash | null> {
   const conflicts = sheetConflicts(args.now, args.expected);
   if (!conflicts) return null;
