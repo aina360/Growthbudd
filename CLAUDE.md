@@ -1474,7 +1474,8 @@ Four per-firm switches, on for ARN-249212 by migration 0430 (`lib/business/entry
 
 Two per-firm switches, on for ARN-249212 by migration 0467 (which also puts MFU, NSE, CAMS, KFintech, AMC first on its Platform list):
 
-- `entryShortForm`: no Asset class box on any line, no One-time frequency, and Type drops Additional Purchase, SIP Top-Up, Others,
+- `entryShortForm`: no Asset class box on any line, no Frequency on a plain SIP (`asksFrequency`: it is monthly), no
+  One-time frequency, and Type drops Additional Purchase, SIP Top-Up, Others,
   Switch, STP, SWP and COB (a line already holding one keeps it) and adds **Weekly SIP** (a SIP with weekly frequency, `WEEKLY_SIP_TYPE`; Zoho
   gets "SIP") and **SIF** / **SIF Redemption**. A SIF row typed in a mutual
   fund section is saved on a `sif` entry (`moveSifLines`); editing an entry cannot mix the two. Tasks still book their own types.

@@ -71,6 +71,22 @@ const SHORT_FORM_HIDDEN = new Set(["additional_purchase", "sip_topup", "other", 
 export const offersTxnType = (short: boolean, txnType: string) => !short || !SHORT_FORM_HIDDEN.has(txnType);
 
 /**
+ * The short form asks no Frequency on a plain SIP: it is monthly, and a daily or
+ * weekly one is its own Type. A line already holding another keeps the box.
+ */
+export const asksFrequency = (short: boolean, txnType: string, typeLabel: string | null | undefined, frequency: string | null | undefined) =>
+  !(short && txnType === "sip" && !typeLabel && (!frequency || frequency === "monthly"));
+
+/** The frequency a row takes when its Type changes; undefined leaves it as it was. */
+export function frequencyOnTypeChange(short: boolean, from: string, txnType: string, typeLabel: string): string | undefined {
+  if (typeLabel === "Daily SIP") return "daily";
+  if (typeLabel === "Weekly SIP") return "weekly";
+  // Leaving one of those, or picking a plain SIP on the short form, drops what was there.
+  if (from === "Daily SIP" || from === "Weekly SIP") return "";
+  return short && txnType === "sip" && !typeLabel ? "" : undefined;
+}
+
+/**
  * A SIF or SIF Redemption row typed among mutual fund schemes is SIF business:
  * it is saved on the SIF entry, so every SIF figure counts it. A product left
  * with no rows of its own is dropped.
