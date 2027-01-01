@@ -131,4 +131,18 @@ describe.skipIf(!TEST_DB)("several at once — database", () => {
     for (const body of [{ action: "tier", value: "A" }, { action: "delete" }, { action: "assign", value: null }, { action: "field", field: "city", value: "X" }]) expect((await post("investors", { ids: [a], ...body })).status).toBe(403);
     expect((await post("investors", { ids: [a], action: "assign", value: who[on].gone })).status).toBe(400);
   }, 60_000);
+
+  it("holds someone who sees only their own work to their own leads and clients", async () => {
+    as(on, "desk", { insuranceOwnBook: true });
+    const [mine, team] = [await lead(on, { owner: who[on].desk }), await lead(on)];
+    expect((await post("leads", { ids: [mine, team], action: "insurance_status", value: "contacted" })).json).toMatchObject({ updated: 1, skipped: 1 });
+    expect((await post("leads", { ids: [mine, team], action: "delete" })).json).toMatchObject({ updated: 1, skipped: 1 });
+    expect([(await leadNow(mine)).lost_reason, (await leadNow(team)).lost_reason]).toEqual(["__deleted__", null]);
+    const fam = randomUUID();
+    await q(sql`INSERT INTO families (id, tenant_id, head_name, family_name) VALUES (${fam}::uuid, ${on}::uuid, 'Asha Test', 'Test Family')`);
+    const [own, mates, shared] = [await client(on, who[on].desk), await client(on, who[on].mate), await client(on, who[on].desk, fam)];
+    await client(on, who[on].mate, fam);
+    expect((await post("investors", { ids: [own, mates, shared], action: "assign", value: who[on].mate })).json).toMatchObject({ updated: 1, skipped: 2 });
+    expect([await rmOf(own), await rmOf(shared)]).toEqual([who[on].mate, who[on].desk]);
+  }, 60_000);
 });

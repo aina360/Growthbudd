@@ -11,7 +11,7 @@ import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
-import { seesInsuranceClients } from "@/lib/investors/access";
+import { investorScopeCondition, seesInsuranceClients } from "@/lib/investors/access";
 import { insuranceLeadSql, isBranchScoped, leadEditSql } from "@/lib/leads/access";
 import { INSURANCE_LEADS_FLAG, type LeadStatusKey } from "./leads/core";
 import { setInsuranceLeadStatus } from "./leads/service";
@@ -63,9 +63,11 @@ export async function setLeadStatuses(
 }
 
 /**
- * Of these clients, the ones the desk may give another RM: looked after by this
- * person or by someone on the insurance team. A family moves together, so a
- * client whose family has a member with any other RM stays put.
+ * Of these clients, the ones the desk may give another RM: those this person
+ * sees, looked after by them or by someone on the insurance team. A family moves
+ * together, so a client whose family has a member with any other RM stays put;
+ * for someone who sees only their own work, a teammate is such an RM too, unless
+ * the client has the same one.
  */
 export async function deskClients(tx: Tx, s: SessionUser, ids: string[]): Promise<string[]> {
   const theirs = (alias: string): SQL => {
@@ -74,10 +76,12 @@ export async function deskClients(tx: Tx, s: SessionUser, ids: string[]): Promis
     return sql`(${col("rm_id")} = ${s.userId}::uuid OR ${col("rm_id")} IN
       (SELECT desk_u.id FROM users desk_u WHERE desk_u.tenant_id = ${s.tenantId}::uuid AND 'insurance_team' = ANY(desk_u.roles)))`;
   };
+  const kin = s.insuranceOwnBook && !isBranchScoped(s) ? sql`(kin.rm_id = ${s.userId}::uuid OR kin.rm_id = investors.rm_id)` : theirs("kin");
   const rows = await tx.select({ id: investors.id }).from(investors).where(and(
+    await investorScopeCondition(tx, s),
     eq(investors.tenantId, s.tenantId), inArray(investors.id, ids), sql`investors.deleted_at IS NULL AND investors.merged_into_id IS NULL`, theirs("investors"),
     sql`NOT EXISTS (SELECT 1 FROM investors kin WHERE kin.tenant_id = investors.tenant_id AND kin.family_id = investors.family_id AND kin.id <> investors.id
-      AND kin.deleted_at IS NULL AND kin.merged_into_id IS NULL AND kin.rm_id IS NOT NULL AND NOT ${theirs("kin")})`,
+      AND kin.deleted_at IS NULL AND kin.merged_into_id IS NULL AND kin.rm_id IS NOT NULL AND NOT ${kin})`,
   ));
   return rows.map((i) => i.id);
 }
