@@ -1,26 +1,43 @@
 import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
+import { formatDate } from "@/lib/format";
+import { DEFAULT_REMINDER, REMINDER_LATE_MINUTES, START_LATE_MINUTES, reminderText } from "@/lib/review-meetings/reminders";
 import { createNotification } from "./create";
 import { sendPushToUsers } from "@/lib/push/expo";
 
-/** One reminder per meeting time, including reschedules. No client messages. */
+/**
+ * A meeting's reminders (lib/review-meetings/reminders), each once per meeting time,
+ * including reschedules. No client messages. When two moments have passed since the last
+ * scan only the nearer one is sent, and one that passed long ago is not sent late.
+ */
 export async function createMeetingReminders(tenantId: string) {
   return withTenant(tenantId, async tx => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${tenantId}:mobile-meeting-reminders`}, 0))`);
-    const meetings = (await tx.execute(sql`SELECT m.id, m.rm_id, m.meeting_date::text AS scheduled_at
-      FROM review_meetings m JOIN users u ON u.id = m.rm_id AND u.tenant_id = m.tenant_id
+    const meetings = (await tx.execute(sql`SELECT m.id, u.id AS user_id, r.minutes, m.meeting_date::text AS scheduled_at, m.meeting_date AS starts_at
+      FROM review_meetings m
+      CROSS JOIN LATERAL (SELECT min(x)::int AS minutes FROM unnest(COALESCE(m.reminder_minutes, ARRAY[${DEFAULT_REMINDER}::int])) x
+                           WHERE m.meeting_date - x * interval '1 minute' <= now()) r
+      CROSS JOIN LATERAL (
+        SELECT m.rm_id::text AS user_id
+        UNION
+        SELECT a->>'refId' FROM jsonb_array_elements(CASE WHEN m.remind_attendees AND jsonb_typeof(m.attendees) = 'array' THEN m.attendees ELSE '[]'::jsonb END) a
+         WHERE a->>'kind' = 'user') p
+      JOIN users u ON u.id::text = p.user_id AND u.tenant_id = m.tenant_id
       WHERE m.tenant_id = ${tenantId}::uuid AND u.status = 'active'
-        AND m.status IN ('scheduled','confirmed') AND m.meeting_date > now()
-        AND m.meeting_date <= now() + interval '15 minutes'
+        AND m.status IN ('scheduled','confirmed') AND r.minutes IS NOT NULL
+        AND m.meeting_date > now() - ${START_LATE_MINUTES}::int * interval '1 minute' AND m.meeting_date <= now() + interval '8 days'
+        AND (r.minutes = 0 OR m.meeting_date > now())
+        AND now() - (m.meeting_date - r.minutes * interval '1 minute') <= ${REMINDER_LATE_MINUTES}::int * interval '1 minute'
         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.tenant_id = m.tenant_id
-          AND n.kind = 'meeting.reminder' AND n.user_id = m.rm_id
-          AND n.meta->>'meetingId' = m.id::text AND n.meta->>'scheduledAt' = m.meeting_date::text)
+          AND n.kind = 'meeting.reminder' AND n.user_id = u.id
+          AND n.meta->>'meetingId' = m.id::text AND n.meta->>'scheduledAt' = m.meeting_date::text
+          AND COALESCE(n.meta->>'minutes', ${String(DEFAULT_REMINDER)}) = r.minutes::text)
       ORDER BY m.meeting_date LIMIT 100`)).rows;
     for (const m of meetings) await createNotification(tx, {
-      tenantId, userId: String(m.rm_id), kind: "meeting.reminder", title: "Your meeting starts soon",
-      body: "A scheduled meeting begins within 15 minutes. Open Aina CRM for details.",
+      tenantId, userId: String(m.user_id), kind: "meeting.reminder",
+      ...reminderText(Number(m.minutes), `${formatDate(m.starts_at as string, "weekday")}, ${formatDate(m.starts_at as string, "time")}`),
       linkUrl: `/dashboard/review-meetings/${m.id}`,
-      meta: { meetingId: String(m.id), scheduledAt: String(m.scheduled_at) },
+      meta: { meetingId: String(m.id), scheduledAt: String(m.scheduled_at), minutes: Number(m.minutes) },
     });
     return meetings.length;
   });

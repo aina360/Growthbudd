@@ -554,6 +554,7 @@ function NewInsuranceForm() {
         state: addr.state ?? "",
         postalCode: addr.pincode ?? "",
         country: addr.country || "India",
+        gstin: inv.typeDetails?.gstin ?? "",
       };
       let guardian = null;
       if (proposerFirm && inv.investorCategory === "minor" && inv.guardianInvestorId) {

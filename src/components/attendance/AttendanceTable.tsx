@@ -13,7 +13,7 @@
 
 import { useState, useMemo, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Clock, PencilLine } from "lucide-react";
+import { Loader2, Clock, MapPin, PencilLine } from "lucide-react";
 import { formatDate } from "@/lib/utils";
 import { ATTENDANCE_STATUS_LABELS, ATTENDANCE_STATUS_TONE, fmtMinutes } from "@/lib/attendance/policy";
 import { SelectField } from "@/components/ui/SelectField";
@@ -31,6 +31,8 @@ const SOURCE_TONE: Record<string, string> = {
   clock: "bg-emerald-50 text-emerald-700",
   auto: "bg-secondary text-muted-foreground",
 };
+
+type Punch = { kind: "in" | "out"; at: string; map?: string | null };
 
 export type AttRow = {
   id: string;
@@ -51,16 +53,19 @@ export type AttRow = {
   /** Today's auto "absent" before the working day ends — shown as Not clocked in. */
   pending?: boolean;
   /** Every clock-in / clock-out of the day, in order (attendance_punches). */
-  punches?: Array<{ kind: "in" | "out"; at: string }>;
+  punches?: Array<Punch>;
+  /** Where the day's first clock-in and last clock-out were made, for those who may see it. */
+  in_map?: string | null;
+  out_map?: string | null;
 };
 
 /** The day's punches as in → out sessions; an open one has no out yet. */
-function sessionsOf(punches: AttRow["punches"]): Array<{ in: string | null; out: string | null }> {
-  const out: Array<{ in: string | null; out: string | null }> = [];
+function sessionsOf(punches: AttRow["punches"]): Array<{ in: Punch | null; out: Punch | null }> {
+  const out: Array<{ in: Punch | null; out: Punch | null }> = [];
   for (const p of punches ?? []) {
-    if (p.kind === "in") out.push({ in: p.at, out: null });
-    else if (out.length && !out[out.length - 1].out) out[out.length - 1].out = p.at;
-    else out.push({ in: null, out: p.at });
+    if (p.kind === "in") out.push({ in: p, out: null });
+    else if (out.length && !out[out.length - 1].out) out[out.length - 1].out = p;
+    else out.push({ in: null, out: p });
   }
   return out;
 }
@@ -79,6 +84,16 @@ function hhmmInput(iso: string | null): string {
 function hhmm(iso: string | null): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+}
+
+/** Opens the place on a map, only when clicked. */
+function Place({ href, label }: { href?: string | null; label: string }) {
+  if (!href) return null;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" title={label} aria-label={label} className="inline-flex size-6 items-center justify-center rounded-md align-middle text-primary hover:bg-secondary">
+      <MapPin className="size-3.5" aria-hidden />
+    </a>
+  );
 }
 
 export function AttendanceTable({ rows, canManage, toolbar }: { rows: AttRow[]; canManage: boolean; toolbar?: ReactNode }) {
@@ -235,6 +250,7 @@ export function AttendanceTable({ rows, canManage, toolbar }: { rows: AttRow[]; 
                 <td className="py-2.5 text-xs tabular-nums">
                   <div className="flex items-center gap-1.5">
                     {hhmm(r.clock_in_at)}
+                    <Place href={r.in_map} label={`Where ${r.employee_name ?? "they"} clocked in`} />
                     {r.is_late && (
                       <span className="text-2xs px-1 py-px rounded bg-rose-50 text-rose-600" title={`Late by ${r.late_minutes ?? 0} min`}>
                         Late
@@ -245,6 +261,7 @@ export function AttendanceTable({ rows, canManage, toolbar }: { rows: AttRow[]; 
                 <td className="py-2.5 text-xs tabular-nums">
                   <div className="flex items-center gap-1.5">
                     {hhmm(r.clock_out_at)}
+                    <Place href={r.out_map} label={`Where ${r.employee_name ?? "they"} clocked out`} />
                     {r.is_early_out && (
                       <span className="text-2xs px-1 py-px rounded bg-amber-50 text-amber-600" title={`Left ${r.early_minutes ?? 0} min early`}>
                         Early
@@ -256,12 +273,12 @@ export function AttendanceTable({ rows, canManage, toolbar }: { rows: AttRow[]; 
                   <td className="py-2.5 pl-4 text-xs tabular-nums whitespace-nowrap">
                     {sessionsOf(r.punches).length ? (
                       <div className="space-y-0.5">
-                        {sessionsOf(r.punches).map((ses, i) => (
+                        {sessionsOf(r.punches).map((ses, i, { length }) => { const many = length > 1; return (
                           <div key={i}>
-                            {ses.in ? hhmm(ses.in) : "—"} <span className="text-muted-foreground">→</span>{" "}
-                            {ses.out ? hhmm(ses.out) : <span className="text-emerald-700">in</span>}
+                            {ses.in ? hhmm(ses.in.at) : "—"}{many && <Place href={ses.in?.map} label={`Where ${r.employee_name ?? "they"} clocked in`} />} <span className="text-muted-foreground">→</span>{" "}
+                            {ses.out ? hhmm(ses.out.at) : <span className="text-emerald-700">in</span>}{many && <Place href={ses.out?.map} label={`Where ${r.employee_name ?? "they"} clocked out`} />}
                           </div>
-                        ))}
+                        ); })}
                       </div>
                     ) : (
                       <span className="text-muted-foreground/40">—</span>

@@ -9,7 +9,8 @@
  * What the rest of the CRM sees:
  *  - tasks.type — the request's own key when every row is the same request, so
  *    a task of three SIPs is a `sip_registration` like any other. Mixed rows are
- *    `multi_financial` (any row moves money) or `multi_service` (none does).
+ *    `multi_financial` (any row moves money) or `multi_service` (none does);
+ *    only Equity Team requests are `multi_equity`.
  *  - meta.request.lines — the rows (RequestLine).
  *  - meta.boValue — the total amount; meta.boChannel — the mode, when every
  *    row that has one agrees.
@@ -21,6 +22,7 @@
 
 import {
   CATEGORY_LABEL,
+  MULTI_EQUITY,
   MULTI_FINANCIAL,
   MULTI_SERVICE,
   REDEMPTION_ROUTE_CHECKLISTS,
@@ -123,6 +125,7 @@ export function taskTypeForLines(lines: Pick<RequestLine, "requestKey">[]): stri
   const keys = [...new Set(lines.map((l) => l.requestKey).filter(Boolean))];
   if (keys.length === 1) return keys[0];
   if (keys.some((k) => REQUEST_TYPE_BY_KEY[k]?.category === "financial")) return MULTI_FINANCIAL;
+  if (keys.length && keys.every((k) => REQUEST_TYPE_BY_KEY[k]?.category === "equity")) return MULTI_EQUITY;
   return MULTI_SERVICE;
 }
 

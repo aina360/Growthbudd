@@ -37,6 +37,9 @@ import { parseSegment } from "@/lib/insurance/segment";
 import { claimSegmentSql, segmentTypeSql } from "@/lib/insurance/segment-sql";
 import { claimLineSql, parseLine, policyLineSql } from "@/lib/insurance/line-filter";
 import { claimClientScopeSql, insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
+import { registerExtraConds } from "@/lib/insurance/register-filter";
+import { POLICY_CARE_FLAG } from "@/lib/insurance/policy-care/core";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { clientRecordWhere, uuidList } from "@/lib/metrics";
 import { canOpenVault } from "@/lib/compliance/document-access";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
@@ -143,6 +146,8 @@ export const insurancePoliciesExport: ExportModule = {
     conds.push(segmentTypeSql(sql`p.policy_type`, parseSegment(p.segment)));
     conds.push(await insuranceClientScopeSql(tx, session, sql`p.investor_id`));
 
+    // The product, renewal, client and loss filters: the page's own (lib/insurance/register-filter.ts).
+    conds.push(...registerExtraConds(p, session.tenantId, !!(p.prod || p.keep) && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[POLICY_CARE_FLAG] === true));
     const q = (p.q ?? "").trim();
     if (q) {
       conds.push(sql`(p.policy_number ILIKE ${`%${q}%`} OR p.plan_name ILIKE ${`%${q}%`} OR p.insurer ILIKE ${`%${q}%`} OR i.name ILIKE ${`%${q}%`}
@@ -155,7 +160,7 @@ export const insurancePoliciesExport: ExportModule = {
     const freqs = csv(p.frequency ?? null);
     if (freqs.length) conds.push(sql`p.premium_frequency IN (${inList(freqs)})`);
     if (p.due === "1") {
-      conds.push(sql`(p.status = 'active' AND p.renews_here AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= current_date + interval '30 days' AND p.next_premium_due_date >= current_date)`);
+      conds.push(sql`(p.status IN (${inList(STATUS_IN_FORCE)}) AND p.renews_here AND p.next_premium_due_date IS NOT NULL AND p.next_premium_due_date <= current_date + interval '30 days' AND p.next_premium_due_date >= current_date)`);
     }
     const dr = timeRangeCond(p, "created", "p.created_at");
     if (dr) conds.push(dr);

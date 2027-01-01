@@ -13,6 +13,8 @@ import { notify } from "@/components/ui/Toast";
 import { useTeamsLinks } from "./useTeamsLinks";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { meetingTypeChoices, NO_FOLLOW_UP_MEETING_FLAG, startMeetingType } from "@/lib/review-meetings/type-choices";
+import { MEETING_REMINDERS_FLAG } from "@/lib/review-meetings/reminders";
+import { ReminderFields } from "./ReminderFields";
 import type { MeetingClone } from "@/lib/review-meetings/clone";
 
 /** 15-minute time slots across the day, labelled in 12-hour form. */
@@ -122,6 +124,7 @@ export function ScheduleMeetingForm({
   const router = useRouter();
   const teams = useTeamsLinks();
   const noFollowUp = useFirmFlag(NO_FOLLOW_UP_MEETING_FLAG);
+  const picksReminders = useFirmFlag(MEETING_REMINDERS_FLAG);
   const [subjectKind, setSubjectKind] = useState<Kind>(clone?.kind ?? (preselectedLeadId ? "lead" : "client"));
   const def = defaultDateTimeParts();
   // A follow-up cloned where follow-ups are not offered is a New Meeting, never a Review.
@@ -145,6 +148,8 @@ export function ScheduleMeetingForm({
     rmId: clone?.rmId ?? "",
     /** Colleagues joining the RM (a joint meeting). */
     coAttendeeIds: clone?.coAttendeeIds ?? ([] as string[]),
+    reminderMinutes: clone?.reminderMinutes ?? (null as number[] | null),
+    remindAttendees: clone?.remindAttendees ?? false,
     status: "scheduled",
   });
   // An imported meeting's time need not sit on a quarter hour.
@@ -206,6 +211,7 @@ export function ScheduleMeetingForm({
         discussionPoints: form.discussionPoints || undefined,
         rmId: form.rmId || undefined,
         coAttendeeIds: form.coAttendeeIds,
+        ...(picksReminders ? { reminderMinutes: form.reminderMinutes, remindAttendees: form.remindAttendees } : {}),
         status: form.status,
         force,
       };
@@ -404,6 +410,14 @@ export function ScheduleMeetingForm({
           placeholder="+ Add a colleague attending with the RM"
         />
       </Field>
+
+      {picksReminders && (
+        <ReminderFields
+          minutes={form.reminderMinutes}
+          attendees={form.remindAttendees}
+          onChange={(v) => setForm((s) => ({ ...s, reminderMinutes: v.minutes, remindAttendees: v.attendees }))}
+        />
+      )}
 
       <Field label="Location / link">
         <div className="flex gap-2">

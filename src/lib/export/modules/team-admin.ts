@@ -12,6 +12,7 @@
  * geolocation and IPs, and bank account numbers.
  */
 
+import { ATTENDANCE_LOCATION_FLAG } from "@/lib/attendance/place";
 import { sql, type SQL } from "drizzle-orm";
 import { can, ROLE_LABELS } from "@/lib/auth/rbac";
 import type { SessionUser } from "@/lib/auth/session";
@@ -179,6 +180,8 @@ export const attendanceExport: ExportModule = {
 
     { key: "clock_in", label: "Clock in", group: "Hours", sql: istTime(a("clock_in_at")), default: true },
     { key: "clock_out", label: "Clock out", group: "Hours", sql: istTime(a("clock_out_at")), default: true },
+    { key: "clock_in_place", label: "Clock-in location", group: "Hours", sql: sql`(a.clock_in_lat || ', ' || a.clock_in_lng)`, flag: ATTENDANCE_LOCATION_FLAG },
+    { key: "clock_out_place", label: "Clock-out location", group: "Hours", sql: sql`(a.clock_out_lat || ', ' || a.clock_out_lng)`, flag: ATTENDANCE_LOCATION_FLAG },
     { key: "minutes", label: "Worked (minutes)", group: "Hours", sql: a("total_minutes"), kind: "number" },
     { key: "hours", label: "Worked (hours)", group: "Hours", sql: sql`round(a.total_minutes / 60.0, 2)`, kind: "number", default: true },
     {

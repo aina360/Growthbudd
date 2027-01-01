@@ -489,7 +489,7 @@ export function requestFor(r: Pick<TaskRow, "title" | "meta" | "type">): string 
 function requestTypeOf(r: TaskRow): string | undefined {
   if (requestLines(r).every((l) => MANDATES.includes(l.requestKey ?? ""))) return "Non Financial";
   const c = categoryOfType(r.type);
-  if (c !== "general") return { financial: "Financial", non_financial: "Non Financial", insurance: "Insurance Team" }[c];
+  if (c !== "general") return { financial: "Financial", non_financial: "Non Financial", insurance: "Insurance Team", equity: "Equity Team" }[c];
   return r.department ? DEPT_TO_ZOHO[r.department] : undefined;
 }
 

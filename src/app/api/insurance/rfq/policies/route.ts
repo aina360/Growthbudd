@@ -25,8 +25,8 @@ export async function GET(req: NextRequest) {
     const out = await withTenant(session.tenantId, async (tx) => {
       if (policyId && uuid.safeParse(policyId).success) return startFromPolicy(tx, session, policyId, sp.get("nature") ?? "renewal");
       if (investorId && uuid.safeParse(investorId).success) {
-        await loadViewableInvestor(tx, session, investorId);
-        return { policies: await findPolicies(tx, session, { investorId }), assignees: await assigneesFor(tx, session, investorId) };
+        const client = await loadViewableInvestor(tx, session, investorId);
+        return { policies: await findPolicies(tx, session, { investorId }), assignees: await assigneesFor(tx, session, investorId), gstin: (client as { typeDetails?: { gstin?: string } | null } | null)?.typeDetails?.gstin ?? null };
       }
       return { policies: await findPolicies(tx, session, { q: q?.slice(0, 60) ?? "" }) };
     }, scope(session));

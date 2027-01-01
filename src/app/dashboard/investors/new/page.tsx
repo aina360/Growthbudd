@@ -23,7 +23,7 @@ import { SelectField as UiSelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
 import { ClientTypeSections, type GuardianLink } from "@/components/investors/ClientTypeSections";
 import {
-  TypeDetailsSchema, canNominate, cleanTypeDetails, clientTypeDef, clientTypeOptions, hasAdultDetails,
+  CLIENT_GSTIN_FLAG, TypeDetailsSchema, canNominate, cleanTypeDetails, clientTypeDef, clientTypeOptions, hasAdultDetails,
   hasPersonalDetails, majorityDate, singleHoldingOnly, CLIENT_TYPE_KEYS, type ClientTypeDetails,
   HOUSEHOLD_TYPES, MARITAL_STATUSES, defaultHouseholdType, defaultTaxStatus, taxStatusOptions,
   CONTACT_OWNERS, INCOME_RANGES, OCCUPATIONS, withCurrent,
@@ -55,6 +55,7 @@ function NewInvestorPageInner() {
   const categoryAuto = useCategoryAuto();
   // An insurance firm adds a client with only a name, and is told when the mobile or email is already someone's.
   const insuranceFirm = useFirmFlag(INSURANCE_LEADS_FLAG);
+  const gstFirm = useFirmFlag(CLIENT_GSTIN_FLAG);
   const sp = useSearchParams();
   const familyId = sp.get("familyId");
   const familyRole = sp.get("familyRole") ?? "";
@@ -389,6 +390,7 @@ function NewInvestorPageInner() {
           <SelectField label="Client type" value={form.investorCategory} onChange={setType} options={clientTypeOptions()} />
           <Field label={kind === "huf" ? "HUF name" : kind === "entity" ? "Entity name" : kind === "minor" ? "Minor's full name" : "Full name"} value={form.name} onChange={(v) => set("name", v)} required />
           <Field label={kind === "minor" ? "Minor's PAN (if any)" : "PAN card no"} value={form.pan} onChange={(v) => set("pan", v.toUpperCase())} required={kind !== "minor" && !insuranceFirm} placeholder="ABCDE1234F" />
+          {gstFirm && <Field label="GSTIN" value={typeDetails.gstin ?? ""} onChange={(v) => setTypeDetails({ ...typeDetails, gstin: v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15) })} placeholder="24ABCDE1234F1Z5" />}
           {personal && (<>
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end">
             <Field label="Date of birth" type="date" value={form.dob} onChange={(v) => set("dob", v)} required={kind === "minor"} />

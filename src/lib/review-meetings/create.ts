@@ -36,6 +36,7 @@ import type { MeetingAttendee } from "./attendee-kinds";
 import { findRmConflicts, type MeetingConflict } from "./conflicts";
 import { applyMeetingCompleted } from "./complete";
 import { isRecordOnlyStatus } from "./status-choices";
+import { ReminderMinutes } from "./reminders";
 import { meetingTaskSubject } from "./subject";
 import { assertPerson } from "@/lib/company-master/link";
 import { personLabel } from "@/lib/company-master/entry";
@@ -65,6 +66,9 @@ export const MeetingCreateBody = z
     meetingMode: z.enum(REVIEW_MEETING_MODES),
     locationOrLink: z.string().optional(),
     discussionPoints: z.string().optional(),
+    /** When to remind, minutes before; null or absent = once, 15 minutes before. */
+    reminderMinutes: ReminderMinutes.optional(),
+    remindAttendees: z.boolean().default(false),
     /** Initial status — defaults to scheduled. Completed / cancelled record a meeting
      *  that is already over: see isRecordOnlyStatus. */
     status: z.enum(["scheduled", "confirmed", "completed", "cancelled"]).default("scheduled"),
@@ -225,6 +229,8 @@ export async function createMeeting(
     status: body.status,
     attendees: [...coAttendees, ...(fromBookingPage?.guests ?? [])],
     reminderTaskId,
+    reminderMinutes: body.reminderMinutes ?? null,
+    remindAttendees: body.remindAttendees,
     // A meeting logged as completed ended when it was due to.
     ...(body.status === "completed" ? { actualEndAt: new Date(meetingDate.getTime() + body.durationMinutes * 60_000) } : {}),
   } as any);

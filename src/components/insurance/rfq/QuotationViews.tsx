@@ -37,6 +37,7 @@ export function QuotationTable({ rows, today }: { rows: QuotationRow[]; today: s
       const more = k === "approved" ? r.next?.text ?? r.stageName : k === "won" ? r.next?.text ?? r.policyNumber : k === "lost" ? r.lostReason : k === "rejected" ? r.rejected : r.later ? "Later" : r.sharedOn ? `Sent ${formatDate(r.sharedOn)}` : null;
       return <><Badge tone={TONE[k]} raw>{QUOTATION_COLUMNS.find((c) => c.key === k)!.label}</Badge>{more && <span className="mt-0.5 block text-xs text-muted-foreground">{more}</span>}</>;
     } },
+    { key: "rm", header: "RM", hideOnMobile: true, hideWhenEmpty: true, cell: (r) => r.rmName },
     { key: "owner", header: "Owner", hideOnMobile: true, cell: (r) => r.ownerName },
   ];
   return <DataTable rows={rows} columns={columns} rowKey={(r) => r.opportunityId} onRowClick={(r) => router.push(href(r))} caption="Quotations" empty={<p className="dash-empty">No quotation matches these filters.</p>} />;
@@ -75,7 +76,7 @@ export function QuotationBoard({ rows, today, status }: { rows: QuotationRow[]; 
                             : col.key === "won" ? r.policyNumber && <span className="truncate">{r.policyNumber}</span>
                             : col.key === "lost" ? r.lostReason && <span className="truncate">{r.lostReason}</span>
                             : r.validTill && <span className={cn("tabular-nums", (col.key === "expired" || endsSoon(r, today)) && "font-medium text-destructive")}>Until {formatDate(r.validTill)}</span>}
-                          {r.ownerName && <span className="ml-auto truncate">{r.ownerName}</span>}
+                          {(r.rmName ?? r.ownerName) && <span className="ml-auto truncate">{r.rmName ? `RM ${r.rmName}` : r.ownerName}</span>}
                         </div>
                       </Link>
                     </li>

@@ -15,12 +15,13 @@ import { Select } from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
 import { FILE_KIND_LABEL, FILE_KINDS, POLICY_FILE_ACCEPT, type FileKind, type PolicyFile } from "@/lib/insurance/policy-care/core";
+import type { ZohoPolicyFile } from "@/lib/insurance/policy-care/zoho-files";
 import { messageOf, send } from "../commission/api";
 
 const MAX = 25 * 1024 * 1024;
 const size = (n: number) => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-export function PolicyFiles({ policyId, files, canWrite }: { policyId: string; files: PolicyFile[]; canWrite: boolean }) {
+export function PolicyFiles({ policyId, files, zoho = [], canWrite }: { policyId: string; files: PolicyFile[]; zoho?: ZohoPolicyFile[]; canWrite: boolean }) {
   const router = useRouter();
   const toast = useToast();
   const canDelete = useCanDelete();
@@ -78,7 +79,7 @@ export function PolicyFiles({ policyId, files, canWrite }: { policyId: string; f
             </div>
           )}
         </div>
-        {files.length === 0 ? <InlineEmpty message="No files on this policy." /> : (
+        {files.length + zoho.length === 0 ? <InlineEmpty message="No files on this policy." /> : (
           <ul className="divide-y">
             {[...files].reverse().map((f) => (
               <li key={f.fileId} className="flex items-center gap-3 py-2">
@@ -91,6 +92,16 @@ export function PolicyFiles({ policyId, files, canWrite }: { policyId: string; f
                 {canWrite && canDelete && (
                   <button type="button" className="btn-icon hover:text-destructive" title="Delete" aria-label={`Delete ${f.name}`} disabled={busy} onClick={() => remove(f)}><Trash2 className="size-4" /></button>
                 )}
+              </li>
+            ))}
+            {zoho.map((f) => (
+              <li key={f.id} className="flex items-center gap-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium" title={f.name}>{f.name}</div>
+                  {f.size != null && <div className="text-xs text-muted-foreground">{size(f.size)}</div>}
+                </div>
+                <Badge>From Zoho</Badge>
+                <DownloadButton url={`${base}/${f.id}`} filename={f.name} className="btn-icon" title="Download" ariaLabel={`Download ${f.name}`}><Download className="size-4" /></DownloadButton>
               </li>
             ))}
           </ul>

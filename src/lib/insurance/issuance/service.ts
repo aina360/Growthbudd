@@ -53,13 +53,13 @@ export async function issuanceEnabled(s: Pick<SessionUser, "tenantId"> & { roles
 
 // ── The firm's choices ───────────────────────────────────────────────────
 
-export type IssuanceSettings = { autoFormSince: string | null; autoInsurerSince: string | null; linkDays: number; forms: FormChanges };
+export type IssuanceSettings = { autoFormSince: string | null; autoRemindSince: string | null; autoInsurerSince: string | null; linkDays: number; forms: FormChanges };
 export async function loadIssuanceSettings(tx: Tx, tenantId: string): Promise<IssuanceSettings> {
   const [r] = await tx.select().from(insuranceIssuanceSettings).where(eq(insuranceIssuanceSettings.tenantId, tenantId)).limit(1);
-  return { autoFormSince: iso(r?.autoFormSince ?? null), autoInsurerSince: iso(r?.autoInsurerSince ?? null), linkDays: r?.linkDays ?? 30, forms: (r?.forms ?? {}) as FormChanges };
+  return { autoFormSince: iso(r?.autoFormSince ?? null), autoRemindSince: iso(r?.autoRemindSince ?? null), autoInsurerSince: iso(r?.autoInsurerSince ?? null), linkDays: r?.linkDays ?? 30, forms: (r?.forms ?? {}) as FormChanges };
 }
 
-export async function saveIssuanceSettings(tx: Tx, s: SessionUser, v: { autoForm: boolean; autoInsurer: boolean; linkDays: number } | { form: { key: string; change: FormChange } }): Promise<void> {
+export async function saveIssuanceSettings(tx: Tx, s: SessionUser, v: { autoForm: boolean; autoRemind?: boolean; autoInsurer: boolean; linkDays: number } | { form: { key: string; change: FormChange } }): Promise<void> {
   const now = await loadIssuanceSettings(tx, s.tenantId), at = new Date();
   let set: Partial<typeof insuranceIssuanceSettings.$inferInsert>;
   if ("form" in v) {
@@ -68,7 +68,7 @@ export async function saveIssuanceSettings(tx: Tx, s: SessionUser, v: { autoForm
     set = { forms };
   } else {
     const since = (on: boolean, was: string | null) => (on ? (was ? new Date(was) : at) : null);
-    set = { autoFormSince: since(v.autoForm, now.autoFormSince), autoInsurerSince: since(v.autoInsurer, now.autoInsurerSince), linkDays: v.linkDays };
+    set = { autoFormSince: since(v.autoForm, now.autoFormSince), ...(v.autoRemind === undefined ? {} : { autoRemindSince: since(v.autoRemind, now.autoRemindSince) }), autoInsurerSince: since(v.autoInsurer, now.autoInsurerSince), linkDays: v.linkDays };
   }
   const row = { ...set, updatedBy: s.userId, updatedAt: at };
   await tx.insert(insuranceIssuanceSettings).values({ tenantId: s.tenantId, ...row }).onConflictDoUpdate({ target: insuranceIssuanceSettings.tenantId, set: row });

@@ -18,6 +18,10 @@ const row = (o: Partial<QuotationRow> = {}): QuotationRow => ({
 });
 
 describe("where a quotation stands", () => {
+  it("filters by the client's RM", () => {
+    const rows = [row({ rmId: "a" }), row({ rmId: "b" }), row()];
+    expect([filterQuotations(rows, { rm: ["a"] }, DAY), filterQuotations(rows, { rm: [] }, DAY)].map((x) => x.length)).toEqual([1, 3]);
+  });
   it("follows what the client has and decided", () => {
     const at = (o: Partial<QuotationRow>) => quotationStatus(row(o), DAY);
     expect([at({}), at({ sharedOn: DAY }), at({ stage: "gi_review" }), at({ sharedOn: DAY, validTill: DAY }), at({ sharedOn: DAY, validTill: "2026-12-30" })])

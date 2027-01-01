@@ -203,6 +203,7 @@ function profileOf(c: Ctx, i: Row, blocks: ReportBlock[], sub: "h2" | "h3") {
     items: [
       ...(c.multi ? ([["Client type", clientTypeLabel(i.investorCategory)], ["PAN", show.pan ? txt(i.pan).replace(/^NOPAN:.*/, "") : ""], ["Status", label(i.status)]] as [string, string][]) : []),
       ["Name as per PAN", txt(i.nameAsPerPan)],
+      ["GSTIN", show.pan ? txt(td.gstin) : ""],
       ["Date of birth", show.dob ? d(i.dob) : ""],
       ["Gender", i.gender === "M" ? "Male" : i.gender === "F" ? "Female" : i.gender === "O" ? "Other" : ""],
       ["Occupation", label(i.occupation)],

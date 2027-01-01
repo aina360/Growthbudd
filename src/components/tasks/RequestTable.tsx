@@ -101,7 +101,7 @@ export function RequestTable({
     ...offered,
     ...[...new Set(lines.map((l) => l.requestKey))].map((k) => REQUEST_TYPE_BY_KEY[k]).filter((r): r is RequestType => !!r && !offered.some((o) => o.key === r.key)),
   ];
-  const searchable = (ownList && category === "non_financial") || (extraFinancial && category === "financial");
+  const searchable = (ownList && category === "non_financial") || (extraFinancial && category === "financial") || category === "equity";
   // A redemption, a SIP stop … picks from what the row's member already has.
   const held = useHeldSchemes(lines.filter((l) => heldKindOf(l.requestKey)).map((l) => l.investorId || defaultMember));
 
@@ -185,7 +185,7 @@ export function RequestTable({
         <div className="text-xs font-medium">
           Requests <span className="text-destructive">*</span>
           <span className="ml-1.5 font-normal text-muted-foreground">
-            · one row per {category === "financial" ? "transaction" : category === "insurance" ? "insurance request" : "service request"}
+            · one row per {category === "financial" ? "transaction" : category === "insurance" ? "insurance request" : category === "equity" ? "equity request" : "service request"}
             {family ? ", for anyone in the family" : ""}
           </span>
         </div>
