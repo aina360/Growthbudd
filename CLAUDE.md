@@ -2145,8 +2145,12 @@ firms with a signed-in phone.
 - **Never an insert that skips the bell to reach a phone**: write the
   notification, the worker does the rest. Text is scrubbed (`lib/push/scrub.ts`).
 - **Android needs the store build with Firebase (1.9.2 on)**; that build also
-  carries the sounds and channels `pushMessage` (`lib/push/expo.ts`) names.
+  carries the sound and channels `pushMessage` (`lib/push/expo.ts`) names.
   Older installs are sent the phone's default sound and no channel.
+- **One sound, the firm's** (`mobile/assets/sounds/aina_alert.wav`). An iPhone
+  installed before 1.9.2 gets it from the app update, in the app's own
+  Library/Sounds, and then registers as "1.9.1+sound". A new sound needs a new
+  file name: a phone keeps the one it has.
 
 ## RFQs — quotes from insurers
 

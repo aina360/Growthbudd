@@ -27,7 +27,7 @@ export type PushPayload = {
   body?: string;
   /** Arbitrary data delivered to the app; we use `{ url }` for tap deep-links. */
   data?: Record<string, unknown>;
-  /** "message" = team chat. Each kind has its own sound (and, on Android, its own switch in the phone's settings). */
+  /** "message" = team chat. On Android each kind has its own switch in the phone's settings. */
   kind?: "message" | "alert";
   /** Shown without a sound. */
   quiet?: boolean;
@@ -37,17 +37,20 @@ export type PushPayload = {
 
 type DeviceRow = { id: string; expo_push_token: string; platform: string; app_version: string | null };
 
-/** The app version that carries our own sounds and creates the channels below (mobile/src/lib/push.ts). */
+/** The app version that carries our own sound and creates the channels below (mobile/src/lib/push.ts). */
 const OWN_SOUNDS_FROM = [1, 9, 2];
 function hasOwnSounds(version: string | null): boolean {
   const v = (version ?? "").split(".").map((n) => parseInt(n, 10) || 0);
   for (let i = 0; i < 3; i++) if ((v[i] ?? 0) !== OWN_SOUNDS_FROM[i]) return (v[i] ?? 0) > OWN_SOUNDS_FROM[i];
   return true;
 }
+/** The firm's sound (2027-01-01). An iPhone installed before that version may hold it too, and says so: "1.9.1+sound". */
+const OWN_SOUND = "aina_alert.wav";
 
 /** What Expo is asked to show on one phone. Pure. */
 export function pushMessage(d: Pick<DeviceRow, "expo_push_token" | "platform" | "app_version">, payload: PushPayload) {
-  const own = hasOwnSounds(d.app_version);
+  const installed = hasOwnSounds(d.app_version);
+  const own = installed || (d.platform === "ios" && !!d.app_version?.endsWith("+sound"));
   const message = payload.kind === "message";
   return {
     to: d.expo_push_token,
@@ -56,14 +59,14 @@ export function pushMessage(d: Pick<DeviceRow, "expo_push_token" | "platform" | 
     title: pushSafeText(payload.title),
     body: pushSafeText(payload.body),
     data: pushSafeData(payload.data as Record<string, unknown> | undefined),
-    sound: payload.quiet ? null : own ? (message ? "aina_message.wav" : "aina_alert.wav") : "default",
+    sound: payload.quiet ? null : own ? OWN_SOUND : "default",
     // Wakes a sleeping Android phone; a message a day old is no longer news.
     priority: "high",
     ttl: 86_400,
     interruptionLevel: payload.quiet ? "passive" : "active",
     ...(payload.threadId ? { threadId: payload.threadId } : {}),
     // Android shows nothing on a channel the app has not made, so only an app that makes them is told one.
-    ...(d.platform === "android" && own ? { channelId: payload.quiet ? "quiet" : message ? "messages" : "alerts" } : {}),
+    ...(d.platform === "android" && installed ? { channelId: payload.quiet ? "quiet" : message ? "messages" : "alerts" } : {}),
   };
 }
 

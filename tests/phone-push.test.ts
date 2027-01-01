@@ -5,14 +5,17 @@ import { pushMessage } from "@/lib/push/expo";
 
 const phone = (platform: string, app_version: string | null) => ({ expo_push_token: "T", platform, app_version });
 
-it("gives each kind its sound, and a channel only to an Android app that has it", () => {
+it("names the firm's sound to a phone that has it, and a channel only to an Android app that has it", () => {
   const msg = { title: "Asha", body: "PAN ABCDE1234F", kind: "message" as const, threadId: "r1" };
   expect(pushMessage(phone("ios", "1.9.1"), msg)).toMatchObject({ sound: "default", priority: "high", interruptionLevel: "active", threadId: "r1", body: "PAN PAN •••" });
   expect(pushMessage(phone("ios", "1.9.1"), msg)).not.toHaveProperty("channelId");
   expect(pushMessage(phone("android", "1.9.1"), msg)).not.toHaveProperty("channelId");
-  expect(pushMessage(phone("android", "1.9.2"), msg)).toMatchObject({ sound: "aina_message.wav", channelId: "messages" });
+  expect(pushMessage(phone("android", "1.9.2"), msg)).toMatchObject({ sound: "aina_alert.wav", channelId: "messages" });
   expect(pushMessage(phone("android", "1.10.0"), { title: "Task" })).toMatchObject({ sound: "aina_alert.wav", channelId: "alerts" });
-  expect(pushMessage(phone("ios", "2.0.0"), msg)).toMatchObject({ sound: "aina_message.wav" });
+  expect(pushMessage(phone("ios", "2.0.0"), msg)).toMatchObject({ sound: "aina_alert.wav" });
+  expect(pushMessage(phone("ios", "1.9.1+sound"), msg)).toMatchObject({ sound: "aina_alert.wav" });
+  expect(pushMessage(phone("ios", "1.9.1+sound"), { title: "x", quiet: true }).sound).toBeNull();
+  expect(pushMessage(phone("android", "1.9.1+sound"), msg)).toMatchObject({ sound: "default" });
   expect(pushMessage(phone("ios", null), msg).sound).toBe("default");
 });
 
