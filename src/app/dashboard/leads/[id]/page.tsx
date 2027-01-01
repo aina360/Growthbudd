@@ -17,14 +17,14 @@ import {
 import { withTenant } from "@/db/client";
 import { users, tasks, communications, riskProfileResponses, proposals, activities, reviewMeetings } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
-import { canViewAllLeads, isLeadBranchScoped, loadViewableLead } from "@/lib/leads/access";
+import { canEditAllLeads, canViewAllLeads, isLeadBranchScoped, loadViewableLead } from "@/lib/leads/access";
 import { formatDate, formatRelative, formatPhone } from "@/lib/utils";
 import { formatDueIn, formatMoney } from "@/lib/format";
 import { fromActivities, fromCommunications, fromLeadNotes, fromMeetings, fromTasks, mergeTimeline } from "@/lib/timeline";
 import { Stat } from "@/components/dashboards/DashboardShared";
 import { LeadActions } from "@/components/leads/LeadActions";
 import { LeadEditAssign } from "@/components/leads/LeadEditAssign";
-import { LEAD_ASSIGN_FLAG } from "@/lib/leads/assign-rule";
+import { LEAD_ASSIGN_FLAG, mayChangeLeadOwner } from "@/lib/leads/assign-rule";
 import { SendTemplateButtons } from "@/components/comms/SendTemplateButtons";
 import { EmailRelatedList } from "@/components/comms/EmailRelatedList";
 import { can } from "@/lib/auth/rbac";
@@ -414,7 +414,10 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           last changed it. */}
       <RelatedListSection moduleKey="leads-detail" sectionKey="edit_panel">
         <div className="space-y-3">
-          <LeadEditPanel lead={JSON.parse(JSON.stringify(l))} />
+          <LeadEditPanel lead={JSON.parse(JSON.stringify(l))} ownerName={data.owner?.name ?? null}
+            canReassign={mayChangeLeadOwner({ editsAll: canEditAllLeads(session), editsOwn: can(session.roles, "lead.edit.assigned", session.permissions), flag: flags?.[LEAD_ASSIGN_FLAG] === true })}
+            keepsLead={canViewAllLeads(session) && !isLeadBranchScoped(session)}
+          />
           <RecordProvenance
             entityType="lead"
             entityId={l.id}

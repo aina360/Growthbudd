@@ -23,6 +23,7 @@ import { loadViewableClaim } from "@/lib/insurance/register-access";
 import { formatDate, formatINR } from "@/lib/utils";
 import { claimTatDays, claimAgeDays, OPEN_CLAIM_STATUSES } from "@/lib/insurance/claim-status";
 import { ClaimDocuments } from "@/components/insurance/ClaimDocuments";
+import { zohoFilesOfClaim } from "@/lib/insurance/policy-care/zoho-files";
 import { claimDetailLines } from "@/lib/insurance/extra-fields";
 import { insuranceExtraFieldsOn } from "@/lib/insurance/extra-fields-server";
 import { segmentOfType, withSegment } from "@/lib/insurance/segment";
@@ -76,11 +77,11 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
     const rm = c.rmId
       ? (await tx.select({ name: users.name }).from(users).where(eq(users.id, c.rmId)).limit(1))[0]
       : null;
-    return { c, inv, policy, rmName: rm?.name ?? null };
+    return { c, inv, policy, rmName: rm?.name ?? null, zoho: seesClaimPapers(session) ? await zohoFilesOfClaim(tx, c) : [] };
   });
 
   if (!data) notFound();
-  const { c, inv, policy, rmName } = data;
+  const { c, inv, policy, rmName, zoho } = data;
   // The claim process (insuranceClaimProcess): route, steps, queries, bill sheet, details by kind.
   const work = (await claimProcessEnabled(session))
     ? await withTenant(session.tenantId, (tx) => loadClaimProcess(tx, session, id), { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles })
@@ -336,6 +337,7 @@ export default async function ClaimDetailPage({ params }: { params: Promise<{ id
           fileId: d.fileId,
           size: d.size,
         }))}
+        zoho={work ? zoho : []}
         uploads={!!work}
         canWrite={!work || work.canWrite}
         claimType={c.claimType ?? undefined}

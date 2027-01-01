@@ -54,16 +54,19 @@ describe("the work steps on every task (taskAllWorkStatus)", () => {
     expect(workScopeOf({ taskFinancialWorkStatus: true })).toBe("financial");
     expect(workScopeOf({ taskFinancialWorkStatus: true, taskAllWorkStatus: true })).toBe("all");
   });
-  it("adds the six beside the plain statuses, and leaves a Financial task's box alone", () => {
-    expect(labels(task())).toEqual(["Open", "In Progress", "Blocked", "Completed", "Cancelled", ...ADDED]);
+  it("adds the six in place of In Progress and Blocked, and leaves a Financial task's box alone", () => {
+    expect(labels(task())).toEqual(["Open", "Completed", "Cancelled", ...ADDED]);
     expect(labels(money())).toEqual(statusBoxOf(money(), "financial").options.map((o) => o.label));
   });
   it("reads a step only while the task's status is the step's own", () => {
     const value = (status: string, meta: Record<string, unknown>) => statusBoxOf(task({ status, meta }), "all").value;
     expect(value("in_progress", { workStatus: "link_sent" })).toBe("link_sent");
     expect(value("blocked", { workStatus: "link_sent" })).toBe("blocked");
+    // In Progress is In Process here; Blocked shows only where it already stands.
+    expect(value("in_progress", {})).toBe("in_process");
+    expect(labels(task({ status: "blocked" }))).toContain("Blocked");
     expect(value("completed", { workStatus: "link_sent" })).toBe("completed");
-    expect(value("in_progress", { workStatus: "", zohoStatus: "Link Sent" })).toBe("in_progress");
+    expect(value("in_progress", { workStatus: "", zohoStatus: "Link Sent" })).toBe("in_process");
     expect(value("in_progress", { zohoStatus: "Link Sent" })).toBe("link_sent");
   });
   it("takes the step off when a plain status is picked over it", () => {
