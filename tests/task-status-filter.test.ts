@@ -3,10 +3,14 @@ import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { compileToSql } from "@/lib/filter/compiler";
 import { statusBoxOf } from "@/lib/tasks/status-choices";
-import { TASK_STATUS_FILTER_OPTIONS, TASK_STEP_VALUES, taskStatusMatchSql } from "@/lib/tasks/status-filter";
+import { TASK_STATUS_FILTER_OPTIONS, TASK_STEP_VALUES, boardStatusLabel, taskStatusMatchSql } from "@/lib/tasks/status-filter";
 
 const is = (op: "in" | "not_in", value: string[]) =>
   compileToSql({ type: "group", op: "AND", children: [{ type: "predicate", field: { kind: "attr", path: "status" }, op, value }] } as never, "task");
+
+it("the board's columns say what the Status box says", () => {
+  expect(["open", "in_progress", "blocked", "completed", "cancelled"].map(boardStatusLabel)).toEqual(["Started", "In Process", "Blocked", "Completed", "Cancelled"]);
+});
 
 describe("the filter's choices", () => {
   it("are the Status box's, with no Pending, Open, In Progress or Blocked", () => {
