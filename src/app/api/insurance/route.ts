@@ -25,6 +25,7 @@ import {
   POLICY_STATUSES,
   PREMIUM_FREQUENCIES,
 } from "@/db/schema";
+import { assertOwnType } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -89,7 +90,7 @@ export async function GET() {
     const rows = await withTenant(session.tenantId, async (tx) =>
       tx.select().from(insurancePolicies)
         // + the client's scope (firm switch / customised "assigned only" / branch).
-        .where(and(scope, await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`)))
+        .where(and(scope, await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`, sql`${insurancePolicies.policyType}`)))
         .orderBy(desc(insurancePolicies.createdAt)).limit(500)
     );
     return NextResponse.json({ policies: rows.map((p) => policyForViewer(session, p)) });
@@ -111,6 +112,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const body = parse.data;
+    assertOwnType(session, body.policyType);
     const id = uuid();
     /** The policy this one turned out to renew, for the form to say. */
     let renewed: string | null = null;

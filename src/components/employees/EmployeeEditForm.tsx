@@ -78,6 +78,7 @@ export type EmployeeFormValues = {
   phone: string;
   roles: string[];
   department: string | null;
+  insuranceLine: string | null;
   joiningDate: string | null;
   reportingManagerId: string | null;
   branchId: string | null;
@@ -117,6 +118,7 @@ export function EmployeeEditForm({
   tenantNavKeys = [],
   hiddenCapabilities = [],
   insuranceDesk = false,
+  insuranceLines = false,
   canManage = true,
   isSelf = false,
 }: {
@@ -132,6 +134,8 @@ export function EmployeeEditForm({
   tenantNavKeys?: string[];
   /** The firm's insurance team works as its own desk (lib/auth/insurance-desk.ts). */
   insuranceDesk?: boolean;
+  /** A person here can be on Personal or Commercial Lines only (lib/insurance/staff-line.ts). */
+  insuranceLines?: boolean;
   /** Permissions this firm does not have (a one-firm feature), so they are not offered. */
   hiddenCapabilities?: string[];
   docs?: any[];
@@ -359,6 +363,7 @@ export function EmployeeEditForm({
           permissions: customActive ? (v.permissions || []) : null,
           enabledModules: moduleAccessActive && !isOwnerRole ? (v.enabledModules || []) : null,
           department: v.department || null,
+          ...(insuranceLines ? { insuranceLine: v.insuranceLine || null } : {}),
           joiningDate: v.joiningDate || null,
           reportingManagerId: v.reportingManagerId || null,
           branchId: v.branchId || null,
@@ -765,6 +770,15 @@ export function EmployeeEditForm({
                 ))}
               </SelectField>
             </Field>
+            {insuranceLines && !isOwnerRole && (
+              <Field label="Insurance line">
+                <SelectField value={v.insuranceLine ?? ""} onChange={(e) => update("insuranceLine", e.target.value || null)} size="sm" className="w-full">
+                  <option value="">Both</option>
+                  <option value="personal">Personal Lines</option>
+                  <option value="commercial">Commercial Lines</option>
+                </SelectField>
+              </Field>
+            )}
             <Field label="Joining Date">
               <DateField
                 value={v.joiningDate ?? ""}

@@ -192,7 +192,7 @@ export async function searchPolicies(tx: Tx, session: SessionUser, by: { q: stri
   const rows = (await tx.execute(sql`
     SELECT p.id, p.policy_number, p.insurer, p.plan_name, p.policy_type, p.annual_premium, p.premium_frequency, p.details, i.name AS holder
       FROM insurance_policies p LEFT JOIN investors i ON i.id = p.investor_id
-     WHERE p.tenant_id = ${session.tenantId}::uuid AND ${own} AND ${await insuranceClientScopeSql(tx, session, sql`p.investor_id`)} AND ${match}
+     WHERE p.tenant_id = ${session.tenantId}::uuid AND ${own} AND ${await insuranceClientScopeSql(tx, session, sql`p.investor_id`, sql`p.policy_type`)} AND ${match}
      ORDER BY p.created_at DESC, p.id LIMIT 20
   `)).rows as ChoiceRow[];
   return rows.map(asChoice);

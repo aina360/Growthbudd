@@ -27,6 +27,7 @@ import { cleanDetails, cleanTerms, productOfType } from "./form";
 import { AFTER_CHOICE } from "./list-core";
 import { istToday } from "./renewal-core";
 import { audit, carryQuotes, fail, loadRfq, need, nextNo, quotableOpportunity, renewalLink, scope, sideOf } from "./service";
+import { assertOwnType, ownTypeSql } from "../staff-line";
 
 const EDIT_CLIENT = ["investor.edit.all", "investor.edit.assigned"] as const;
 const text = (n: number | null | undefined) => (n ? String(n) : null);
@@ -66,6 +67,7 @@ export async function followShared(tx: Tx, s: SessionUser, opp: ClientOpportunit
 
 async function saveDirect(tx: Tx, s: SessionUser, opp: ClientOpportunity, input: DirectInput): Promise<void> {
   if (!typesFor(sideOf(opp)).some(([k]) => k === input.policyType)) throw fail("Life and general insurance need separate quotations. Pick a category of the same kind.");
+  assertOwnType(s, input.policyType);
   const twice = repeated(input.options);
   if (twice) throw fail(`${twice} is there twice. Keep one quote for each insurer.`);
   if (input.validTill && input.validTill < istToday()) throw fail("Pick a valid-until date from today on.");
@@ -223,7 +225,7 @@ export async function offerableRfqs(tx: Tx, s: SessionUser): Promise<OfferableRf
       JOIN LATERAL (
         SELECT jsonb_agg(jsonb_build_object('id', q.id, 'insurer', q.insurer, 'plan', q.plan, 'premium', q.premium, 'recommended', q.recommended, 'offered', q.offered) ORDER BY q.premium, q.insurer) AS quotes
           FROM insurance_rfq_quotes q WHERE q.tenant_id = r.tenant_id AND q.rfq_id = r.id AND q.status = 'quoted' AND q.premium > 0) x ON x.quotes IS NOT NULL
-     WHERE r.tenant_id = ${s.tenantId}::uuid AND NOT r.direct AND r.shared_at IS NULL AND o.status = 'open' AND i.deleted_at IS NULL AND ${visible}
+     WHERE r.tenant_id = ${s.tenantId}::uuid AND NOT r.direct AND r.shared_at IS NULL AND o.status = 'open' AND i.deleted_at IS NULL AND ${visible} AND ${ownTypeSql(s, sql`r.policy_type`)}
        AND COALESCE(bi.current_stage_key, 'identified') NOT IN (${sql.join(GIVEN.map((k) => sql`${k}`), sql`, `)})
      ORDER BY r.created_at DESC LIMIT 300`)).rows as Array<Record<string, any>>;
   return rows.map((r) => ({

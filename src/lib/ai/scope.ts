@@ -17,12 +17,15 @@ import { investorScopeSql, canViewAllInvestors } from "@/lib/investors/access";
 import { isClientBranchScoped, leadScopeSql } from "@/lib/leads/access";
 import { taskScopeSql } from "@/lib/tasks/scope";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
+import { ownTypeSql } from "@/lib/insurance/staff-line";
 
 export type AiScope = {
   /** investors visible, for the table aliased `investors` (unaliased) or `i`. */
   inv: (alias: "investors" | "i") => SQL;
   /** the client id in `col` is visible (sips / policies / business entries …). */
   clientOf: (col: string) => SQL;
+  /** policies on the viewer's own insurance line, by the policy_type column. */
+  ownPolicy: (col: string) => SQL;
   /** leads visible, for `leads` (unaliased). */
   leads: SQL;
   /** tasks visible, for `tasks` (unaliased) or `t`. */
@@ -37,7 +40,7 @@ const TRUE = sql`TRUE`;
 
 export async function buildAiScope(tx: any, session?: SessionUser): Promise<AiScope> {
   if (!session) {
-    return { inv: () => TRUE, clientOf: () => TRUE, leads: TRUE, task: () => TRUE, meeting: () => TRUE, firmWide: true };
+    return { inv: () => TRUE, clientOf: () => TRUE, ownPolicy: () => TRUE, leads: TRUE, task: () => TRUE, meeting: () => TRUE, firmWide: true };
   }
   const cap = (c: Parameters<typeof can>[1]) => can(session.roles, c, session.permissions);
   const invAllowed = cap("investor.view.all") || cap("investor.view.assigned");
@@ -59,6 +62,7 @@ export async function buildAiScope(tx: any, session?: SessionUser): Promise<AiSc
   return {
     inv: (a) => invAlias[a],
     clientOf: (col) => sql`EXISTS (SELECT 1 FROM investors ais_i WHERE ais_i.id = ${sql.raw(col)} AND ${clientScope})`,
+    ownPolicy: (col) => ownTypeSql(session, sql.raw(col)),
     leads,
     task: (a) => taskAlias[a],
     meeting: (a) => meetingAlias[a],

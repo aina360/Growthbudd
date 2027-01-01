@@ -20,6 +20,8 @@ import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
 import { POLICY_CARE_FLAG, productFromText } from "@/lib/insurance/policy-care/core";
 import { byName, clientIn, dueIn, frequencyIn, statusIn } from "@/lib/insurance/policy-care/import-core";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
+import { lineOfType } from "@/lib/insurance/line-filter";
+import { lineProblem } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -114,7 +116,7 @@ export async function POST(req: NextRequest) {
 
     await withTenant(session.tenantId, async (tx) => {
       // Only clients in the importer's book can be matched by PAN.
-      const clientScope = await insuranceClientScopeSql(tx, session, sql`investors.id`);
+      const clientScope = await insuranceClientScopeSql(tx, session, sql`investors.id`, null);
       // Rows without a PAN find their client by name (and mobile).
       const known = careFirm && reverse.holderName ? byName(((await tx.execute(sql`
         SELECT id, name, phone, whatsapp_phone FROM investors WHERE tenant_id = ${session.tenantId}::uuid AND deleted_at IS NULL AND merged_into_id IS NULL AND ${clientScope}`)).rows as Array<{ id: string; name: string; phone: string | null; whatsapp_phone: string | null }>)
@@ -185,6 +187,8 @@ export async function POST(req: NextRequest) {
         }
 
         const type = normType(pick(row, reverse.policyType)), ends = dateOrNull(pick(row, reverse.maturityDate));
+        const notMine = lineProblem(session, lineOfType(type));
+        if (notMine) { errors.push({ rowIndex: i, error: notMine }); continue; }
         let due = dateOrNull(pick(row, reverse.nextPremiumDueDate)), frequency: string | null = normFreq(pick(row, reverse.premiumFrequency)), status: string | null = normStatus(pick(row, reverse.status));
         if (careFirm) {
           due = dueIn(type, due, ends);

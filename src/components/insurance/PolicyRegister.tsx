@@ -61,6 +61,7 @@ import { seesWholeInsuranceBook } from "@/lib/dashboard/insurance/access";
 import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
 import { eachPeriod, installmentOf } from "@/lib/insurance/premium";
 import { cleanIds, clientRecordWhere, hasClientFilter, listClientScope, uuidList } from "@/lib/metrics";
+import { staffLine, worksOnType } from "@/lib/insurance/staff-line";
 
 // The policy form's labels, commercial lines included (lib/insurance/book.ts).
 const TYPE_LABEL: Record<string, string> = POLICY_TYPE_LABEL;
@@ -120,6 +121,8 @@ export async function PolicyRegister({
   segment: Segment | null;
 }) {
   const session = await requireSession();
+  // Someone on one insurance line sees that line only, so there is no line to choose.
+  const own = staffLine(session);
   // The Insurance folder names this page "Insurance Policies" in the menu.
   const license = await loadTenantLicense(session.tenantId, session.roles);
   const insuranceFolder = license.featureFlags?.[INSURANCE_FOLDER_FLAG] === true;
@@ -147,10 +150,10 @@ export async function PolicyRegister({
   const endLabel = general ? "Expiry" : "Maturity";
   const dueLabel = general ? "Renewal due" : "Next due";
   const typeOptions = Object.entries(POLICY_TYPE_LABEL)
-    .filter(([value]) => !side || segmentOfType(value) === side)
+    .filter(([value]) => (!side || segmentOfType(value) === side) && worksOnType(session, value))
     .map(([value, label]) => ({ value, label }));
   const groupOptions = PRODUCT_GROUPS
-    .filter((g) => !side || segmentOfType(g.types[0]) === side)
+    .filter((g) => (!side || segmentOfType(g.types[0]) === side) && worksOnType(session, g.types[0]))
     .map((g) => ({ value: g.key, label: g.label }));
   const q = (sp.q ?? "").trim();
   const typeFilter = (sp.type ?? "").split(",").filter(Boolean);
@@ -159,7 +162,7 @@ export async function PolicyRegister({
   // Drill-down params from the Insurance Business Command Centre — the same
   // definitions (lib/insurance/book.ts), so the rows are the tile's rows.
   const cc = {
-    line: parseLine(sp.line),
+    line: own ? null : parseLine(sp.line),
     groups: (sp.grp ?? "").split(",").filter((g) => PRODUCT_GROUPS.some((x) => x.key === g)),
     nature: sp.nature === "new" || sp.nature === "renewal" ? sp.nature : null,
     // branch / owner — one id or several, comma-separated: the system
@@ -213,8 +216,8 @@ export async function PolicyRegister({
     if (!seesAll) filters.push(sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`);
     // And only policies whose client is in the viewer's client scope (firm
     // switch / customised "assigned only" / branch lock).
-    filters.push(await insuranceClientScopeSql(tx, session, sql`p.investor_id`));
-    const bareClientScope = await insuranceClientScopeSql(tx, session, sql`insurance_policies.investor_id`);
+    filters.push(await insuranceClientScopeSql(tx, session, sql`p.investor_id`, sql`p.policy_type`));
+    const bareClientScope = await insuranceClientScopeSql(tx, session, sql`insurance_policies.investor_id`, sql`insurance_policies.policy_type`);
     // The same book for the headline stats and the status chips, so "All" is
     // the unfiltered list's row count.
     const bareScope = sql` WHERE tenant_id = ${session.tenantId}::uuid
@@ -529,7 +532,7 @@ export async function PolicyRegister({
             { value: "life", label: "Life", count: total(ofLine.filter((k) => k.side === "life")), tone: "violet" },
             { value: "general", label: "General", count: total(ofLine.filter((k) => k.side === "general")), tone: "violet" },
           ]} />
-          <StatusChips basePath={basePath} paramKey="line" current={cc.line ?? ""} params={kindParams} chips={lineChips(ofSide)} />
+          {!own && <StatusChips basePath={basePath} paramKey="line" current={cc.line ?? ""} params={kindParams} chips={lineChips(ofSide)} />}
         </div>
       )}
       {typeChips.length > 2 && (
@@ -593,11 +596,11 @@ export async function PolicyRegister({
           },
           { type: "multi", key: "grp", label: care ? "Product group" : "Product", options: groupOptions },
           ...(care ? [
-            { type: "multi" as const, key: "prod", label: "Product", options: PRODUCTS.filter((x) => !side || segmentOfType(x.type) === side).map((x) => ({ value: x.label, label: x.label })) },
+            { type: "multi" as const, key: "prod", label: "Product", options: PRODUCTS.filter((x) => (!side || segmentOfType(x.type) === side) && worksOnType(session, x.type)).map((x) => ({ value: x.label, label: x.label })) },
             { type: "select" as const, key: "keep", label: "Renewal", options: [{ value: "renews", label: "Renews with us" }, { value: "not_renewed", label: "Not renewed" }, { value: "not_with_us", label: "Not with us" }] },
           ] : []),
           // Every life product is Personal Lines, so the choice means nothing there.
-          ...(segment === "life" ? [] : [{ type: "select" as const, key: "line", label: "Line", options: [{ value: "personal", label: "Personal Lines" }, { value: "commercial", label: "Commercial Lines" }] }]),
+          ...(segment === "life" || own ? [] : [{ type: "select" as const, key: "line", label: "Line", options: [{ value: "personal", label: "Personal Lines" }, { value: "commercial", label: "Commercial Lines" }] }]),
           { type: "select", key: "nature", label: "New / renewal", options: [{ value: "new", label: "New business" }, { value: "renewal", label: "Renewal" }] },
           ...(data.insurers.length ? [{ type: "select" as const, key: "insurer", label: "Insurer", options: data.insurers.map((v) => ({ value: v, label: v })) }] : []),
           dateRangeFilter("booked", "Booked on"),

@@ -16,6 +16,10 @@
  * Both apply only under the data wall (`dataWallApplies`). Without it a
  * policy or claim is visible as it was before — the routes that always had an
  * own-book check (policy GET, renew) keep theirs.
+ *
+ *  3. The person's insurance line (staff-line.ts): someone on Personal Lines
+ *     does not see Commercial Lines records, nor the other way round. It is
+ *     part of both scope conditions here, wall or no wall.
  */
 
 import { and, eq, sql, type SQL } from "drizzle-orm";
@@ -25,6 +29,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { clientScopeNarrows, dataWallApplies, investorScopeSql } from "@/lib/investors/access";
 import { isBranchScoped } from "@/lib/leads/access";
+import { ownClaimSql, ownTypeSql } from "./staff-line";
 
 /** The register's "manager" test (rule 1 off): firm-wide client access, or the Insurance Head's grant of the whole insurance book. */
 export function registerSeesAll(session: SessionUser) {
@@ -33,9 +38,15 @@ export function registerSeesAll(session: SessionUser) {
 
 /**
  * Rule 2 as an SQL condition: the client whose id is `investorIdSql` (a column
- * reference such as sql`p.investor_id`) is in this session's client scope.
+ * reference such as sql`p.investor_id`) is in this session's client scope —
+ * and rule 3, on the policy's type column; null where the query has no policy.
  */
-export async function insuranceClientScopeSql(tx: any, session: SessionUser, investorIdSql: SQL): Promise<SQL> {
+export async function insuranceClientScopeSql(tx: any, session: SessionUser, investorIdSql: SQL, policyTypeSql: SQL | null): Promise<SQL> {
+  const client = await clientScopeSql(tx, session, investorIdSql);
+  return policyTypeSql && session.insuranceLine ? sql`(${client} AND ${ownTypeSql(session, policyTypeSql)})` : client;
+}
+
+async function clientScopeSql(tx: any, session: SessionUser, investorIdSql: SQL): Promise<SQL> {
   // `insurance.view.all` is the Insurance Head's explicit grant of the whole
   // insurance book; an owner who ticked it meant it.
   if (can(session.roles, "insurance.view.all", session.permissions)) return sql`TRUE`;
@@ -70,7 +81,7 @@ export async function loadViewablePolicy(tx: Tx, session: SessionUser, id: strin
       eq(insurancePolicies.id, id),
       eq(insurancePolicies.tenantId, session.tenantId),
       own,
-      await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`),
+      await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`, sql`${insurancePolicies.policyType}`),
     ))
     .limit(1);
   return row ?? null;
@@ -80,14 +91,16 @@ export async function loadViewablePolicy(tx: Tx, session: SessionUser, id: strin
  * Rule 2 for a CLAIM, whose client link is optional: a claim on a client is
  * visible when that client is; a claim not linked to any client is visible to
  * an unrestricted viewer, and to a restricted one only when they own it.
- * `investorIdSql` / `rmIdSql` are column references (e.g. sql`c.investor_id`).
+ * `alias` is the claims table's name in the query. Rule 3 applies too.
  */
-export async function claimClientScopeSql(tx: any, session: SessionUser, investorIdSql: SQL, rmIdSql: SQL): Promise<SQL> {
-  const linked = await insuranceClientScopeSql(tx, session, investorIdSql);
+export async function claimClientScopeSql(tx: any, session: SessionUser, alias: string): Promise<SQL> {
+  const investorIdSql = sql.raw(`${alias}.investor_id`), rmIdSql = sql.raw(`${alias}.rm_id`);
+  const linked = await clientScopeSql(tx, session, investorIdSql);
   const unrestricted = can(session.roles, "insurance.view.all", session.permissions)
     || !(await clientScopeNarrows(tx, session));
   const unlinked = unrestricted ? sql`TRUE` : sql`${rmIdSql} = ${session.userId}::uuid`;
-  return sql`((${investorIdSql} IS NOT NULL AND ${linked}) OR (${investorIdSql} IS NULL AND ${unlinked}))`;
+  const client = sql`((${investorIdSql} IS NOT NULL AND ${linked}) OR (${investorIdSql} IS NULL AND ${unlinked}))`;
+  return session.insuranceLine ? sql`(${client} AND ${ownClaimSql(session, alias, session.tenantId)})` : client;
 }
 
 /** One claim, or null when missing or out of the viewer's client scope (→ 404). */
@@ -98,7 +111,7 @@ export async function loadViewableClaim(tx: Tx, session: SessionUser, id: string
     .where(and(
       eq(insuranceClaims.id, id),
       eq(insuranceClaims.tenantId, session.tenantId),
-      await claimClientScopeSql(tx, session, sql`${insuranceClaims.investorId}`, sql`${insuranceClaims.rmId}`),
+      await claimClientScopeSql(tx, session, "insurance_claims"),
     ))
     .limit(1);
   return row ?? null;

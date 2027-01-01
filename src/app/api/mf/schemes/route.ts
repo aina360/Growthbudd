@@ -15,6 +15,8 @@ import { indiaToday, type NfoInfo } from "@/lib/mf/nfo-core";
  *   nfo=1 (with source=master) — also the new fund offers open on AMFI today
  *     (nfo_schemes, lib/mf/nfo-feed.ts), after the master's rows. An NFO has
  *     no scheme code yet: it comes back with `nfo` set and code "nfo:<id>".
+ *   sif=1 (with source=master) — only the SIF strategies (codes "SIF-120",
+ *     lib/schemes/sif.ts): what a SIF task row searches.
  *   source=universe — the whole AMFI universe. Only the Scheme Master page uses
  *     it, to ADD a scheme to the master.
  */
@@ -71,6 +73,7 @@ export async function GET(req: NextRequest) {
     const limit = Math.min(50, Math.max(1, Number(searchParams.get("limit")) || 20));
     const source = searchParams.get("source") === "universe" ? "universe" : "master";
     const amc = (searchParams.get("amc") ?? "").trim();
+    const sifOnly = searchParams.get("sif") === "1";
     // plan=regular: only Regular plans (a proposal recommends the plan the
     // distributor is paid on). Direct is the Scheme Master's Plan, else a
     // "Direct" in the AMFI scheme name; a scheme neither marks stays.
@@ -112,6 +115,7 @@ export async function GET(req: NextRequest) {
 
       const conds = [sql`s.tenant_id = ${session.tenantId}::uuid`, sql`s.is_active`, sql`COALESCE(s.is_closed, false) = false`];
       if (amc) conds.push(sql`s.amc_code = ${amc}`);
+      if (sifOnly) conds.push(sql`s.scheme_code LIKE 'SIF-%'`);
       if (regularOnly) {
         conds.push(sql`COALESCE(s.plan, '') <> 'direct'`);
         conds.push(sql`(s.plan = 'regular' OR s.scheme_name !~* ${DIRECT_IN_NAME})`);

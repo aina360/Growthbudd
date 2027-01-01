@@ -25,7 +25,7 @@ type Opt = { value: string; label: string };
 const KEYS = ["line", "grp", "ctyp", "cst", "mode", "branch", "rm", "own", "insurer", "val", "pw", "doc", "age", "out", "act"] as const;
 
 export function ClaimFilters({
-  branches, staff, groups, insurers, statuses, types, modes, bands, pendingWith, ages, resetHref, active,
+  branches, staff, groups, insurers, statuses, types, modes, bands, pendingWith, ages, resetHref, active, oneLine = false,
 }: {
   /** Null when the viewer is locked to one branch. */
   branches: Opt[] | null;
@@ -38,6 +38,8 @@ export function ClaimFilters({
   bands: Opt[];
   pendingWith: Opt[];
   ages: Opt[];
+  /** The viewer works on one line only: there is no line to choose. */
+  oneLine?: boolean;
   resetHref: string;
   active: boolean;
 }) {
@@ -65,7 +67,7 @@ export function ClaimFilters({
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg border border-border bg-secondary/60 p-0.5" role="group" aria-label="Business type">
+        {!oneLine && <div className="inline-flex rounded-lg border border-border bg-secondary/60 p-0.5" role="group" aria-label="Business type">
           {[{ key: "", label: "All claims" }, { key: "personal", label: "Personal Lines" }, { key: "commercial", label: "Commercial Lines" }].map((o) => {
             const on = val("line") === o.key;
             return (
@@ -76,7 +78,7 @@ export function ClaimFilters({
               </button>
             );
           })}
-        </div>
+        </div>}
         <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-controls="claim-filter-fields"
           className={cn(buttonClass("secondary", "sm"), "lg:hidden")}>
           <SlidersHorizontal className="size-3.5" aria-hidden /> {open ? "Hide filters" : "Filters"}{applied ? ` · ${applied}` : ""}

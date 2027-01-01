@@ -42,7 +42,7 @@ export default async function InsuranceCommissionPage({ searchParams }: { search
       ? sql``
       : sql` AND (sold_by_user_id = ${session.userId}::uuid OR investor_id IN (SELECT id FROM investors WHERE rm_id = ${session.userId}::uuid))`;
     // + only policies whose client is in the viewer's client scope.
-    const scope = sql`${ownScope} AND ${await insuranceClientScopeSql(tx, session, sql`insurance_policies.investor_id`)} AND ${segmentTypeSql(sql`policy_type`, segment)}`;
+    const scope = sql`${ownScope} AND ${await insuranceClientScopeSql(tx, session, sql`insurance_policies.investor_id`, sql`insurance_policies.policy_type`)} AND ${segmentTypeSql(sql`policy_type`, segment)}`;
     const totals = (await tx.execute(sql`
       SELECT
         COALESCE(SUM(commission_paisa::numeric), 0)::numeric AS recorded,
@@ -66,7 +66,7 @@ export default async function InsuranceCommissionPage({ searchParams }: { search
     // non-managers (matches the policy-book scope above).
     const entryOwn = seesAll ? sql`` : sql` AND recorded_by_user_id = ${session.userId}::uuid`;
     // An entry against a client only when that client is visible.
-    const entryScope = sql`${entryOwn} AND (insurance_commission_entries.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`insurance_commission_entries.investor_id`)})
+    const entryScope = sql`${entryOwn} AND (insurance_commission_entries.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`insurance_commission_entries.investor_id`, null)})
       AND ${commissionSegmentSql("insurance_commission_entries", segment)}`;
     const received = (await tx.execute(sql`
       SELECT COALESCE(SUM(net_amount::numeric), 0)::numeric AS net_total,
@@ -81,7 +81,7 @@ export default async function InsuranceCommissionPage({ searchParams }: { search
       LEFT JOIN investors i ON i.id = ce.investor_id
       LEFT JOIN users u ON u.id = ce.recorded_by_user_id
       WHERE ce.tenant_id = ${session.tenantId}::uuid${entryOwn}
-        AND (ce.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`ce.investor_id`)})
+        AND (ce.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`ce.investor_id`, null)})
         AND ${commissionSegmentSql("ce", segment)}
       ORDER BY ce.entry_date DESC, ce.created_at DESC LIMIT 200
     `)).rows as any[];

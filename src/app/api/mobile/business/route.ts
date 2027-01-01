@@ -7,6 +7,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 import { POST as createEntry } from "@/app/api/business-entries/route";
 import { POST as createPolicy } from "@/app/api/insurance/route";
 import { mobileSeesAll, mobileStepUp } from "@/lib/mobile/access";
+import { ownTypeSql } from "@/lib/insurance/staff-line";
 
 const Input = z.object({ investorId: z.string().uuid(), rmId: z.string().uuid(), product: z.enum(["sip", "lumpsum", "life", "health", "motor", "other"]),
   amount: z.number().positive().max(1e12), name: z.string().min(1).max(200), provider: z.string().min(1).max(120),
@@ -36,7 +37,7 @@ export async function GET(req: Request) {
           p.annual_premium AS amount, p.status, u.name AS rm, p.sold_by_user_id AS rm_id, 'policy' AS kind, p.created_at AS added FROM insurance_policies p
           JOIN investors i ON i.id = p.investor_id AND i.tenant_id = p.tenant_id
           LEFT JOIN users u ON u.id = p.sold_by_user_id AND u.tenant_id = p.tenant_id
-          WHERE p.tenant_id = ${s.tenantId}::uuid AND ${scope("p.sold_by_user_id")}
+          WHERE p.tenant_id = ${s.tenantId}::uuid AND ${scope("p.sold_by_user_id")} AND ${ownTypeSql(s, sql`p.policy_type`)}
         ) SELECT id, client, product, date, amount, status, rm, rm_id, kind FROM history WHERE
         ${f.q ? sql`client ILIKE ${`%${f.q}%`}` : sql`TRUE`}
         AND ${f.product === "life" ? sql`(product LIKE 'life%' OR product IN ('term','ulip','endowment','whole_life'))` : f.product ? sql`product = ${f.product}` : sql`TRUE`}

@@ -16,9 +16,10 @@ import { require as requireCap } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { scoreFields } from "@/lib/leads/score";
-import { INSURANCE_LEAD_STAGES, readNature, readProduct } from "@/lib/insurance/leads/core";
+import { INSURANCE_LEAD_STAGES, lineOfLeadProduct, readNature, readProduct } from "@/lib/insurance/leads/core";
 import { hasInsuranceLeads } from "@/lib/insurance/leads/service";
 import { loadCustomFieldDefs, sanitizeCustomFields } from "@/lib/custom-fields/values";
+import { lineProblem } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -113,6 +114,8 @@ export async function POST(req: NextRequest) {
         const productRaw = insurance ? pick(row, reverse.insuranceProduct) : "";
         const product = productRaw ? readProduct(productRaw) : null;
         if (productRaw && !product) errors.push({ rowIndex: i, error: `Saved without the insurance product: "${productRaw.slice(0, 60)}" is not one of the products.` });
+        const notMine = lineProblem(session, lineOfLeadProduct(product));
+        if (notMine) { errors.push({ rowIndex: i, error: notMine }); continue; }
         const nature = product ? readNature(pick(row, reverse.policyNature)) ?? "New" : null;
         const company = insurance ? pick(row, reverse.companyName).slice(0, 200) || null : null;
 

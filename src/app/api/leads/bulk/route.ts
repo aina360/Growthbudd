@@ -32,6 +32,7 @@ import { CANONICAL_LEAD_STAGES } from "@/lib/leads/normalize";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { transitionTo } from "@/lib/blueprints/engine";
 import { MOVABLE_STAGES } from "@/lib/insurance/leads/core";
+import { ownLeadSql } from "@/lib/insurance/staff-line";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -56,7 +57,8 @@ export async function POST(req: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: "invalid body", issues: parsed.error.issues }, { status: 400 });
     }
-    const { ids, action, value } = parsed.data;
+    const { action, value } = parsed.data;
+    let { ids } = parsed.data;
     if (action === "delete") requireRecordDelete(session);
     const meta = clientMetaFromHeaders(req.headers);
 
@@ -114,6 +116,8 @@ export async function POST(req: NextRequest) {
     }
 
     const { count, skipped } = await withTenant(session.tenantId, async (tx) => {
+      // Someone on one insurance line never touches the other line's leads.
+      if (session.insuranceLine) ids = (await tx.select({ id: leads.id }).from(leads).where(and(inArray(leads.id, ids), ownLeadSql(session, "leads")))).map((l) => l.id);
       // Move the journey first; only leads it moved get the rest of the patch.
       let targetIds = ids;
       const refused: string[] = [];

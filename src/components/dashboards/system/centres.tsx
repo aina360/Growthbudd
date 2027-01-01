@@ -57,6 +57,8 @@ import { ClaimsControlCentre } from "@/components/dashboards/ClaimsControlCentre
 import { DashboardHead, type HeadFacts } from "./DashboardHead";
 import { DashboardBody } from "./DashboardNav";
 import type { PreparedCentre } from "./prepare";
+import { LINE_LABEL } from "@/lib/insurance/book";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 type SP = Record<string, string | string[] | undefined>;
 
@@ -342,10 +344,11 @@ async function InsuranceTeam({ session, sp, basePath, head }: CentreProps) {
   const showing = access.scope.kind === "firm" ? "whole firm"
     : access.scope.kind === "branch" ? (await branchName(session, access.scope.branchId)) ?? "your branch"
     : "your clients";
+  const own = staffLine(session);
 
   return (
     <div className="space-y-4">
-      {head(showing)}
+      {head(own ? `${showing} · ${LINE_LABEL[own]}` : showing)}
       <DashboardBody>
         <AutoRefresh intervalMs={300000} />
         <Suspense fallback={<DashboardPageSkeleton />}>
@@ -364,10 +367,11 @@ async function Claims({ session, sp, basePath, head }: CentreProps) {
   const showing = access.scope.kind === "branch"
     ? (await branchName(session, access.scope.branchId)) ?? "your branch"
     : access.scope.kind === "self" ? "your clients' claims" : "whole firm";
+  const own = staffLine(session);
 
   return (
     <div className="space-y-4">
-      {head(showing)}
+      {head(own ? `${showing} · ${LINE_LABEL[own]}` : showing)}
       <DashboardBody>
         {/* Two minutes: it is a working queue. It pauses while the tab is hidden. */}
         <AutoRefresh intervalMs={120000} />

@@ -37,8 +37,9 @@ import {
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
 import { clearedHeld } from "@/lib/tasks/held-schemes";
-import { EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, SIF_REQUESTS_FLAG, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
 import { ROW_STATUSES_FLAG, SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, TRANSACT_THROUGH_FLAG } from "@/lib/tasks/request-table-rules";
+import { SIF_SCHEMES_FLAG } from "@/lib/schemes/sif-flag";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { MANUAL_SUB_TASKS_FLAG } from "@/lib/tasks/manual-sub-tasks";
 import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
@@ -156,6 +157,8 @@ export default function NewTaskPage() {
   const [ownList, setOwnList] = useState(false);
   const [extraMoney, setExtraMoney] = useState(false);
   const [trimMoney, setTrimMoney] = useState(false);
+  const [sifRequests, setSifRequests] = useState(false);
+  const [sifSearch, setSifSearch] = useState(false);
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
   const [transactionModes, setTransactionModes] = useState(false);
   /** The firm's `taskNoFinancialMode` flag: a Financial row asks no Mode. */
@@ -194,6 +197,8 @@ export default function NewTaskPage() {
         setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
         setExtraMoney(j?.license?.featureFlags?.[EXTRA_FINANCIAL_FLAG] === true);
         setTrimMoney(j?.license?.featureFlags?.[TRIMMED_FINANCIAL_FLAG] === true);
+        setSifRequests(j?.license?.featureFlags?.[SIF_REQUESTS_FLAG] === true);
+        setSifSearch(j?.license?.featureFlags?.[SIF_SCHEMES_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
         setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
       } catch {
@@ -794,6 +799,8 @@ export default function NewTaskPage() {
               trimFinancial={trimMoney}
               transactThrough={transactThrough}
               rowStatuses={rowStatuses}
+              sifRequests={sifRequests}
+              sifSearch={sifSearch}
               transactionModes={transactionModes}
               noFinancialMode={noFinancialMode}
             />

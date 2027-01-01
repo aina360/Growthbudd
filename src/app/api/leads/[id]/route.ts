@@ -32,6 +32,7 @@ import { LEAD_PRODUCTS, POLICY_NATURES } from "@/lib/insurance/leads/core";
 import { assertInsuranceStage, hasInsuranceLeads, insurancePatch } from "@/lib/insurance/leads/service";
 import { leadCells } from "@/lib/sheet/cells";
 import { clashBody, findSheetClash } from "@/lib/sheet/conflict-server";
+import { assertOwnLeadProduct } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +94,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (!insurance) {
         delete patch.insuranceProduct; delete patch.policyNature; delete patch.companyName; delete patch.doNotContact;
       } else {
+        assertOwnLeadProduct(session, patch.insuranceProduct);
         if ("companyName" in patch) patch.companyName = patch.companyName || null;
         if ("insuranceProduct" in patch && patch.insuranceProduct !== before.insuranceProduct) Object.assign(patch, insurancePatch(before, patch.insuranceProduct));
         const product = "insuranceProduct" in patch ? patch.insuranceProduct : before.insuranceProduct;

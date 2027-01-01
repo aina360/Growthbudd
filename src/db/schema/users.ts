@@ -51,6 +51,9 @@ export const users = pgTable(
      * `roles` because a user can be (e.g.) RM + Compliance but belong to a
      * single department for reporting / target-rollup purposes.
      */
+    /** The one insurance line this person works on; null = both (lib/insurance/staff-line.ts). */
+    insuranceLine: text("insurance_line", { enum: ["personal", "commercial"] }),
+
     department: text("department", {
       enum: [
         "sales",

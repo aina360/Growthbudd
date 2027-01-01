@@ -29,6 +29,7 @@ import { CommissionDialog } from "./CommissionDialog";
 import { CommissionTable } from "./CommissionTable";
 import { RatesDialog } from "./RatesDialog";
 import { StatementDialog } from "./StatementDialog";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 const PAGE_SIZE = 50;
 
@@ -107,7 +108,7 @@ export async function CommissionFlow({ session, sp }: { session: SessionUser; sp
       <div className="flex flex-wrap gap-x-8 gap-y-3">
         <Pills items={pick("view", [["", "Entries"], ["report", "Report"]])} />
         <Pills items={pick("segment", [["", "Life & General"], ["life", "Life"], ["general", "General"]])} />
-        <Pills items={pick("line", [["", "All lines"], ["personal", "Personal Lines"], ["commercial", "Commercial Lines"]])} />
+        {!staffLine(session) && <Pills items={pick("line", [["", "All lines"], ["personal", "Personal Lines"], ["commercial", "Commercial Lines"]])} />}
       </div>
 
       <CompactFilterBar

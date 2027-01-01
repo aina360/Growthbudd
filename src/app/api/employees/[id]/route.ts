@@ -27,6 +27,7 @@ import { offboardUser, type OffboardSummary } from "@/lib/offboarding";
 import { clearSessionRevocationCache, clearDeviceSessionCache } from "@/lib/auth/revocation";
 import { aliveClient } from "@/lib/metrics/scope";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
+import { TEAM_LINES_FLAG } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,7 @@ const PatchBody = z.object({
     ])
     .nullable()
     .optional(),
+  insuranceLine: z.enum(["personal", "commercial"]).nullable().optional(),
   joiningDate: z.string().nullable().optional(), // ISO date "YYYY-MM-DD"
   reportingManagerId: z.string().uuid().nullable().optional(),
   annualTarget: z.number().nonnegative().nullable().optional(),
@@ -199,6 +201,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (body.phone !== undefined) patch.phone = body.phone;
       if (body.roles !== undefined) patch.roles = body.roles;
       if (body.department !== undefined) patch.department = body.department;
+      if (body.insuranceLine !== undefined && flags?.[TEAM_LINES_FLAG] === true) patch.insuranceLine = body.insuranceLine;
       if (body.joiningDate !== undefined) patch.joiningDate = body.joiningDate;
       if (body.reportingManagerId !== undefined) patch.reportingManagerId = body.reportingManagerId;
       if (body.annualTarget !== undefined) patch.annualTarget = body.annualTarget?.toString() ?? null;

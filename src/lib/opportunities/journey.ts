@@ -59,7 +59,7 @@
 
 import { cancelOpportunityInflow } from "./inflow";
 import { isKycDone } from "@/lib/kyc/status";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { clientOpportunities, eventsOutbox, tasks, type ClientOpportunity, type NeedsAnalysis } from "@/db/schema";
 import { blueprintStageHistory } from "@/db/schema";
@@ -940,10 +940,11 @@ export type OpportunityView = {
 };
 
 export async function listOpportunities(
-  tx: Tx, tenantId: string, where: { investorId?: string; ids?: string[] },
+  tx: Tx, tenantId: string, where: { investorId?: string; ids?: string[]; own?: SQL },
 ): Promise<OpportunityView[]> {
   const conds = [eq(clientOpportunities.tenantId, tenantId)];
   if (where.investorId) conds.push(eq(clientOpportunities.investorId, where.investorId));
+  if (where.own) conds.push(where.own);
   if (where.ids) {
     if (!where.ids.length) return [];
     conds.push(sql`${clientOpportunities.id} IN (${sql.join(where.ids.map((i) => sql`${i}::uuid`), sql`, `)})`);

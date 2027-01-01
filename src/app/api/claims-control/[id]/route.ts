@@ -21,6 +21,7 @@ import { parseClaimView } from "@/lib/dashboard/claims/params";
 import { fyStartOf } from "@/lib/dashboard/claims/window";
 import { istToday } from "@/lib/dashboard/insurance/params";
 import { mayUseRoleDashboard } from "@/lib/dashboards/open-system";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         const t = await loadDashboardThresholds(tx);
         const view = parseClaimView(sp, t);
         return loadClaimDetail(tx, {
-          tenantId: session.tenantId, userId: session.userId, scope: access.scope, filter: {},
+          tenantId: session.tenantId, userId: session.userId, scope: access.scope, filter: { line: staffLine(session) ?? undefined, oneLine: true },
           from: today, to: today, periodLabel: "Today", prevFrom: today, prevTo: today, prevLabel: "Today",
           fyStart: fyStartOf(today), today, t,
           highValue: view.highValue, noUpdateDays: view.noUpdateDays, clientUpdateDays: view.clientUpdateDays,

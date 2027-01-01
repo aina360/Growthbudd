@@ -30,6 +30,7 @@ import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -55,9 +56,9 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const bucket = (BUCKETS as readonly string[]).includes(sp.bucket ?? "") ? (sp.bucket as Bucket) : "this_week";
   const segment = parseSegment(sp.segment);
-  const line = parseLine(sp.line);
+  const own = staffLine(session), line = own ? null : parseLine(sp.line);
   const flags = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags;
-  const lineChipsOn = segment !== "life" && flags?.[INSURANCE_DESK_FLAG] === true;
+  const lineChipsOn = !own && segment !== "life" && flags?.[INSURANCE_DESK_FLAG] === true;
   // Two more months ahead, and a renewal can end as a new policy or as lost (lib/insurance/policy-care).
   const care = flags?.[POLICY_CARE_FLAG] === true;
   const bothLines = segmentTypeSql(sql`p.policy_type`, segment);
@@ -76,7 +77,7 @@ export default async function RenewalsPage({ searchParams }: { searchParams: Pro
       ? sql``
       : sql` AND (p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid)`;
     // Both: only policies whose client is in the viewer's client scope.
-    const clientScope = await insuranceClientScopeSql(tx, session, sql`p.investor_id`);
+    const clientScope = await insuranceClientScopeSql(tx, session, sql`p.investor_id`, sql`p.policy_type`);
     const advanced = advancedFilter ? sql` AND ${astExistsCondition(advancedFilter, "insurance", sql`p.id`)}` : sql``;
     const counts = (await tx.execute(sql`
       SELECT
