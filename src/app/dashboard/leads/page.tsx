@@ -16,6 +16,8 @@ import { withTenant } from "@/db/client";
 import { branches, customFieldDefs, investors, leads, subDistributors, users } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { requireLeadView, leadScopeSql } from "@/lib/leads/access";
+import { can } from "@/lib/auth/rbac";
+import { deskMayBulkLeads } from "@/lib/insurance/desk-bulk";
 
 import { LeadsKanban } from "@/components/leads/LeadsKanban";
 import { LeadsTable } from "@/components/leads/LeadsTable";
@@ -102,6 +104,8 @@ const WCFW_STAGES = WCFW_PIPELINE.map((c) => ({
 }));
 const WCFW_ON_BOARD = sql`(leads.converted_investor_id IS NULL
   AND lower(btrim(COALESCE(leads.stage::text, ''))) IN (${textList([...WCFW_PIPELINE_STAGE_VALUES, "", "insurance_lost"])}))`;
+/** The most leads "Select all" ticks at once. */
+const BULK_SELECT_MAX = 2000;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Header "⋯": the other lead views the old "Module" dropdown switched to. */
@@ -211,6 +215,9 @@ export default async function LeadsPage({
   const wcfw = flags?.[WCFW_LEAD_FLOW_FLAG] === true;
   const insurance = flags?.[INSURANCE_LEADS_FLAG] === true;
   const stages = wcfw ? WCFW_STAGES : STAGES;
+  // Same gates as POST /api/leads/bulk.
+  const editsAll = can(session.roles, "lead.edit.all", session.permissions);
+  const bulk = insurance && (editsAll || (await deskMayBulkLeads(session)));
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // The whole book in scope, before any filter: tenant, not soft-deleted
@@ -371,6 +378,10 @@ export default async function LeadsPage({
       ? (await tx.select({ id: leads.id }).from(leads).leftJoin(users, eq(users.id, leads.ownerId))
           .where(whereClause).orderBy(orderBy).limit(LIST_NAV_WINDOW).offset(navStart)).map((r) => r.id)
       : stages.flatMap((s) => rows.filter((r) => ((wcfw ? wcfwColumn(r.lead.stage) : leadPipelineColumn(r.lead.stage))?.key ?? "new") === s.key).map((r) => r.lead.id));
+    // "Select all" on the list, up to what one go can change.
+    const bulkIds = bulk && isTable && total > rows.length && total <= BULK_SELECT_MAX
+      ? (await tx.select({ id: leads.id }).from(leads).leftJoin(users, eq(users.id, leads.ownerId)).where(whereClause)).map((r) => r.id)
+      : [];
     const nav = { ids: navIds, start: navStart, total: isTable || isSheet ? total : navIds.length };
     // The board holds the top cards only; its column figures count every lead.
     const boardTotals = view === "kanban" && total > rows.length
@@ -424,7 +435,7 @@ export default async function LeadsPage({
       );
     }
     const advancedOptions = await loadAdvancedFilterOptions(tx, "lead", "leads", sql.join([bookConds[0], bookConds[2]], sql` AND `));
-    return { sheet, chart, boardTotals, nav, team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, advancedOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
+    return { bulkIds, sheet, chart, boardTotals, nav, team, rows, rms: rmRows.rows, total, view, customDefs, filterOptions, advancedOptions, fieldFilterCount: fieldConds.length, extraOptions, extraKeys, extraValues };
   });
 
   const rmOptions = (data.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -713,6 +724,7 @@ export default async function LeadsPage({
             dir={dir}
             colOrder={colOrder}
             addedCols={addedCols}
+            insuranceBulk={bulk ? { stages: editsAll, allIds: data.bulkIds } : undefined}
             toolbar={
               <ColumnManager
                 dialog

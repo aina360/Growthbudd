@@ -42,6 +42,7 @@ import { investorFieldFilterDefs, loadInvestorFilterOptions, type InvestorCustom
 import { Pager } from "@/components/common/Pager";
 import { rowsPerPage } from "@/lib/list-rows/server";
 import { countPossibleDuplicates } from "@/lib/investors/duplicates";
+import { deskMayBulkClients } from "@/lib/insurance/desk-bulk";
 import { clientCompleteness } from "@/lib/investors/completeness";
 import { ExportButton } from "@/components/export/ExportButton";
 import { RecordMenu, RecordMenuSeparator } from "@/components/common/RecordMenu";
@@ -159,6 +160,7 @@ export default async function InvestorsPage({
   const canViewAll = can(session.roles, "investor.view.all", session.permissions);
   // Same gate as POST /api/investors/bulk.
   const canBulkEdit = can(session.roles, "investor.edit.all", session.permissions);
+  const ownerOnly = !canBulkEdit && (await deskMayBulkClients(session));
   // Same gate as POST /api/investors/recompute-tiers.
   const canRecomputeTiers = can(session.roles, "settings.masters", session.permissions);
 
@@ -786,6 +788,7 @@ export default async function InvestorsPage({
             massUpdate={massUpdate}
             colOrder={colOrder}
             extraCols={extraCols}
+            ownerOnly={ownerOnly}
           />
           <Pager
             page={page}
