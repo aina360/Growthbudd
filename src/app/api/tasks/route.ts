@@ -21,6 +21,7 @@ import { spawnNextOccurrence } from "@/lib/tasks/recurrence";
 import { MAX_REQUEST_LINES, RequestLineInput } from "@/lib/tasks/request-line-input";
 import { bookableLines } from "@/lib/tasks/request-table-rules";
 import { loadViewableProposal } from "@/lib/proposals/access";
+import { LEAD_REQUESTS_FLAG, requestLeadId } from "@/lib/tasks/lead-requests";
 import { nameRequestLines } from "@/lib/tasks/request-lines-server";
 import { subTaskAssignedToSql, taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
@@ -407,8 +408,10 @@ export async function POST(req: NextRequest) {
       // that client's family, one the caller can open; names come from the
       // record, never the browser. Its business is booked per member.
       const lines = body.request?.lines?.length ? body.request.lines : null;
-      if (lines) await nameRequestLines(tx, session, body.relatedInvestorId, lines);
-      const lineBooking = lines
+      // A lead's rows, where the firm allows them, book nothing: an entry is a client's.
+      const forLead = lines && requestLeadId(body) && (await loadTenantLicense(session.tenantId)).featureFlags?.[LEAD_REQUESTS_FLAG] === true ? requestLeadId(body) : null;
+      if (lines) await nameRequestLines(tx, session, body.relatedInvestorId, lines, [], forLead);
+      const lineBooking = lines && !forLead
         ? await bookBusinessFromLines(
             tx,
             { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta: meta },

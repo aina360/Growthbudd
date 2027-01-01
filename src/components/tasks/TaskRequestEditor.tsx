@@ -15,6 +15,7 @@ import { RequestTable } from "@/components/tasks/RequestTable";
 import { TaskRequestSummary } from "@/components/tasks/TaskRequestSummary";
 import { PREFERRED_BANK_FLAG } from "@/lib/investors/bank-choice";
 import { lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
+import { LEAD_REQUESTS_FLAG, SERVICE_ROW_STATUS_FLAG, requestLeadId } from "@/lib/tasks/lead-requests";
 import { requestClientId, requestMark, rowMark, storedLines } from "@/lib/tasks/request-edit";
 import { NO_FINANCIAL_MODE_FLAG, TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
 import { ROW_STATUSES_FLAG, SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, TRANSACT_THROUGH_FLAG, type TxnStatus } from "@/lib/tasks/request-table-rules";
@@ -31,6 +32,8 @@ type TaskLike = {
   subjectId?: string | null;
   relatedInvestorId?: string | null;
   investorName?: string | null;
+  relatedLeadId?: string | null;
+  leadName?: string | null;
 };
 
 export function TaskRequestEditor({
@@ -85,8 +88,10 @@ export function TaskRequestEditor({
 
   if (category === "general") return null;
 
-  const stored = storedLines(task.type, task.meta, { id: clientId, name: task.investorName ?? "" });
   const on = (flag: string) => flags[flag] === true;
+  const forLead = !clientId && !!requestLeadId(task) && on(LEAD_REQUESTS_FLAG);
+  const whoName = (forLead ? task.leadName : task.investorName) ?? "";
+  const stored = storedLines(task.type, task.meta, { id: clientId, name: whoName });
   // A value a row already holds is kept even where the firm's switch is off now.
   const sipStartDate = on(SIP_START_DATE_FLAG) || stored.some((l) => l.startDate);
   const bankChoice = on(PREFERRED_BANK_FLAG) || stored.some((l) => l.preferredBank);
@@ -101,7 +106,7 @@ export function TaskRequestEditor({
     setLines(stored.map(lineValuesOf));
     setErr(null);
     // A title the rows suggested follows them; one somebody typed stays.
-    const suggested = titleForLines(stored, task.investorName ?? "");
+    const suggested = titleForLines(stored, whoName);
     setOpened({ mark: requestMark(task.type, task.meta), title: suggested });
     onEditing(true);
   }
@@ -141,14 +146,14 @@ export function TaskRequestEditor({
     if (!opened) return;
     const table = tableLinesOf(
       lines,
-      { clientId, clientName: task.investorName ?? "", members: people },
+      { clientId, clientName: whoName, lead: forLead, members: people },
       { sipStartDate, bankChoice, platform, redemptionRoute: on("redemptionOnlineOffline") },
     );
     if ("error" in table) {
       setErr(table.error);
       return;
     }
-    const nextTitle = titleForLines(table.lines, task.investorName ?? "");
+    const nextTitle = titleForLines(table.lines, whoName);
     const title = opened.title && task.title === opened.title && nextTitle && nextTitle !== task.title ? nextTitle : undefined;
     setBusy(true);
     setErr(null);
@@ -174,9 +179,9 @@ export function TaskRequestEditor({
   if (!open) {
     return (
       <div className="space-y-2">
-        <TaskRequestSummary type={task.type} meta={task.meta} status={mayEdit ? { set: setStatus, picked, saving: marking, more: on(ROW_STATUSES_FLAG) } : undefined} platformLabel={transactThrough ? "Transact Through" : undefined} />
+        <TaskRequestSummary type={task.type} meta={task.meta} status={mayEdit ? { set: setStatus, picked, saving: marking, more: on(ROW_STATUSES_FLAG) } : undefined} platformLabel={transactThrough ? "Transact Through" : undefined} serviceStatus={on(SERVICE_ROW_STATUS_FLAG)} />
         {mayEdit &&
-          (clientId ? (
+          (clientId || forLead ? (
             <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" aria-hidden />} onClick={start}>
               Edit requests
             </Button>
@@ -207,6 +212,8 @@ export function TaskRequestEditor({
         trimFinancial={on(TRIMMED_FINANCIAL_FLAG)}
         transactThrough={transactThrough}
         rowStatuses={on(ROW_STATUSES_FLAG)}
+        serviceStatus={on(SERVICE_ROW_STATUS_FLAG)}
+        forLead={forLead}
         sifRequests={on(SIF_REQUESTS_FLAG)}
         sifSearch={on(SIF_SCHEMES_FLAG)}
       />

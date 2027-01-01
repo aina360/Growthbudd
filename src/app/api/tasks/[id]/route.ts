@@ -36,6 +36,7 @@ import { applyRequestLines, requestAllowed, requestClientId, requestMark, rowMar
 import { bookableLines, hasTxnStatus, txnStatusOf, type TableLine } from "@/lib/tasks/request-table-rules";
 import { categoryOfType } from "@/lib/tasks/request-types";
 import { RequestEdit, RowStatus } from "@/lib/tasks/request-line-input";
+import { LEAD_REQUESTS_FLAG, SERVICE_ROW_STATUS_FLAG, requestLeadId } from "@/lib/tasks/lead-requests";
 import { nameRequestLines } from "@/lib/tasks/request-lines-server";
 import { lineProblem } from "@/lib/tasks/request-lines";
 import { bookingKeyOf, rebookBusinessFromLines } from "@/lib/tasks/book-business";
@@ -333,26 +334,27 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (requestEdit) {
         if (!canEditAll && !ownsTask(before, session.userId) && !worksOnTask(before, session.userId)) return { forbidden: true as const };
         const clientId = requestClientId(before);
-        if (!clientId) throw Object.assign(new Error("Link the client under Related first."), { status: 400 });
+        const leadId = !clientId && requestLeadId(before) && (await loadTenantLicense(session.tenantId)).featureFlags?.[LEAD_REQUESTS_FLAG] === true ? requestLeadId(before) : null;
+        if (!clientId && !leadId) throw Object.assign(new Error("Link the client under Related first."), { status: 400 });
         if (requestMark(before.type, before.meta) !== requestEdit.mark) {
           throw Object.assign(new Error("Someone changed these requests meanwhile. Reopen the task and try again."), { status: 409 });
         }
-        const held = storedLines(before.type, before.meta, { id: clientId, name: "" });
+        const held = storedLines(before.type, before.meta, { id: clientId ?? "", name: "" });
         const lines = requestEdit.lines;
         if (lines.some((l) => !requestAllowed(before.type, held, l.requestKey))) {
           throw Object.assign(new Error("That request does not belong to this type of task."), { status: 400 });
         }
         for (const [i, l] of lines.entries()) {
-          const problem = lineProblem(l, i);
+          const problem = lineProblem(l, i, !!leadId);
           if (problem) throw Object.assign(new Error(problem), { status: 400 });
         }
-        await nameRequestLines(tx, session, clientId, lines, held);
+        await nameRequestLines(tx, session, clientId, lines, held, leadId);
         const next = applyRequestLines({ type: before.type, meta: patch.meta ?? before.meta }, held, lines);
         patch.type = next.type;
         patch.meta = next.meta;
         requestBefore = held;
 
-        await follow(held, lines);
+        if (!leadId) await follow(held, lines);
       } else if (rowStatus) {
         // One row's transaction status. Nothing else on the row changes.
         if (!canEditAll && !ownsTask(before, session.userId) && !worksOnTask(before, session.userId)) return { forbidden: true as const };
@@ -361,7 +363,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         if (!row || rowMark(row) !== rowStatus.mark) {
           throw Object.assign(new Error("Someone changed these requests meanwhile. Reopen the task and try again."), { status: 409 });
         }
-        if (!hasTxnStatus(row.requestKey, categoryOfType(before.type))) {
+        const category = categoryOfType(before.type);
+        if (!hasTxnStatus(row.requestKey, category)
+            && !(hasTxnStatus(row.requestKey, category, true) && (await loadTenantLicense(session.tenantId)).featureFlags?.[SERVICE_ROW_STATUS_FLAG] === true)) {
           throw Object.assign(new Error("Only a Financial request has a transaction status."), { status: 400 });
         }
         patch.meta = setRowStatus(patch.meta ?? before.meta, rowStatus.row, rowStatus.status);

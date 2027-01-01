@@ -24,7 +24,7 @@ export function TaskTypeChips({
 }: {
   category: TaskCategory;
   onCategory: (c: TaskCategory) => void;
-  /** A task for a lead is a general task: the request types are for a client's account. */
+  /** A task for a lead is a general task unless the firm has `taskLeadRequests`: the request types are for a client's account. */
   generalOnly?: boolean;
   /** The firm's `equityTasks` flag: also offer Equity Team. */
   equity?: boolean;

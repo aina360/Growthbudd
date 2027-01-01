@@ -12,9 +12,9 @@ describe("New task: Client or Lead first (2026-12-18)", () => {
     expect(form.indexOf('aria-label="This task is for"')).toBeLessThan(form.indexOf("Search clients by name, PAN or phone"));
   });
 
-  it("a lead task is a general task, and the lead is no longer under 'Also link to'", () => {
-    expect(form).toContain('generalOnly={forKind === "lead"}');
-    expect(form).toContain('if (category !== "general") changeCategory("general")');
+  it("a lead task is a general task (but where the firm takes a lead's requests), and the lead is no longer under 'Also link to'", () => {
+    expect(form).toContain('generalOnly={forKind === "lead" && !leadRequests}');
+    expect(form).toContain('if (category !== "general" && !leadRequests) changeCategory("general")');
     expect(form).not.toContain('label="Lead"');
   });
 

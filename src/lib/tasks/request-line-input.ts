@@ -11,7 +11,8 @@ import { PLATFORM_MAX, STORED_TXN_STATUS_KEYS, TXN_STATUS_KEYS } from "@/lib/tas
 export const MAX_REQUEST_LINES = 50;
 
 export const RequestLineInput = z.object({
-  investorId: z.string().uuid(),
+  /** "" = the task is for a lead (lib/tasks/lead-requests). */
+  investorId: z.union([z.string().uuid(), z.literal("")]),
   investorName: z.string().max(200),
   requestKey: z.string().max(60),
   insuranceType: z.enum(POLICY_TYPES).optional(),
