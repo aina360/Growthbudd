@@ -1522,6 +1522,13 @@ Rules: `modeOptions` / `modeLabel` (`lib/tasks/request-lines.ts`, copied to the 
 app) is the one rule — a new screen that draws the box must use it. Insurance and KYC rows are unchanged, a mode already saved stays
 on its row, and a firm with `redemptionOnlineOffline` still asks a redemption its route.
 
+## Tasks — SIF and SIF Redemption requests (one firm only)
+
+2026-12-31, Shah Financial Services. Firm switch `taskSifRequests` (group Tasks; on for ARN-173086 by migration 0483): the
+Financial request list (New task and Edit requests) also offers **SIF** and **SIF Redemption**, the two of
+`extraFinancialRequests` alone. The strategy is typed (or searched, below); each books a SIF Business Entry. `withSifRequests`
+(`lib/tasks/request-types.ts`) adds them — a new screen that lists requests calls it. Web only.
+
 ## Redemption task — Online / Offline (one firm only)
 
 2026-11-02, Nimesh C Shah. Tenant feature flag `redemptionOnlineOffline`
@@ -2902,7 +2909,8 @@ catalog — Payroll is gated by its capabilities, My pay is self-only.
 
 ## Schemes: Regular Plan, Growth option only — a per-firm switch (2026-12-04)
 
-Shah Financial Services. Firm switch `regularGrowthSchemesOnly` (group Schemes; on for ARN-173086 by migration 0311).
+Shah Financial Services asked for it (migration 0311) and on 2026-12-31 wanted IDCW back: migration 0483 switched it off for
+ARN-173086 and `hideDirectSchemes` on, so no firm has it on now. Firm switch `regularGrowthSchemesOnly` (group Schemes).
 The rule is `isRegularGrowth` and its SQL twin in `lib/schemes/regular-growth.ts`; `regularGrowthOnly(session)`
 (`regular-growth-server.ts`) says whether it applies. It filters on READ — the Scheme Master page, export and
 shortlisted report, both sources of `/api/mf/schemes`, the AMC counts, the MF Scheme Catalog — and Sync from AMFI
@@ -2946,13 +2954,15 @@ Editing, shortlisting and evaluating a scheme stay with `compliance.edit`.
 
 ## SIF strategies in the Scheme Master — a per-firm switch (2026-12-18)
 
-Akshar Invest. Firm switch `sifSchemes` (group Schemes; on for ARN-110756 by migration 0385). AMFI keeps SIF (Specialised Investment Fund) NAVs in
+Akshar Invest, and Shah Financial Services since 2026-12-31. Firm switch `sifSchemes` (group Schemes; on for ARN-110756 by migration 0385 and ARN-173086 by 0483). AMFI keeps SIF (Specialised Investment Fund) NAVs in
 their own file, `SIF_NAVAll.txt` (codes read `SIF-120`, with Plan and Option columns), apart from the `NAVAll.txt` that fills the shared `scheme_nav`.
 With the switch, **Sync from AMFI** also reads it (`lib/schemes/sif.ts`: `parseSifFeed` over `parseNavAll`, `upsertSifSchemes`) and files each strategy in the
 firm's own `scheme_master` / `amc_master`: AMC ("Altiva SIF"), name, category ("Equity Oriented Investment Strategies - …"), plan, option. The firm's other
 scheme rules (Direct plans left out, Regular Growth only) apply to them. **`scheme_nav` is never written with a SIF**: it feeds valuation and the pickers of
 every firm, so a SIF has no NAV in the Scheme Master. A SIF list that cannot be read leaves the rest of the sync intact and the answer carries `sifError`.
 They arrive on the firm's next Sync (the migration writes no scheme). A new SIF-like source goes in `sif.ts`, never into `scheme_nav`.
+With the switch, a **SIF / SIF Redemption task row** searches these strategies only (`/api/mf/schemes?sif=1`, codes `SIF-…`); a name not
+found can still be typed. The Business Entry SIF box is unchanged (typed).
 
 ---
 

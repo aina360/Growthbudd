@@ -18,7 +18,8 @@ import { lineValuesOf, tableLinesOf, type FamilyMember, type LineValues } from "
 import { requestClientId, requestMark, rowMark, storedLines } from "@/lib/tasks/request-edit";
 import { NO_FINANCIAL_MODE_FLAG, TRANSACTION_MODE_FLAG, titleForLines } from "@/lib/tasks/request-lines";
 import { ROW_STATUSES_FLAG, SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, TRANSACT_THROUGH_FLAG, type TxnStatus } from "@/lib/tasks/request-table-rules";
-import { EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, categoryOfType } from "@/lib/tasks/request-types";
+import { SIF_SCHEMES_FLAG } from "@/lib/schemes/sif-flag";
+import { EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, SIF_REQUESTS_FLAG, categoryOfType } from "@/lib/tasks/request-types";
 
 type TaskLike = {
   id: string;
@@ -196,6 +197,8 @@ export function TaskRequestEditor({
         trimFinancial={on(TRIMMED_FINANCIAL_FLAG)}
         transactThrough={transactThrough}
         rowStatuses={on(ROW_STATUSES_FLAG)}
+        sifRequests={on(SIF_REQUESTS_FLAG)}
+        sifSearch={on(SIF_SCHEMES_FLAG)}
       />
       {err && (
         <p role="alert" className="text-xs text-destructive">

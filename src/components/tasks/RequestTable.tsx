@@ -24,7 +24,7 @@ import { usePlatforms } from "@/components/tasks/usePlatforms";
 import { requestAsksBank } from "@/lib/investors/bank-choice";
 import { clearedHeld, heldColumnOf, heldKindOf } from "@/lib/tasks/held-schemes";
 import { formatMoney } from "@/lib/format";
-import { frequenciesFor, REQUEST_TYPE_BY_KEY, requestTypesFor, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
+import { frequenciesFor, REQUEST_TYPE_BY_KEY, requestTypesFor, withSifRequests, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { asksMode, lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
 import { INSURANCE_TYPE_GROUPS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
@@ -55,6 +55,8 @@ export function RequestTable({
   trimFinancial = false,
   transactThrough = false,
   rowStatuses = false,
+  sifRequests = false,
+  sifSearch = false,
   transactionModes = false,
   noFinancialMode = false,
 }: {
@@ -84,6 +86,10 @@ export function RequestTable({
   rowStatuses?: boolean;
   /** The firm's `trimmedFinancialList` flag: leaves out the standard requests its own stand in for. */
   trimFinancial?: boolean;
+  /** The firm's `taskSifRequests` flag: SIF and SIF Redemption on the Financial list. */
+  sifRequests?: boolean;
+  /** The firm's `sifSchemes` flag: a SIF row searches the Scheme Master's SIF strategies. */
+  sifSearch?: boolean;
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
   transactionModes?: boolean;
   /** The firm's `taskNoFinancialMode` flag: a Financial row has no Mode column. */
@@ -92,10 +98,12 @@ export function RequestTable({
   const modes: ModeChoices = { transactionModes };
   const modeAsked = (r: RequestType | undefined) => asksMode(r, { noFinancialMode, redemptionRoute });
   const family = members.length > 1;
+  // What a request's scheme box holds: a picked fund, a SIF strategy, or a typed name.
+  const boxOf = (r: RequestType) => (r.catalog !== false ? "fund" : sifSearch && r.business?.productType === "sif" ? "sif" : "typed");
   const defaultMember = members.find((m) => m.isSelf)?.id ?? members[0]?.id ?? "";
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const total = lines.reduce((s, l) => s + (lineNum(l.amount) ?? 0), 0);
-  const offered = requestTypesFor(category, more, ownList, extraFinancial, trimFinancial);
+  const offered = withSifRequests(requestTypesFor(category, more, ownList, extraFinancial, trimFinancial), category, sifRequests);
   // A saved task may hold a request the firm's list no longer offers: it stays on the list.
   const options = [
     ...offered,
@@ -171,8 +179,8 @@ export function RequestTable({
       ...(cols.has("folio") ? {} : { folio: "" }),
       // Online/Offline and Online/Physical KYC are different choices.
       mode: cols.has("mode") && modeOptions(key, modes).some(([m]) => m === l.mode) ? l.mode : "",
-      // A PMS / AIF name is typed, a mutual fund is picked: never carry one into the other.
-      ...(req && REQUEST_TYPE_BY_KEY[l.requestKey] && (req.catalog === false) !== (REQUEST_TYPE_BY_KEY[l.requestKey].catalog === false)
+      // A PMS / AIF name is typed, a mutual fund or SIF is picked: never carry one into another.
+      ...(req && REQUEST_TYPE_BY_KEY[l.requestKey] && boxOf(req) !== boxOf(REQUEST_TYPE_BY_KEY[l.requestKey])
         ? { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }
         : {}),
       ...(otherList ? { ...NO_SCHEME, ...NO_FROM_SCHEME } : {}),
@@ -291,7 +299,7 @@ export function RequestTable({
                         {(["fromScheme", "scheme"] as const)
                           .filter((which) => cols.has(which))
                           .map((which) => {
-                            const search = <SchemeCell which={which} req={req!} line={l} row={i} onChange={(p) => setLine(i, p)} />;
+                            const search = <SchemeCell which={which} req={req!} line={l} row={i} sifSearch={sifSearch} onChange={(p) => setLine(i, p)} />;
                             if (heldColumnOf(l.requestKey) !== which) return <div key={which}>{search}</div>;
                             const member = l.investorId || defaultMember;
                             return (
@@ -563,16 +571,33 @@ function SchemeCell({
   req,
   line,
   row,
+  sifSearch,
   onChange,
 }: {
   which: "scheme" | "fromScheme";
   req: RequestType;
   line: LineValues;
   row: number;
+  sifSearch: boolean;
   onChange: (p: Partial<LineValues>) => void;
 }) {
   const name = which === "scheme" ? line.schemeName : line.fromSchemeName;
   const label = lineColumnLabel(which, req);
+  if (sifSearch && which === "scheme" && req.business?.productType === "sif") {
+    // A strategy not in the Scheme Master (not synced yet, or new) can still be typed.
+    return (
+      <SchemeAutocomplete
+        size="sm"
+        floating
+        sifOnly
+        allowFreeText
+        defaultValue={name}
+        placeholder="Search SIF strategies…"
+        onQueryChange={(v) => onChange({ schemeName: v.slice(0, 250), schemeCode: "", amcName: "", assetCategory: "" })}
+        onSelect={(s) => onChange({ schemeName: s.schemeName, schemeCode: s.schemeCode, amcName: s.amc ?? "", assetCategory: s.category ?? "" })}
+      />
+    );
+  }
   if (req.catalog === false) {
     return (
       <input
