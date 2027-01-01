@@ -227,7 +227,7 @@ export const INSURANCE_DESK_MENU = [
   "/dashboard/leads", "/dashboard/investors", "/dashboard/opportunities", "/dashboard/review-meetings",
   "/dashboard/tasks", "/dashboard/insurance/life", "/dashboard/insurance/general", "/dashboard/insurance/renewals",
   RFQ_HREF, QUOTATIONS_HREF, "/dashboard/insurance-claims", "/dashboard/insurance/protection-gap", "/dashboard/insurance/commission",
-  REPORTS_HREF, "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
+  REPORTS_HREF, "/dashboard/documents", "/dashboard/companies", "/dashboard/attendance", "/dashboard/leave-applications",
 ];
 
 /** A firm with an insurance desk: that team starts on its own list, and only that list. What the firm saved wins.

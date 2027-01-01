@@ -20,6 +20,24 @@ import { claimLineKeySql, lineOfType } from "./line-filter";
 export const TEAM_LINES_FLAG = "insuranceTeamLines";
 
 type Who = Pick<SessionUser, "insuranceLine">;
+type Self = Pick<SessionUser, "userId" | "insuranceOwnBook">;
+
+/**
+ * Someone who sees only their own insurance work (session.insuranceOwnBook):
+ * what they sold, handle or own, and everything of a client they are the RM of.
+ */
+export const isTheirsSql = {
+  policy: (me: string, alias: string): SQL => sql`(${sql.raw(alias)}.sold_by_user_id = ${me}::uuid OR ${rmOfClient(me, alias)})`,
+  claim: (me: string, alias: string): SQL => sql`(${sql.raw(alias)}.rm_id = ${me}::uuid OR ${rmOfClient(me, alias)}
+    OR EXISTS (SELECT 1 FROM insurance_policies own_p WHERE own_p.id = ${sql.raw(alias)}.policy_id AND own_p.sold_by_user_id = ${me}::uuid))`,
+  opportunity: (me: string, alias: string): SQL => sql`(${sql.raw(alias)}.owner_id = ${me}::uuid OR ${rmOfClient(me, alias)})`,
+};
+const rmOfClient = (me: string, alias: string) =>
+  sql`EXISTS (SELECT 1 FROM investors own_i WHERE own_i.id = ${sql.raw(alias)}.investor_id AND own_i.rm_id = ${me}::uuid)`;
+
+/** The own-book half of a scope; TRUE for a head and at every other firm. */
+export const ownBookSql = (s: Self, kind: keyof typeof isTheirsSql, alias: string): SQL =>
+  s.insuranceOwnBook ? isTheirsSql[kind](s.userId, alias) : sql`TRUE`;
 
 /** The one line this person works on; null is both. */
 export const staffLine = (s: Who): Line | null => s.insuranceLine ?? null;
@@ -53,7 +71,12 @@ export const opportunityLine = (product: string, policyType: string | null | und
   lineOfType(policyType) ?? (product === "life_insurance" ? "personal" : null);
 
 /** The same rule in a query. `alias` is the opportunities table's name. */
-export function ownOpportunitySql(s: Who, alias: string): SQL {
+export function ownOpportunitySql(s: Who & Partial<Self>, alias: string): SQL {
+  const onLine = opportunityLineSql(s, alias);
+  return s.insuranceOwnBook && s.userId ? sql`(${onLine} AND ${isTheirsSql.opportunity(s.userId, alias)})` : onLine;
+}
+
+function opportunityLineSql(s: Who, alias: string): SQL {
   const line = staffLine(s);
   if (!line) return sql`TRUE`;
   const o = sql.raw(alias);
@@ -72,12 +95,12 @@ const refuse = (problem: string | null) => {
 export const assertOwnType = (s: Who, policyType: string | null | undefined): void => refuse(lineProblem(s, lineOfType(policyType)));
 export const assertOwnLeadProduct = (s: Who, product: string | null | undefined): void => refuse(lineProblem(s, lineOfLeadProduct(product)));
 
-/** Of these records, the ones on this person's line: what the client page may link to. */
+/** Of these records, the ones on this person's line and in their own book: what the client page may link to. */
 export async function ownIds(tx: Tx, s: SessionUser, kind: "policy" | "claim" | "opportunity", ids: string[]): Promise<Set<string>> {
-  if (!staffLine(s) || !ids.length) return new Set(ids);
+  if ((!staffLine(s) && !s.insuranceOwnBook) || !ids.length) return new Set(ids);
   const from = { policy: sql`insurance_policies r`, claim: sql`insurance_claims r`, opportunity: sql`client_opportunities r` }[kind];
   const own = { policy: ownTypeSql(s, sql`r.policy_type`), claim: ownClaimSql(s, "r", s.tenantId), opportunity: ownOpportunitySql(s, "r") }[kind];
   const rows = (await tx.execute(sql`SELECT r.id::text AS id FROM ${from}
-    WHERE r.tenant_id = ${s.tenantId}::uuid AND r.id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) AND ${own}`)).rows as Array<{ id: string }>;
+    WHERE r.tenant_id = ${s.tenantId}::uuid AND r.id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)}) AND ${own} AND ${ownBookSql(s, kind, "r")}`)).rows as Array<{ id: string }>;
   return new Set(rows.map((r) => r.id));
 }

@@ -8,16 +8,17 @@ import { registerSeesAll } from "@/lib/insurance/register-access";
 import type { SessionUser } from "@/lib/auth/session";
 
 const ON = { insuranceDesk: true };
-const DESK = INSURANCE_DESK_PERMISSIONS as string[];
+const DESK = INSURANCE_DESK_PERMISSIONS as string[], HEAD = [...DESK, "insurance.view.all"];
 const has = (c: Capability) => can(["insurance_team"], c, DESK);
 
 describe("an insurance desk login", () => {
   it("starts with the insurance work and without investment amounts", () => {
     expect(areKnownCapabilities(DESK)).toBe(true);
-    const given: Capability[] = ["insurance.view.all", "insurance.write", "insurance.claims.write", "insurance.quotes.write",
+    const given: Capability[] = ["insurance.write", "insurance.claims.write", "insurance.quotes.write",
       "investor.view.insurance", "lead.view.insurance", "lead.edit.assigned", "review_meeting.manage.assigned", "dashboard.view.insurance", "reports.insurance"];
     for (const c of given) expect(has(c), c).toBe(true);
-    const kept: Capability[] = ["investor.amounts.view", "investor.view.all", "lead.view.all", "proposal.view", "transactions.execute", "reports.business", "settings.users", "dashboard.view.owner"];
+    // The whole team's book is the head's, ticked by hand.
+    const kept: Capability[] = ["insurance.view.all", "investor.amounts.view", "investor.view.all", "lead.view.all", "proposal.view", "transactions.execute", "reports.business", "settings.users", "dashboard.view.owner"];
     for (const c of kept) expect(has(c), c).toBe(false);
   });
 
@@ -33,6 +34,7 @@ describe("an insurance desk login", () => {
     expect(permissionsAfterChange(rm, { roles: ["insurance_team"], permissions: null }, ON)).toEqual(DESK);
     expect(permissionsAfterChange(rm, { roles: ["insurance_team"], permissions: own }, ON)).toEqual(own);
     expect(permissionsAfterChange(desk, { roles: ["rm"], permissions: DESK }, ON)).toBeNull();
+    expect(permissionsAfterChange({ ...desk, permissions: HEAD }, { roles: ["rm"], permissions: HEAD }, ON)).toBeNull();
     expect(permissionsAfterChange({ ...desk, permissions: own }, { roles: ["rm"], permissions: own }, ON)).toEqual(own);
     expect(permissionsAfterChange(desk, desk, ON)).toEqual(DESK);
     // A firm without the desk: whatever was sent.
@@ -47,7 +49,8 @@ describe("an insurance desk login", () => {
   });
 
   it("counts the whole-insurance-book tick on every insurance screen", () => {
-    expect(registerSeesAll({ roles: ["insurance_team"], permissions: DESK } as SessionUser)).toBe(true);
+    expect(registerSeesAll({ roles: ["insurance_team"], permissions: HEAD } as SessionUser)).toBe(true);
+    expect(registerSeesAll({ roles: ["insurance_team"], permissions: DESK } as SessionUser)).toBe(false);
     expect(registerSeesAll({ roles: ["insurance_team"], permissions: null } as unknown as SessionUser)).toBe(false);
   });
 });
@@ -148,9 +151,26 @@ describe.skipIf(!TEST_DB)("what the insurance desk sees, on a database", () => {
       expect(await inv.loadViewableInvestor(tx, me, ids.policy)).not.toBeNull();
       expect(await inv.loadViewableInvestor(tx, me, ids.mf)).toBeNull();
       // Editing is shared inside the team; an investment RM's client stays theirs.
-      expect(await inv.isInsuranceTeamClient(tx, me, I2)).toBe(true);
-      expect(await inv.isInsuranceTeamClient(tx, me, RM)).toBe(false);
-      expect(await inv.isInsuranceTeamClient(tx, plain, I2)).toBe(false);
+      expect(await inv.isInsuranceTeamClient(tx, me, { id: ids.team, rmId: I2 })).toBe(true);
+      expect(await inv.isInsuranceTeamClient(tx, me, { id: ids.policy, rmId: RM })).toBe(false);
+      expect(await inv.isInsuranceTeamClient(tx, plain, { id: ids.team, rmId: I2 })).toBe(false);
+    });
+  });
+
+  it("sees only the clients they work with, where the firm keeps each person to their own book", async () => {
+    const own = { ...me, insuranceOwnBook: true } as SessionUser;
+    expect(await clients(own)).toEqual([]);
+    expect(await leadNames(own)).toEqual([]);
+    await db.withTenant(T, async (tx) => {
+      await tx.execute(sql`UPDATE insurance_policies SET sold_by_user_id = ${I1}::uuid WHERE tenant_id = ${T}::uuid`);
+      await tx.execute(sql`UPDATE leads SET owner_id = ${I1}::uuid WHERE id = ${leadIds.team}::uuid`);
+      expect(await inv.isInsuranceTeamClient(tx, own, { id: ids.team, rmId: I2 })).toBe(false);
+    });
+    expect(await clients(own)).toEqual(["policy"]);
+    expect(await leadNames(own)).toEqual(["team"]);
+    await db.withTenant(T, async (tx) => {
+      await tx.execute(sql`UPDATE insurance_policies SET sold_by_user_id = NULL WHERE tenant_id = ${T}::uuid`);
+      await tx.execute(sql`UPDATE leads SET owner_id = ${I2}::uuid WHERE id = ${leadIds.team}::uuid`);
     });
   });
 

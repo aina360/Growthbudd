@@ -20,6 +20,9 @@
  *  3. The person's insurance line (staff-line.ts): someone on Personal Lines
  *     does not see Commercial Lines records, nor the other way round. It is
  *     part of both scope conditions here, wall or no wall.
+ *
+ *  4. At that same firm, someone without the whole insurance book sees only
+ *     their own claims too (ownBookSql); rule 1 already says it for policies.
  */
 
 import { and, eq, sql, type SQL } from "drizzle-orm";
@@ -29,7 +32,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { clientScopeNarrows, dataWallApplies, investorScopeSql } from "@/lib/investors/access";
 import { isBranchScoped } from "@/lib/leads/access";
-import { ownClaimSql, ownTypeSql } from "./staff-line";
+import { ownBookSql, ownClaimSql, ownTypeSql } from "./staff-line";
 
 /** The register's "manager" test (rule 1 off): firm-wide client access, or the Insurance Head's grant of the whole insurance book. */
 export function registerSeesAll(session: SessionUser) {
@@ -99,7 +102,8 @@ export async function claimClientScopeSql(tx: any, session: SessionUser, alias: 
   const unrestricted = can(session.roles, "insurance.view.all", session.permissions)
     || !(await clientScopeNarrows(tx, session));
   const unlinked = unrestricted ? sql`TRUE` : sql`${rmIdSql} = ${session.userId}::uuid`;
-  const client = sql`((${investorIdSql} IS NOT NULL AND ${linked}) OR (${investorIdSql} IS NULL AND ${unlinked}))`;
+  const inScope = sql`((${investorIdSql} IS NOT NULL AND ${linked}) OR (${investorIdSql} IS NULL AND ${unlinked}))`;
+  const client = session.insuranceOwnBook ? sql`(${inScope} AND ${ownBookSql(session, "claim", alias)})` : inScope;
   return session.insuranceLine ? sql`(${client} AND ${ownClaimSql(session, alias, session.tenantId)})` : client;
 }
 

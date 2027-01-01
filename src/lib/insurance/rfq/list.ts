@@ -4,7 +4,7 @@ import { sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
-import { ownTypeSql } from "../staff-line";
+import { ownBookSql, ownTypeSql } from "../staff-line";
 import { riskOf } from "./form";
 import type { RfqRow } from "./list-core";
 
@@ -12,7 +12,7 @@ export const LIST_MAX = 3000;
 const num = (v: unknown) => (v == null ? null : Number(v));
 
 export async function loadRfqRows(tx: Tx, s: SessionUser): Promise<RfqRow[]> {
-  return rfqRows(tx, s.tenantId, sql`${await investorScopeSql(tx, s, "i")} AND ${ownTypeSql(s, sql`r.policy_type`)} AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, r.created_at) > now() - interval '1 year')`);
+  return rfqRows(tx, s.tenantId, sql`${await investorScopeSql(tx, s, "i")} AND ${ownTypeSql(s, sql`r.policy_type`)} AND ${ownBookSql(s, "opportunity", "o")} AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, r.created_at) > now() - interval '1 year')`);
 }
 
 /** Every request ever raised for one client, whom the caller has already been allowed to open. */
