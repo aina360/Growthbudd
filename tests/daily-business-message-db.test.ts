@@ -109,7 +109,7 @@ describe.skipIf(!TEST_DB)("Daily business message — database", () => {
                   VALUES (${id}::uuid, ${tenant}::uuid, ${name}, ${"BD" + id.slice(0, 8)}, ${dob}::date, ${status}, ${gone ? "2026-12-01" : null}::timestamptz)`);
     };
     await person(on, "zoya", "1990-12-30");
-    await person(on, "Arun", "2015-12-30");
+    await person(on, "Arun", "2015-12-30", "dormant");
     await person(on, "Other day", "1990-12-31");
     await person(on, "Left", "1990-12-30", "exited");
     await person(on, "Trashed", "1990-12-30", "active", true);
