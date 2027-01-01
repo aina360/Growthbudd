@@ -8,8 +8,9 @@ import { handleApiError } from "@/lib/api/error-handler";
  *                       the Activity tab does that, so it is refused here)
  *          = "assign"   value = userId (uuid) — reassigns the RM, and the
  *                       open T-1 reminder task moves with the meeting
- *          = "delete"   (no value) → cancel (status='cancelled'), matching the
- *                       single-record DELETE which cancels rather than purges.
+ *          = "delete"   (no value) → remove for good, as the meeting page's Delete
+ *                       (lib/review-meetings/purge.ts). Needs "Delete records";
+ *                       all of them or none. Cancelling is "status".
  *
  * Cancelling cancels each meeting's open reminder task. Completed / no-show run
  * the same automations as the single PATCH (lib/review-meetings/complete.ts)
@@ -25,11 +26,13 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
+import { requireRecordDelete } from "@/lib/auth/record-delete";
+import { purgeMeetings } from "@/lib/review-meetings/purge";
 import { can, requireAny } from "@/lib/auth/rbac";
 import { assertActiveLicense } from "@/lib/auth/license";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { reviewMeetings, users } from "@/db/schema";
-import { syncTeamsMeetings } from "@/lib/integrations/teams/links";
+import { dropTeamsLink, syncTeamsMeetings } from "@/lib/integrations/teams/links";
 import { REVIEW_MEETING_STATUSES } from "@/db/schema/review_meetings";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders, unwindMeetingReview } from "@/lib/review-meetings/complete";
@@ -55,10 +58,30 @@ export async function POST(req: NextRequest) {
     const canAll = can(session.roles, "review_meeting.manage.all", session.permissions);
     const meta = clientMetaFromHeaders(req.headers);
 
-    const patch: Record<string, any> = { updatedAt: new Date() };
     if (action === "delete") {
-      patch.status = "cancelled";
-    } else if (action === "status") {
+      requireRecordDelete(session);
+      const wanted = [...new Set(ids)];
+      const out = await withTenant(session.tenantId, async (tx) => {
+        const rows = await tx
+          .select()
+          .from(reviewMeetings)
+          .where(and(
+            eq(reviewMeetings.tenantId, session.tenantId),
+            inArray(reviewMeetings.id, wanted),
+            canAll ? await meetingScopeSql(tx, session, "review_meetings") : eq(reviewMeetings.rmId, session.userId),
+          ))
+          .for("update");
+        if (rows.length !== wanted.length) {
+          throw Object.assign(new Error("Some of these meetings are not yours to delete, or are already gone. Nothing was deleted."), { status: 403 });
+        }
+        return { count: rows.length, teams: await purgeMeetings(tx, { tenantId: session.tenantId, userId: session.userId, clientMeta: meta }, rows) };
+      });
+      for (const t of out.teams) await dropTeamsLink(session.tenantId, t);
+      return NextResponse.json({ ok: true, count: out.count });
+    }
+
+    const patch: Record<string, any> = { updatedAt: new Date() };
+    if (action === "status") {
       if (!value || !(REVIEW_MEETING_STATUSES as readonly string[]).includes(value)) {
         return NextResponse.json({ error: "invalid status" }, { status: 400 });
       }

@@ -132,7 +132,7 @@ export default async function ReviewMeetingDetailPage({
         <div className="flex shrink-0 items-center gap-1">
           <MeetingTimelineButton id={data.meeting.id} />
           {!outsider && <MeetingPrepButton meetingId={data.meeting.id} className="shrink-0" />}
-          {data.meeting.status !== "completed" && <DeleteMeetingButton id={data.meeting.id} variant="button" />}
+          <DeleteMeetingButton id={data.meeting.id} />
         </div>
       </div>
 
