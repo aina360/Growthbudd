@@ -41,6 +41,8 @@ export type LineValues = {
   note: string;
   /** How the transaction went (Financial rows); "" = Pending. */
   txnStatus: "" | StoredTxnStatus;
+  /** In Business Entries already (false: that entry was deleted); not edited here. */
+  booked?: boolean;
 };
 
 export type FamilyMember = { id: string; name: string; role: string; isSelf: boolean };
@@ -109,6 +111,7 @@ export function lineValuesOf(l: Partial<TableLine>): LineValues {
     newDetails: s(l.newDetails),
     note: s(l.note),
     txnStatus: STORED_TXN_STATUS_KEYS.find((k) => k === l.txnStatus) ?? "",
+    booked: typeof l.booked === "boolean" ? l.booked : undefined,
   };
 }
 
@@ -161,6 +164,7 @@ export function tableLinesOf(
       ...(asksOldNewDetails(l.requestKey) && l.newDetails.trim() ? { newDetails: l.newDetails.trim() } : {}),
       ...(l.note.trim() ? { note: l.note.trim() } : {}),
       ...(l.txnStatus && hasTxnStatus(l.requestKey, "", true) ? { txnStatus: l.txnStatus } : {}),
+      ...(l.booked === undefined ? {} : { booked: l.booked }),
     };
     const problem = lineProblem(line, i, who.lead) ?? (firm.redemptionRoute ? redemptionRouteProblem(line, i) : null);
     if (problem) return { error: problem };

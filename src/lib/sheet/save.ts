@@ -10,6 +10,7 @@ import { COMPLETING } from "@/lib/tasks/status-choices";
 import { clientRequests, leadRequests, type SheetRequest } from "./cells";
 import type { SheetModule } from "./core";
 import type { Row, SheetModel } from "./model";
+import { entryRequests } from "./entries";
 import { taskRequests } from "./tasks";
 
 /** Which cell a field of the API's body belongs to. */
@@ -22,6 +23,7 @@ export type RowResult = "saved" | "approval" | "clash" | "refused" | "failed" | 
 
 function requestsOf(module: SheetModule, row: Row, to: Record<string, string>, was: Record<string, string>): SheetRequest[] {
   if (module === "tasks") return taskRequests(row.id, to, row);
+  if (module === "entries") return entryRequests(row.id, to, was);
   return (module === "leads" ? leadRequests : clientRequests)(row.id, to, was);
 }
 

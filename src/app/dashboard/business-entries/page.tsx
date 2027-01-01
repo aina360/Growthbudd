@@ -5,7 +5,7 @@ import { bookedEntryIdsSql, listClientScope } from "@/lib/metrics";
 import { formatDate } from "@/lib/format";
 import { redirect } from "next/navigation";
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql } from "drizzle-orm";
-import { Plus, Briefcase, LayoutDashboard, Droplets, Users } from "lucide-react";
+import { Plus, Briefcase, LayoutDashboard, Droplets, List, Sheet, Users } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { businessEntries, users, investors } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
@@ -15,6 +15,11 @@ import { visibleClientOrOwnSql, visibleClientSql } from "@/lib/transactions/clie
 import { formatINR } from "@/lib/utils";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { ColumnManager } from "@/components/common/ColumnManager";
+import { Pager } from "@/components/common/Pager";
+import { SheetGrid } from "@/components/sheet/SheetGrid";
+import { SheetFill, SheetPage } from "@/components/sheet/SheetPage";
+import { ENTRY_SHEET_FLAG } from "@/lib/sheet/entries";
+import { SHEET_PAGE_SIZE, canUseSheet, entrySheet, sheetPageKey } from "@/lib/sheet/page-data";
 import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { businessEntryExtraOptions, loadBusinessEntryExtra } from "@/lib/list-columns/business-entry-fields";
 import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
@@ -54,12 +59,16 @@ export default async function BusinessEntriesPage({
   // Scheme names in the list, a business-date filter, no RM column or filter,
   // and the client-wise page (IO, 2026-12-11).
   const detail = flags?.[CLIENTWISE_FLAG] === true;
-  const limit = detail ? 500 : 150;
   if (!session.roles.some((r) => MANAGE_ROLES.includes(r))) redirect("/dashboard");
   // RMs see only their own bookings + their own revenue KPIs; managers/ops see
   // the whole firm.
   const seesAll = can(session.roles, "investor.view.all", session.permissions) || can(session.roles, "reports.business", session.permissions);
   const sp = await searchParams;
+  // Sheet view (a firm switch) needs its own permission, as on Clients; without it, the list.
+  const canSheet = flags?.[ENTRY_SHEET_FLAG] === true && canUseSheet(session, "entries");
+  const isSheet = canSheet && sp.view === "sheet";
+  const page = isSheet ? Math.max(1, parseInt(sp.page ?? "1", 10) || 1) : 1;
+  const limit = isSheet ? SHEET_PAGE_SIZE : detail ? 500 : 150;
   const q = (sp.q ?? "").trim();
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   const productFilter = (sp.productType ?? "").split(",").filter(Boolean);
@@ -101,7 +110,7 @@ export default async function BusinessEntriesPage({
   const extraCols = colPrefs.extra.flatMap((k) => extraOptions.find((o) => o.key === k) ?? []);
   const colOrder = orderKeys([...columnDefs.map((c) => c.key), ...extraCols.map((c) => EXTRA_PREFIX + c.key)], colPrefs.order, [], []);
 
-  const { rows, kpi, rms, advancedOptions, productLabels, extraValues } = await withTenant(session.tenantId, async (tx) => {
+  const { rows, total, sheet, rms, advancedOptions, productLabels, extraValues } = await withTenant(session.tenantId, async (tx) => {
     const conds: any[] = [eq(businessEntries.tenantId, session.tenantId)];
     if (!seesAll) conds.push(eq(businessEntries.rmId, session.userId));
     // Viewer scope: their own bookings, or entries on clients they may see.
@@ -136,6 +145,14 @@ export default async function BusinessEntriesPage({
         status: businessEntries.status,
         totalAmount: businessEntries.totalAmount,
         rmName: users.name,
+        // Sheet view only.
+        rmId: businessEntries.rmId,
+        platform: businessEntries.platform,
+        transactionType: businessEntries.transactionType,
+        associateName: businessEntries.associateName,
+        chequeNo: businessEntries.chequeNo,
+        chequeDate: businessEntries.chequeDate,
+        notes: businessEntries.notes,
         lineCount: sql<number>`(SELECT count(*)::int FROM business_entry_lines l WHERE l.entry_id = ${businessEntries.id})`,
         // Each line's type and amount, for the Schemes column (businessEntryPhysical).
         // On the per-transaction list an RTA filter shows only the lines that match it.
@@ -149,9 +166,10 @@ export default async function BusinessEntriesPage({
       .leftJoin(users, eq(users.id, businessEntries.rmId))
       .leftJoin(investors, eq(investors.id, businessEntries.investorId))
       .where(and(...conds))
-      .orderBy(desc(businessEntries.businessDate), desc(businessEntries.createdAt))
-      .limit(limit);
-    const extraValues = await loadBusinessEntryExtra(tx, rows.map((r) => r.id), extraCols.map((c) => c.key), await visibleClientSql(tx, session, "i"));
+      .orderBy(desc(businessEntries.businessDate), desc(businessEntries.createdAt), desc(businessEntries.id))
+      .limit(limit)
+      .offset((page - 1) * limit);
+    const extraValues = await loadBusinessEntryExtra(tx, rows.map((r) => r.id), isSheet ? [] : extraCols.map((c) => c.key), await visibleClientSql(tx, session, "i"));
 
     const kpiRes = await tx.execute(sql`
       SELECT
@@ -174,13 +192,19 @@ export default async function BusinessEntriesPage({
     const productLabels = await loadProductLabels(tx);
     // The firm's own names (and added types) in the Product condition too.
     const withNames = { ...advancedOptions, product_type: Object.entries(productLabels).map(([value, label]) => ({ value, label })) };
-    return { rows, kpi, rms: rmRes.rows as any[], advancedOptions: withNames, productLabels, extraValues };
+    const total = isSheet
+      ? (await tx.select({ n: sql<number>`count(*)::int` }).from(businessEntries).where(and(...conds)))[0]?.n ?? 0
+      : rows.length;
+    const sheet = isSheet ? await entrySheet(tx, session, rows, productLabels, flags ?? {}) : null;
+    return { rows, total, sheet, rms: rmRes.rows as any[], advancedOptions: withNames, productLabels, extraValues };
   });
 
   const rmOptions = rms.map((r) => ({ value: String(r.id), label: r.name ?? "—" }));
 
+  const viewClass = (on: boolean) => `inline-flex size-7 items-center justify-center rounded-md transition-colors ${on ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`;
+
   return (
-    <div className="space-y-6 max-w-6xl">
+    <div className={`space-y-6 ${isSheet ? "" : "max-w-6xl"}`}>
       <PageHeaderCard title={<><Briefcase className="size-6 text-muted-foreground" /> Business Entries</>} actions={<><div className="flex items-center gap-2 flex-wrap">
           <Link href="/dashboard/business-entries/dashboard" className="btn-secondary text-sm inline-flex items-center gap-1.5">
             <LayoutDashboard className="size-4" /> Dashboard
@@ -215,12 +239,26 @@ export default async function BusinessEntriesPage({
         </p>
       )}
 
+      {/* In Sheet view this covers the whole window, filters and view switch still at hand. */}
+      <SheetPage sheet={isSheet}>
       <CompactFilterBar
-        totalCount={rows.length}
+        totalCount={total}
         rightSlot={
           <div className="flex items-center gap-2">
+            {canSheet && (
+              <div className="hidden gap-0.5 rounded-lg border border-border bg-secondary/40 p-0.5 md:inline-flex" role="group" aria-label="Layout">
+                <Link href={viewHref(sp, false)} aria-current={!isSheet ? "page" : undefined} title="List" className={viewClass(!isSheet)}>
+                  <List className="size-4" aria-hidden />
+                  <span className="sr-only">List</span>
+                </Link>
+                <Link href={viewHref(sp, true)} aria-current={isSheet ? "page" : undefined} title="Sheet" className={viewClass(isSheet)}>
+                  <Sheet className="size-4" aria-hidden />
+                  <span className="sr-only">Sheet</span>
+                </Link>
+              </div>
+            )}
             <AdvancedFilterButton subject="business_entry" fieldOptions={advancedOptions} />
-            <ColumnManager dialog moduleKey="business-entries" columns={columnDefs} extraFields={extraOptions} prefs={colPrefs} />
+            {!isSheet && <ColumnManager dialog moduleKey="business-entries" columns={columnDefs} extraFields={extraOptions} prefs={colPrefs} />}
             <CustomViews viewsKey="views:business-entries" />
           </div>
         }
@@ -234,7 +272,12 @@ export default async function BusinessEntriesPage({
         ]}
       />
 
-      {rows.length === 0 ? (
+      {sheet && (rows.length > 0 || page > 1) ? (
+        <SheetFill>
+          <SheetGrid module="entries" {...sheet} pageKey={sheetPageKey(sp)} today={indiaToday()} viewer={session.userId} below={total > SHEET_PAGE_SIZE ? 56 : 0} />
+          <Pager page={page} totalPages={Math.ceil(total / SHEET_PAGE_SIZE)} total={total} pageSize={SHEET_PAGE_SIZE} />
+        </SheetFill>
+      ) : rows.length === 0 ? (
         <div className="card-surface p-12 text-center text-sm text-muted-foreground">
           <Briefcase className="size-8 mx-auto text-muted-foreground/40" />
           <div className="mt-2 font-medium">No business entries yet.</div>
@@ -247,8 +290,17 @@ export default async function BusinessEntriesPage({
           <BusinessEntriesTable rows={rows.map((r) => ({ ...r, extra: extraValues[r.id] })) as any} colOrder={colOrder} extraCols={extraCols} productLabels={productLabels} rmOptions={rmOptions} showLines={showLines} showSchemes={detail} hideRm={detail} />
         </div>
       )}
+      </SheetPage>
     </div>
   );
+}
+
+/** The same filters as a list or as a sheet. */
+function viewHref(sp: Record<string, string | undefined>, sheet: boolean): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(sp)) if (v && k !== "view" && k !== "page") q.set(k, v);
+  if (sheet) q.set("view", "sheet");
+  return `/dashboard/business-entries${q.size ? `?${q}` : ""}`;
 }
 
 /** The list's other filters, with this business-date range (null = all dates). */

@@ -27,6 +27,8 @@ import { formatMoney } from "@/lib/format";
 import { frequenciesFor, REQUEST_TYPE_BY_KEY, requestTypesFor, withSifRequests, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { asksMode, lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { ENTRY_ON_STATUS_FLAG, offersEntryStatus } from "@/lib/business/entry-on-status";
 import { INSURANCE_TYPE_GROUPS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, txnStatusShown, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
@@ -101,6 +103,7 @@ export function RequestTable({
   /** The rows are for a lead: no member, and every scheme is searched (a lead holds none here). */
   forLead?: boolean;
 }) {
+  const entryStatus = useFirmFlag(ENTRY_ON_STATUS_FLAG);
   const modes: ModeChoices = { transactionModes };
   const modeAsked = (r: RequestType | undefined) => asksMode(r, { noFinancialMode, redemptionRoute });
   const family = members.length > 1;
@@ -172,7 +175,7 @@ export function RequestTable({
       ...(requestAsksBank(key) ? {} : { preferredBank: "" }),
       ...(asksPlatform(key) ? {} : { platform: "" }),
       ...(asksPaymentMode(key) ? {} : { paymentMode: "" as const }),
-      ...(hasTxnStatus(key, category, serviceStatus) ? {} : { txnStatus: "" as const }),
+      ...(hasTxnStatus(key, category, serviceStatus) && (l.txnStatus !== "business_entry" || offersEntryStatus(key)) ? {} : { txnStatus: "" as const }),
       // Bank details never carry into an address change, or the other way.
       ...(key === l.requestKey ? {} : { oldDetails: "", newDetails: "" }),
       ...(cols.has("scheme") ? {} : { schemeName: "", schemeCode: "", amcName: "", assetCategory: "" }),
@@ -500,8 +503,8 @@ export function RequestTable({
                     {hasTxnStatus(l.requestKey, category, serviceStatus) ? (
                       <ThemeSelect
                         value={txnStatusShown(rowStatuses, l.txnStatus || "pending")}
-                        onChange={(v) => setLine(i, { txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}
-                        options={txnStatusChoices(rowStatuses, l.txnStatus || "pending")}
+                        onChange={(v) => setLine(i, { ...(l.booked === false ? { booked: undefined } : {}), txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}
+                        options={txnStatusChoices(rowStatuses, l.txnStatus || "pending", entryStatus && offersEntryStatus(l.requestKey, forLead))}
                         className={CELL}
                         aria-label={`Row ${i + 1} transaction status`}
                       />
@@ -526,7 +529,7 @@ export function RequestTable({
                         className="btn-icon text-muted-foreground"
                         title="Copy this row"
                         aria-label={`Copy row ${i + 1}`}
-                        onClick={() => onChange([...lines.slice(0, i + 1), { ...l, key: emptyLine().key, txnStatus: "" }, ...lines.slice(i + 1)])}
+                        onClick={() => onChange([...lines.slice(0, i + 1), { ...l, key: emptyLine().key, txnStatus: "", booked: undefined }, ...lines.slice(i + 1)])}
                       >
                         <Copy className="size-3.5" />
                       </button>

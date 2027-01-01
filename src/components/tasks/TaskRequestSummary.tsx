@@ -26,6 +26,7 @@ import {
   type RequestRow,
 } from "@/lib/tasks/request-types";
 import { modeLabel } from "@/lib/tasks/request-lines";
+import { ENTRY_ON_STATUS_FLAG, offersEntryStatus } from "@/lib/business/entry-on-status";
 import { ROW_STATUSES_FLAG, hasTxnStatus, paymentModeLabel, txnStatusChoices, txnStatusLabel, txnStatusOf, txnStatusShown, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
 import { policyTypeLabel } from "@/lib/insurance/book";
 import { useFirmFlag } from "@/components/common/FirmFlags";
@@ -50,12 +51,15 @@ export type RowStatusControl = {
   /** Chosen and not yet reloaded. */
   picked: Record<number, TxnStatus>;
   saving: boolean;
+  /** The task is for a lead: nothing to book. */
+  forLead?: boolean;
 };
 
-const TXN_TONE = { pending: "neutral", started: "info", in_process: "info", link_sent: "info", link_approved: "info", link_not_approved: "warning", not_solved: "warning", completed: "success", rejected: "danger" } as const;
-const TXN_TEXT: Partial<Record<TxnStatus, string>> = { completed: "text-success", rejected: "text-destructive" };
+const TXN_TONE = { pending: "neutral", started: "info", in_process: "info", link_sent: "info", link_approved: "info", link_not_approved: "warning", not_solved: "warning", business_entry: "success", completed: "success", rejected: "danger" } as const;
+const TXN_TEXT: Partial<Record<TxnStatus, string>> = { business_entry: "text-success", completed: "text-success", rejected: "text-destructive" };
 
-function TxnCell({ row, stored, control }: { row: number; stored: TxnStatus; control?: RowStatusControl }) {
+function TxnCell({ row, stored, control, requestKey }: { row: number; stored: TxnStatus; control?: RowStatusControl; requestKey: string | null | undefined }) {
+  const entry = useFirmFlag(ENTRY_ON_STATUS_FLAG) && offersEntryStatus(requestKey ?? undefined, control?.forLead);
   const more = useFirmFlag(ROW_STATUSES_FLAG);
   const value = txnStatusShown(more, control?.picked[row] ?? stored);
   if (!control) return <Badge tone={TXN_TONE[value]}>{txnStatusLabel(value)}</Badge>;
@@ -63,7 +67,7 @@ function TxnCell({ row, stored, control }: { row: number; stored: TxnStatus; con
     <ThemeSelect
       value={value}
       onChange={(v) => control.set(row, v as TxnStatus)}
-      options={txnStatusChoices(more, value)}
+      options={txnStatusChoices(more, value, entry)}
       disabled={control.saving}
       className={`h-7 py-0 text-xs ${TXN_TEXT[value] ?? ""}`}
       wrapperClassName={more ? "w-44" : "w-32"}
@@ -136,7 +140,7 @@ export function TaskRequestSummary({ type, meta, status, platformLabel = "Platfo
                 <tr key={i} className="border-t border-border/60">
                   {hasStatus && (
                     <td className="py-1.5 pr-3">
-                      <TxnCell row={i} stored={txnStatusOf((r.rows?.length ? x : r) as { txnStatus?: unknown })} control={status} />
+                      <TxnCell row={i} stored={txnStatusOf((r.rows?.length ? x : r) as { txnStatus?: unknown })} control={status} requestKey={type} />
                     </td>
                   )}
                   {hasFrom && <td className="max-w-48 truncate py-1.5 pr-3" title={x.fromSchemeName}>{x.fromSchemeName ?? "—"}</td>}
@@ -260,7 +264,7 @@ function LinesSummary({
                 <td className="py-1.5 pr-3">{REQUEST_TYPE_BY_KEY[l.requestKey]?.label ?? l.requestKey}</td>
                 {hasStatus && (
                   <td className="py-1.5 pr-3">
-                    {hasTxnStatus(l.requestKey, category, serviceStatus) ? <TxnCell row={i} stored={txnStatusOf(l)} control={status} /> : "—"}
+                    {hasTxnStatus(l.requestKey, category, serviceStatus) ? <TxnCell row={i} stored={txnStatusOf(l)} control={status} requestKey={l.requestKey} /> : "—"}
                   </td>
                 )}
                 {hasType && <td className="py-1.5 pr-3">{l.insuranceType ? policyTypeLabel(l.insuranceType) : "—"}</td>}
