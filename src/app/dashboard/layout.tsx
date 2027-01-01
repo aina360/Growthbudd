@@ -101,6 +101,7 @@ import { FirmFlagsProvider } from "@/components/common/FirmFlags";
 import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
 import { TASK_ALL_WORK_STATUS_FLAG, workScopeOf } from "@/lib/tasks/status-choices";
 import { TASK_ASSIGN_TO_FLAG, TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
+import { TASK_FORM_FLAGS } from "@/lib/tasks/request-flags";
 import { NO_FOLLOW_UP_MEETING_FLAG } from "@/lib/review-meetings/type-choices";
 import { MEETING_REMINDERS_FLAG } from "@/lib/review-meetings/reminders";
 import { CLIENT_GSTIN_FLAG } from "@/lib/investors/client-types";
@@ -857,6 +858,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <SeesAmountsProvider allowed={can(session.roles, "investor.amounts.view", session.permissions)}>
     <CanDeleteProvider allowed={can(session.roles, "records.delete", session.permissions)}>
     <FirmFlagsProvider flags={{
+      ...Object.fromEntries(TASK_FORM_FLAGS.map((k) => [k, license.featureFlags?.[k] === true])),
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
       [TASK_ALL_WORK_STATUS_FLAG]: workScopeOf(license.featureFlags) === "all",
       [NOMINEE_FOUR_ID_TYPES_FLAG]: license.featureFlags?.[NOMINEE_FOUR_ID_TYPES_FLAG] === true,
