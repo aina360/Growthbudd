@@ -158,16 +158,17 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
         );
       },
     },
-    ...(rowDelete
-      ? [{ key: "delete", span: true, header: <span className="sr-only">Delete</span>, thClass: "sticky right-0 bg-secondary py-2", tdClass: "sticky right-0 bg-card py-1 pr-2 text-right", render: (r: Row) => <DeleteEntryButton id={r.id} clientName={r.clientName} /> } as BulkColumn<Row>]
-      : []),
   ];
   const added: BulkColumn<Row>[] = extraCols.map((c) => ({
     key: EXTRA_PREFIX + c.key, header: c.label, span: true, thClass: "text-left py-2 font-medium pr-4", tdClass: "py-2.5 pr-4 text-xs",
     render: (r) => (r.extra?.[c.key] ? <div className="max-w-xs break-words">{r.extra[c.key]}</div> : <span className="text-muted-foreground">—</span>),
   }));
   const byKey = new Map([...builtIn, ...added].map((c) => [c.key, { ...c, colKey: c.key }]));
-  const columns = [...(colOrder ?? [...byKey.keys()]).filter((k) => k !== "delete"), "delete"].flatMap((k) => byKey.get(k) ?? []);
+  const columns: BulkColumn<Row>[] = (colOrder ?? [...byKey.keys()]).flatMap((k) => byKey.get(k) ?? []);
+  // Always last, and not a choice in "Manage columns".
+  if (rowDelete) {
+    columns.push({ key: "delete", span: true, header: <span className="sr-only">Delete</span>, thClass: "sticky right-0 bg-secondary py-2", tdClass: "sticky right-0 bg-card py-1 pr-2 text-right", render: (r) => <DeleteEntryButton id={r.id} clientName={r.clientName} /> });
+  }
 
   const actions: BulkAction[] = [
     { kind: "status", label: "Set status", options: offeredStatuses(BUSINESS_ENTRY_STATUSES, extraStatuses).map((s) => [s, ENTRY_STATUS_LABEL[s]] as [string, string]) },

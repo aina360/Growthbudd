@@ -150,6 +150,8 @@ type NavItem = {
   grant?: Capability[];
   /** As `grant`, but only when ticked for this person: a role's default does not count. */
   orTicked?: Capability;
+  /** Where this per-firm flag is on, an item shown by `orTicked` is also outside "All modules". */
+  orTickedFlag?: string;
   /** Always tag as Beta, regardless of the platform Module Controls setting. */
   beta?: boolean;
   /** The key access is granted by, when it differs from `href` — a page that
@@ -294,7 +296,9 @@ const NAV: NavSection[] = [
   {
     title: "Insights",
     items: [
-      { href: "/dashboard/reports", label: "Reports", icon: BarChart3, module: "reports", roles: ["owner", "branch_head", "compliance"], orTicked: "reports.business" },
+      { href: "/dashboard/reports", label: "Reports", icon: BarChart3, module: "reports", roles: ["owner", "branch_head", "compliance"],
+        // Someone given "Business reports" gets Reports, whatever their role. At We Care (2027-01-01) not behind "All modules".
+        orTicked: "reports.business", orTickedFlag: "reportsOwnOnly" },
       { href: "/dashboard/portfolio-intelligence", label: "Portfolio Insights", icon: PieChart, roles: ["owner", "branch_head", "compliance", "rm", "back_office", "ops"] },
       // The firm's own P&L and salary ledger: owner-confidential, never an RM's.
       { href: "/dashboard/finances", label: "Practice Finances", icon: Wallet, module: "reports", roles: ["owner", "compliance", "back_office"] },
@@ -732,12 +736,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // explicit nav grant silently lost its Dashboard link.)
 
   const amounts = seesAmounts(session);
+  const isTicked = (i: NavItem) =>
+    !!i.orTicked && !!session.permissions?.includes(i.orTicked);
   const canSee = (i: NavItem) => {
     const key = i.accessKey ?? i.href;
     // Platform kill-switch — a globally-disabled sidebar item is hidden for
     // everyone, whether it is switched off by its own href or its access key.
     if (moduleControls[key] === "disabled" || moduleControls[i.href] === "disabled") return false;
-    const ticked = !!i.orTicked && !!session.permissions?.includes(i.orTicked);
+    const ticked = isTicked(i);
     if (i.roles && !ticked && !session.roles.some((r) => i.roles!.includes(r) || r === "owner")
       && !i.grant?.some((c) => can(session.roles, c, session.permissions))) return false;
     if (i.caps && !i.caps.some((c) => can(session.roles, c, session.permissions))) return false;
@@ -768,7 +774,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       beta: !!item.beta || moduleControls[item.accessKey ?? item.href] === "beta",
       ...(item.movedFrom ? { movedFrom: item.movedFrom } : {}),
       ...(item.replaces ? { replaces: item.replaces } : {}),
-      ...(shortSet && !shortSet.has(item.href) ? { more: true } : {}),
+      ...(shortSet && !shortSet.has(item.href) && !(item.orTickedFlag && license.featureFlags?.[item.orTickedFlag] === true && isTicked(item)) ? { more: true } : {}),
     }))
   );
   // The palette searches the menu plus the pages that left it.
