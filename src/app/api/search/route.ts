@@ -30,6 +30,7 @@ import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { mobileMeetingScope, mobileTaskScope } from "@/lib/mobile/access";
 import { nameMatches, orPhoneMatches } from "@/lib/search/match";
 import { customFieldDefs } from "@/db/schema";
+import { ownTypeSql } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -175,6 +176,7 @@ export async function GET(req: NextRequest) {
           WHERE p.tenant_id = ${session.tenantId}::uuid
             AND ${cap("insurance.view") ? sql`TRUE` : sql`FALSE`}
             AND (p.investor_id IS NULL OR (${invScope} AND i.deleted_at IS NULL))
+            AND ${ownTypeSql(session, sql`p.policy_type`)}
             AND (p.policy_number ILIKE ${like} OR p.insurer ILIKE ${like} OR p.plan_name ILIKE ${like} OR i.name ILIKE ${like})
           LIMIT 5
         `);

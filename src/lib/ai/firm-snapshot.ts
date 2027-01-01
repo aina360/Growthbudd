@@ -91,7 +91,7 @@ export async function firmSnapshot(tx: Tx, tenantId: string, session?: SessionUs
     await tx.execute(sql`
       SELECT COUNT(*) FILTER (WHERE status = 'active')::int AS active_policies,
              COALESCE(SUM(annual_premium) FILTER (WHERE status = 'active'),0)::numeric AS active_annual_premium
-      FROM insurance_policies WHERE tenant_id = ${tenantId}::uuid AND ${sc.clientOf("insurance_policies.investor_id")}
+      FROM insurance_policies WHERE tenant_id = ${tenantId}::uuid AND ${sc.clientOf("insurance_policies.investor_id")} AND ${sc.ownPolicy("insurance_policies.policy_type")}
     `)
   ).rows[0] as any;
 

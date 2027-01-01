@@ -47,7 +47,7 @@ export async function GET() {
     const rows = await withTenant(session.tenantId, async (tx) => {
       const scope = seesAll ? sql`` : sql` AND recorded_by_user_id = ${session.userId}::uuid`;
       // An entry against a client is visible only when that client is.
-      const clientScope = await insuranceClientScopeSql(tx, session, sql`ce.investor_id`);
+      const clientScope = await insuranceClientScopeSql(tx, session, sql`ce.investor_id`, null);
       const r = await tx.execute(sql`
         SELECT ce.*, COALESCE(i.name, '') AS investor_name, COALESCE(u.name, '') AS recorded_by_name
         FROM insurance_commission_entries ce

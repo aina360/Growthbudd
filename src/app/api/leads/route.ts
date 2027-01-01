@@ -44,6 +44,7 @@ import { autoTasksOn } from "@/lib/tasks/auto";
 import { leadTeamStripEnabled } from "@/lib/leads/team-strip";
 import { teamCountChips } from "@/lib/mobile/team-counts";
 import { nameMatches, orPhoneMatches } from "@/lib/search/match";
+import { assertOwnLeadProduct } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -212,6 +213,7 @@ export async function POST(req: NextRequest) {
       delete body.insuranceProduct; delete body.policyNature; delete body.companyName; delete body.clientInvestorId;
     }
     if (body.clientInvestorId && !body.insuranceProduct) return NextResponse.json({ error: "Choose the insurance product." }, { status: 400 });
+    assertOwnLeadProduct(session, body.insuranceProduct);
 
     const id = uuid();
     const clientMeta = clientMetaFromHeaders(req.headers);

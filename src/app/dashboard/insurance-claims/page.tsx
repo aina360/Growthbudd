@@ -34,6 +34,7 @@ import { setsOwner } from "@/lib/insurance/policy-care/service";
 import { canDeleteRecords } from "@/lib/auth/record-delete";
 import { ClaimSelection, Tick, TickAll } from "@/components/insurance/policy-care/BulkOwner";
 import { ReplyDue } from "@/components/insurance/claims/ReplyDue";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -71,8 +72,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   const q = (sp.q ?? "").trim();
   // Life or General (by the linked policy's type; no linked policy is General).
   const segment = parseSegment(sp.segment);
-  const line = parseLine(sp.line);
-  const lineChipsOn = segment !== "life" && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[INSURANCE_DESK_FLAG] === true;
+  const own = staffLine(session), line = own ? null : parseLine(sp.line);
+  const lineChipsOn = !own && segment !== "life" && (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[INSURANCE_DESK_FLAG] === true;
   // Whose turn it is on each claim (insuranceClaimProcess).
   const processOn = await claimProcessEnabled(session);
   const mayWrite = processOn && can(session.roles, "insurance.claims.write", session.permissions);
@@ -95,8 +96,8 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
     // Explicit tenant: a superuser connection bypasses RLS.
     // Only claims whose client is in the viewer's scope (firm switch /
     // customised "assigned only" / branch) — the list, its count and the chips.
-    const scope = await claimClientScopeSql(tx, session, sql`${insuranceClaims.investorId}`, sql`${insuranceClaims.rmId}`);
-    const bareClientScope = await claimClientScopeSql(tx, session, sql`insurance_claims.investor_id`, sql`insurance_claims.rm_id`);
+    const scope = await claimClientScopeSql(tx, session, "insurance_claims");
+    const bareClientScope = await claimClientScopeSql(tx, session, "insurance_claims");
     // The chips and headline figures cover the same side as the list.
     const bothLines = sql`${bareClientScope} AND ${claimSegmentSql(sql`insurance_claims.policy_id`, session.tenantId, segment)}`;
     const bareScope = sql`${bothLines} AND ${claimLineSql("insurance_claims", session.tenantId, line)}`;

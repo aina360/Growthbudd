@@ -18,6 +18,8 @@ import { listBranches } from "@/lib/business/rm-matrix";
 import { reportBranchLock } from "@/lib/reports/scope";
 import { boardBranch } from "@/lib/reports/board/access";
 import { parseBoardFy } from "@/lib/reports/board/periods";
+import { ownTypeSql } from "@/lib/insurance/staff-line";
+import { sql } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +38,7 @@ export async function GET(req: NextRequest) {
       const advisors = await listAdvisors(tx, branch);
       if (advisors.length === 0) return { branches, advisors: [], production: null };
       const advisorId = advisorParam && advisors.some((a) => a.id === advisorParam) ? advisorParam : advisors[0].id;
-      const production = await loadAdvisorProduction(tx, advisorId, fy);
+      const production = await loadAdvisorProduction(tx, advisorId, fy, ownTypeSql(session, sql`policy_type`));
       return { branches, advisors, production };
     });
     return NextResponse.json(data);

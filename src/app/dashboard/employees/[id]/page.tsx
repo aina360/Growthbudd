@@ -2,7 +2,7 @@ import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq, sql, and, inArray } from "drizzle-orm";
-import { ChevronLeft, UserCog, Briefcase, Users, IndianRupee, CheckCircle2, AlertTriangle, Calendar } from "lucide-react";
+import { ChevronLeft, UserCog, Briefcase, Users, IndianRupee, CheckCircle2, AlertTriangle, Calendar, Shield } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { stripSecrets } from "@/lib/strip-secrets";
 import { users, branches, complianceDocuments, tasks, reviewMeetings } from "@/db/schema";
@@ -25,6 +25,8 @@ import { LoginEmailCard } from "@/components/employees/LoginEmailCard";
 import { PersonTrainingsCard } from "@/components/trainings/PersonTrainingsCard";
 import { canManageTrainings, trainingScope } from "@/lib/trainings/access";
 import { peopleSummary, personTrainings } from "@/lib/trainings/service";
+import { LINE_LABEL } from "@/lib/insurance/book";
+import { TEAM_LINES_FLAG } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +35,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
   const { id } = await params;
   // The modules the tenant has — the pool an owner can grant to a team member.
   const license = await loadTenantLicense(session.tenantId, session.roles);
+  const lines = license.featureFlags?.[TEAM_LINES_FLAG] === true;
 
   const data = await withTenant(session.tenantId, async (tx) => {
     const [emp] = await tx.select().from(users).where(eq(users.id, id));
@@ -274,6 +277,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
       {/* Quick HR summary */}
       <div className="grid grid-cols-2 gap-3">
         <SummaryRow icon={Briefcase} label="Department" value={emp.department ? cap(emp.department.replace(/_/g, " ")) : "—"} />
+        {lines && <SummaryRow icon={Shield} label="Insurance line" value={emp.roles.includes("owner") || !emp.insuranceLine ? "Both" : LINE_LABEL[emp.insuranceLine]} />}
         <SummaryRow icon={Calendar} label="Joining date" value={emp.joiningDate ? formatDate(emp.joiningDate) : "—"} />
         <SummaryRow
           icon={IndianRupee}
@@ -298,6 +302,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
 
       {/* Edit form */}
       <EmployeeEditForm
+        insuranceLines={lines}
         insuranceDesk={license.featureFlags?.[INSURANCE_DESK_FLAG] === true}
         // Changing a profile (roles above all) is `settings.users` — the same rule
         // the save route enforces. Without it the form is read-only instead of
@@ -311,6 +316,7 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
           phone: emp.phone ?? "",
           roles: (emp.roles as string[]) ?? [],
           department: (emp as any).department ?? null,
+          insuranceLine: emp.insuranceLine ?? null,
           joiningDate: (emp as any).joiningDate ?? null,
           reportingManagerId: (emp as any).reportingManagerId ?? null,
           branchId: emp.branchId ?? null,

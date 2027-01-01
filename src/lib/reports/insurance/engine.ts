@@ -16,6 +16,7 @@ import { taskScopeSql } from "@/lib/tasks/scope";
 import { LIST_LIMIT } from "@/lib/reports/access";
 import { INSURANCE_REPORTS, type InsuranceReport, type RecordKind } from "./specs";
 import { COMPARE, type CompareKey, earlierPeriod, resolveInsPeriod, type InsPeriod } from "./period";
+import { ownOpportunitySql, ownTypeSql } from "@/lib/insurance/staff-line";
 
 type SP = Record<string, string | string[] | undefined>;
 type Row = Record<string, unknown>;
@@ -70,11 +71,11 @@ export function readInsQuery(key: string, sp: SP): InsQuery | null {
 export async function accessSql(tx: any, s: SessionUser, r: InsuranceReport): Promise<SQL> {
   const tenant = sql`${s.tenantId}::uuid`, me = sql`${s.userId}::uuid`, all = registerSeesAll(s);
   switch (r.access) {
-    case "policy": return sql`p.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(p.sold_by_user_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`p.investor_id`)}`;
-    case "lost": return sql`x.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(x.owner_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`x.investor_id`)}`;
-    case "claim": return sql`c.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(c.rm_id = ${me} OR i.rm_id = ${me})`} AND ${await claimClientScopeSql(tx, s, sql`c.investor_id`, sql`c.rm_id`)}`;
-    case "commission": return sql`ce.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`ce.recorded_by_user_id = ${me}`} AND (ce.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, s, sql`ce.investor_id`)})`;
-    case "opportunity": return sql`o.tenant_id = ${tenant} AND ${await investorScopeSql(tx, s, "i")}`;
+    case "policy": return sql`p.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(p.sold_by_user_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`p.investor_id`, sql`p.policy_type`)}`;
+    case "lost": return sql`x.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(x.owner_id = ${me} OR i.rm_id = ${me})`} AND ${await insuranceClientScopeSql(tx, s, sql`x.investor_id`, sql`x.policy_type`)}`;
+    case "claim": return sql`c.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`(c.rm_id = ${me} OR i.rm_id = ${me})`} AND ${await claimClientScopeSql(tx, s, "c")}`;
+    case "commission": return sql`ce.tenant_id = ${tenant} AND ${all ? sql`TRUE` : sql`ce.recorded_by_user_id = ${me}`} AND (ce.investor_id IS NULL OR ${await insuranceClientScopeSql(tx, s, sql`ce.investor_id`, null)}) AND ${ownTypeSql(s, sql`p.policy_type`)}`;
+    case "opportunity": return sql`o.tenant_id = ${tenant} AND ${await investorScopeSql(tx, s, "i")} AND ${ownOpportunitySql(s, "o")}`;
     case "client": return sql`i.tenant_id = ${tenant} AND ${insuranceClientSql("i")} AND ${await investorScopeSql(tx, s, "i")}`;
     case "lead": return sql`l.tenant_id = ${tenant} AND ${insuranceLeadSql("l")} AND ${leadScopeSql(s, "l")}`;
     case "meeting": return sql`m.tenant_id = ${tenant} AND ${(await dataWallApplies(tx, s)) ? await meetingScopeSql(tx, s, "m") : sql`TRUE`}`;

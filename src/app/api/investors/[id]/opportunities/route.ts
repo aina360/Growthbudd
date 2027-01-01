@@ -25,6 +25,7 @@ import { createOpportunity, listOpportunities } from "@/lib/opportunities/journe
 import { isOpportunityProduct, OPPORTUNITY_SOURCES } from "@/lib/opportunities/products";
 import { LaterBody, parkOpportunity } from "@/lib/opportunities/later";
 import { assertAssignable, notifyOpportunityOwner, opportunityAssignees } from "@/lib/opportunities/assignees";
+import { lineProblem, opportunityLine, ownOpportunitySql } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +60,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const canWork = canWorkOpportunities(session);
     const { items, staff, assignees } = await withTenant(session.tenantId, async (tx) => {
       if (!(await loadViewableInvestor(tx, session, id))) throw Object.assign(new Error("Not found"), { status: 404 });
-      const items = await listOpportunities(tx, session.tenantId, { investorId: id });
+      const items = await listOpportunities(tx, session.tenantId, { investorId: id, own: ownOpportunitySql(session, "client_opportunities") });
       // Who can own or co-own one — only for someone who can start one.
       const staff = canWork
         ? ((await tx.execute(sql`
@@ -89,6 +90,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 400 });
     }
+    const notMine = lineProblem(session, opportunityLine(parsed.data.product, null));
+    if (notMine) return NextResponse.json({ error: notMine }, { status: 403 });
     const result = await withTenant(session.tenantId, async (tx) => {
       if (!(await loadViewableInvestor(tx, session, id))) throw Object.assign(new Error("Not found"), { status: 404 });
       if (parsed.data.ownerId) await assertAssignable(tx, session, id, parsed.data.ownerId);

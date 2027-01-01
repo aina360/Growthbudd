@@ -123,7 +123,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       if (parse.data.policyId) {
         const [pol] = await tx.select({ id: insurancePolicies.id }).from(insurancePolicies)
-          .where(and(eq(insurancePolicies.id, parse.data.policyId), await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`)))
+          .where(and(eq(insurancePolicies.id, parse.data.policyId), await insuranceClientScopeSql(tx, session, sql`${insurancePolicies.investorId}`, sql`${insurancePolicies.policyType}`)))
           .limit(1);
         if (!pol) throw Object.assign(new Error("Policy not found"), { status: 404 });
       }

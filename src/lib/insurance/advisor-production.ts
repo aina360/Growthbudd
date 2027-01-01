@@ -7,7 +7,7 @@
  * details->>'businessType' for new/renewal), risk-cover/start date in the FY.
  */
 
-import { asc, sql } from "drizzle-orm";
+import { asc, sql, type SQL } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { users } from "@/db/schema";
 import { thisFy } from "@/lib/reports/board/periods";
@@ -71,7 +71,8 @@ export async function listAdvisors(tx: Tx, branchId?: string | null): Promise<{ 
 export async function loadAdvisorProduction(
   tx: Tx,
   advisorId: string,
-  fiscalYear: string
+  fiscalYear: string,
+  own: SQL = sql`TRUE`
 ): Promise<AdvisorProduction> {
   const { start, end } = fyRange(fiscalYear);
 
@@ -84,7 +85,7 @@ export async function loadAdvisorProduction(
       COALESCE(SUM(annual_premium), 0)::numeric AS prem
     FROM insurance_policies
     WHERE sold_by_user_id = ${advisorId}
-      AND status <> 'cancelled'
+      AND status <> 'cancelled' AND ${own}
       AND COALESCE(risk_cover_start_date, policy_start_date) >= ${start}
       AND COALESCE(risk_cover_start_date, policy_start_date) < ${end}
     GROUP BY policy_type, CASE WHEN LOWER(COALESCE(details->>'businessType','new')) IN ('renewal','portability') THEN 'renewal' ELSE 'new' END

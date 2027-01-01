@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/button-class";
 import { seesInsuranceReports } from "@/lib/reports/insurance/engine";
 import { addDays, CLAIM_GROUPS, daysIn, loadWeeklyBusiness, loadWeeklyClaims, mondayOf, weeklyRange } from "@/lib/reports/insurance/weekly";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,8 @@ export default async function WeeklyMeetingPage({ searchParams }: { searchParams
   const session = await requireSession();
   if (!seesInsuranceReports(session)) notFound();
   const sp = await searchParams;
-  const line: Line = sp.line === "commercial" ? "commercial" : "personal";
+  const own = staffLine(session);
+  const line: Line = own ?? (sp.line === "commercial" ? "commercial" : "personal");
   const { from, to } = weeklyRange(sp, indiaToday());
   const seesClaims = can(session.roles, "insurance.claims.view", session.permissions);
   const { sheet, claims } = await withTenant(session.tenantId, async (tx) => ({
@@ -83,7 +85,7 @@ export default async function WeeklyMeetingPage({ searchParams }: { searchParams
         }
       />
       <nav className="flex gap-2 print:hidden" aria-label="Line of business">
-        {LINES.map((l) => (
+        {LINES.filter((l) => !own || l === own).map((l) => (
           <Link key={l} href={go(l, from, to)} aria-current={l === line ? "page" : undefined} className={buttonClass(l === line ? "primary" : "secondary", "sm")}>{LINE_LABEL[l]}</Link>
         ))}
       </nav>

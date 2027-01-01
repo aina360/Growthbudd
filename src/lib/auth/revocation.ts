@@ -56,12 +56,14 @@ export async function isDeviceSessionRevoked(opts: {
  */
 export async function isSessionOrDeviceRevoked(opts: {
   userId: string; tenantId: string; iatSeconds?: number; sid?: string;
+  /** Told what this one query also read about the person, for the request's session. */
+  onAccount?: (account: { insuranceLine: string | null }) => void;
 }): Promise<boolean> {
   if (!opts.iatSeconds || !opts.userId || !opts.tenantId || !opts.sid) return true;
   try {
     return await withTenant(opts.tenantId, async (tx) => {
       const r = await tx.execute(sql`
-        SELECT u.sessions_invalid_after, u.status, u.deleted_at, t.deleted_at AS tenant_deleted_at,
+        SELECT u.sessions_invalid_after, u.status, u.deleted_at, t.deleted_at AS tenant_deleted_at, u.insurance_line,
                s.user_id AS session_user_id, s.revoked_at AS session_revoked_at,
                (s.last_seen_at < now() - interval '1 minute') AS touch
         FROM users u JOIN tenants t ON t.id = u.tenant_id
@@ -70,7 +72,7 @@ export async function isSessionOrDeviceRevoked(opts: {
       `);
       const row = r.rows[0] as {
         sessions_invalid_after: string | null; status: string;
-        deleted_at: string | null; tenant_deleted_at: string | null;
+        deleted_at: string | null; tenant_deleted_at: string | null; insurance_line: string | null;
         session_user_id: string | null; session_revoked_at: string | null; touch: boolean | null;
       } | undefined;
       if (!row || row.status !== "active" || row.deleted_at || row.tenant_deleted_at) return true;
@@ -83,6 +85,7 @@ export async function isSessionOrDeviceRevoked(opts: {
             AND last_seen_at < now() - interval '1 minute'
         `);
       }
+      opts.onAccount?.({ insuranceLine: row.insurance_line });
       return false;
     });
   } catch { return true; }
