@@ -2049,6 +2049,16 @@ We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for 
   bulk write: each row is the task's own PATCH, with `expected` compared under the row lock (409 `conflict`).
 - Columns, cells and the body are `lib/sheet/tasks.ts`. A date-only due shows no time and stays date-only.
 
+## Business Entries — Sheet view (one firm only)
+
+We Care, 2027-01-01. Firm switch `businessEntrySheetView` (on for ARN-249212 by migration 0491).
+
+- `?view=sheet`, one row per entry, 100 rows, for `data.sheet` and a role that manages entries. Each row is the
+  entry's own PATCH with `expected` (409 `conflict`), so a status change counts the business and books its SIPs as
+  on the form. Columns, cells and the body are `lib/sheet/entries.ts`.
+- Client, product, schemes, amount and folio are changed on the entry's page; the cheque opens only for a
+  Physical platform.
+
 ## Tasks — the work statuses on every task (one firm only)
 
 We Care, 2027-01-01. Firm switch `taskAllWorkStatus` (on for ARN-249212 by migration 0482; needs `taskFinancialWorkStatus`): the
