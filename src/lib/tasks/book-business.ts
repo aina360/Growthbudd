@@ -10,7 +10,7 @@
  * SERVER-ONLY.
  */
 
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { businessEntries, businessEntryLines, eventsOutbox, investors } from "@/db/schema";
 import { recordAudit } from "@/lib/audit";
@@ -232,14 +232,17 @@ export function lineMark(l: {
  *  - An entry already confirmed, or edited by hand in Business Entries, is never
  *    overwritten, and rows that were left unbooked before are not booked now.
  *
+ * `fresh` (flag taskEntryOnStatus): the rows of `after` that were just set to
+ * "Business Entry". Where their entry cannot take them, they get one of their own.
+ *
  * Returns the task's entry ids and what the person must look at themselves.
  */
 export async function rebookBusinessFromLines(
   tx: Tx,
   ctx: BookCtx,
-  t: { taskId: string; title: string; entryIds: string[]; before: TableLine[]; after: TableLine[] },
-): Promise<{ entryIds: string[]; updated: number; added: number; cancelled: number; left: number }> {
-  const out = { entryIds: [...t.entryIds], updated: 0, added: 0, cancelled: 0, left: 0 };
+  t: { taskId: string; title: string; entryIds: string[]; before: TableLine[]; after: TableLine[]; fresh?: TableLine[] },
+): Promise<{ entryIds: string[]; updated: number; added: number; cancelled: number; left: number; leftKeys: string[] }> {
+  const out = { entryIds: [...t.entryIds], updated: 0, added: 0, cancelled: 0, left: 0, leftKeys: [] as string[] };
   const clients = await clientsOf(tx, ctx.tenantId, [...t.before, ...t.after]);
   const by = { userId: ctx.userId, today: istToday(new Date()) };
   const was = entryDraftsOf({ title: t.title, lines: t.before }, clients, by);
@@ -250,7 +253,7 @@ export async function rebookBusinessFromLines(
   const same = (k: string) => content(was.get(k)) === content(now.get(k));
   const changed = [...new Set([...was.keys(), ...now.keys()])].filter((k) => !same(k));
   if (!changed.length) return out;
-  if (!canBookBusiness(ctx.roles)) return { ...out, left: changed.length };
+  if (!canBookBusiness(ctx.roles)) return { ...out, left: changed.length, leftKeys: changed };
 
   const entries = t.entryIds.length
     ? await tx.select().from(businessEntries).where(and(eq(businessEntries.tenantId, ctx.tenantId), inArray(businessEntries.id, t.entryIds))).for("update")
@@ -269,7 +272,16 @@ export async function rebookBusinessFromLines(
       ? await tx.select().from(businessEntryLines).where(eq(businessEntryLines.entryId, entry.id)).orderBy(asc(businessEntryLines.sortOrder))
       : [];
     if (!entry || lines.map(lineMark).join("\n") !== marks(old)) {
+      const own = t.fresh?.length ? entryDraftsOf({ title: t.title, lines: t.fresh }, clients, by).get(k) : undefined;
+      if (own) {
+        const { entryId } = await insertBusinessEntry(tx, ctx, own, { registerSips: false, source: { taskId: t.taskId } });
+        out.entryIds.push(entryId);
+        out.added++;
+        const rest = entryDraftsOf({ title: t.title, lines: t.after.filter((l) => !t.fresh!.includes(l)) }, clients, by).get(k);
+        if (marks(rest) === marks(old)) continue;
+      }
       out.left++;
+      out.leftKeys.push(k);
       continue;
     }
     const set: Partial<typeof businessEntries.$inferInsert> = { updatedAt: new Date() };
@@ -308,4 +320,41 @@ export async function rebookBusinessFromLines(
     });
   }
   return out;
+}
+
+/**
+ * Flag taskEntryOnStatus: the rows set to "Business Entry" are the ones in
+ * Business Entries (lib/business/entry-on-status). `before` / `after` are the
+ * task's rows; the returned ones carry `booked`, and only the entries still
+ * there are kept. A row whose entry was deleted or cancelled is booked again
+ * when it is set to "Business Entry" again.
+ */
+export async function bookRowsOnStatus(
+  tx: Tx,
+  ctx: BookCtx,
+  t: { taskId: string; title: string; entryIds: string[]; before: TableLine[]; after: TableLine[] },
+) {
+  const live = t.entryIds.length
+    ? await tx.select({ id: businessEntries.id, investorId: businessEntries.investorId, productType: businessEntries.productType }).from(businessEntries)
+        .where(and(eq(businessEntries.tenantId, ctx.tenantId), inArray(businessEntries.id, t.entryIds), ne(businessEntries.status, "cancelled")))
+    : [];
+  const liveKeys = new Set(live.map((e) => `${e.investorId}|${e.productType}`));
+  const gone = new Set(t.before.flatMap((l) => { const k = bookingKeyOf(l); return l.booked && k && !liveKeys.has(k) ? [k] : []; }));
+  const held = (l: TableLine) => { const k = bookingKeyOf(l); return l.booked === true && k !== null && !gone.has(k); };
+  const wanted = (l: TableLine) => bookingKeyOf(l) !== null && (l.txnStatus === "business_entry" || (l.txnStatus === "completed" && held(l)));
+  const after = t.after.filter(wanted);
+  const fresh = after.filter((l) => !held(l));
+  if (fresh.length && !canBookBusiness(ctx.roles)) {
+    throw Object.assign(new Error("Your role cannot add a Business entry. Ask Operations to set this status."), { status: 403 });
+  }
+  const r = await rebookBusinessFromLines(tx, ctx, {
+    taskId: t.taskId, title: t.title, entryIds: live.map((e) => e.id), before: t.before.filter(held), after, fresh,
+  });
+  // A row its entry could not let go of (confirmed, edited by hand) is still in it.
+  const left = new Set(r.leftKeys);
+  const lines = t.after.map((l) => {
+    const { booked: _b, ...rest } = l;
+    return wanted(l) || (held(l) && left.has(bookingKeyOf(l)!)) ? { ...rest, booked: true } : (rest as TableLine);
+  });
+  return { ...r, lines };
 }

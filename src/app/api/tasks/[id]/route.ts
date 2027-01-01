@@ -32,14 +32,15 @@ import { clashBody, findTaskSheetClash } from "@/lib/sheet/conflict-server";
 import { taskCells } from "@/lib/sheet/tasks";
 import { sopsForTask } from "@/lib/practice/sop-links";
 import { syncTaskBusinessEntry } from "@/lib/business/create-entry";
-import { applyRequestLines, requestAllowed, requestClientId, requestMark, rowMark, setRowStatus, storedLines } from "@/lib/tasks/request-edit";
+import { applyRequestLines, requestAllowed, requestClientId, requestMark, rowMark, setRowStatus, setRowsBooked, storedLines } from "@/lib/tasks/request-edit";
 import { bookableLines, hasTxnStatus, txnStatusOf, type TableLine } from "@/lib/tasks/request-table-rules";
 import { categoryOfType } from "@/lib/tasks/request-types";
 import { RequestEdit, RowStatus } from "@/lib/tasks/request-line-input";
 import { LEAD_REQUESTS_FLAG, SERVICE_ROW_STATUS_FLAG, requestLeadId } from "@/lib/tasks/lead-requests";
 import { nameRequestLines } from "@/lib/tasks/request-lines-server";
 import { lineProblem } from "@/lib/tasks/request-lines";
-import { bookingKeyOf, rebookBusinessFromLines } from "@/lib/tasks/book-business";
+import { bookRowsOnStatus, bookingKeyOf, rebookBusinessFromLines } from "@/lib/tasks/book-business";
+import { ENTRY_ON_STATUS_FLAG, entryFollowsStatus, entryIdsOf, entryStatusProblem } from "@/lib/business/entry-on-status";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { TASK_WORK_STATUS_FLAG, WORK_STATUS_KEYS, isFinancialTask, statusForWorkStatus, workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
 import { workScopeOf } from "@/lib/tasks/status-choices";
@@ -331,6 +332,33 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             : "No Business entry is linked to this task, so none was changed.";
         } else if (r.updated + r.added + r.cancelled) requestNote = "The draft Business entry was updated to match.";
       };
+      // Flag taskEntryOnStatus: the rows set to "Business Entry" are the ones in Business Entries.
+      const onStatusFirm = (requestEdit || rowStatus) && (await loadTenantLicense(session.tenantId)).featureFlags?.[ENTRY_ON_STATUS_FLAG] === true;
+      const onStatus = entryFollowsStatus(!!onStatusFirm, before.meta);
+      const nowHeld: { entries?: Record<string, unknown> } = {};
+      const bookByStatus = async (was: TableLine[], now: TableLine[]) => {
+        const ctx = { tenantId: session.tenantId, userId: session.userId, roles: session.roles, clientMeta };
+        if (before.status === "cancelled" && now.some((l) => l.txnStatus === "business_entry" && !l.booked)) {
+          throw Object.assign(new Error("This task is cancelled. Reopen it to add a Business entry."), { status: 400 });
+        }
+        // A cancelled task's entries are cancelled with it and come back when it is reopened.
+        if (before.status === "cancelled") return now;
+        const r = await bookRowsOnStatus(tx, ctx, { taskId: id, title: before.title, entryIds: entryIdsOf(before.meta), before: was, after: now });
+        nowHeld.entries = { entryOnStatus: true, ...(r.entryIds.length ? { businessEntryId: r.entryIds[0], businessEntryIds: r.entryIds } : {}) };
+        // Booked on a task already completed: confirmed at once, as completing it would.
+        if (before.status === "completed" && r.added) await syncTaskBusinessEntry(tx, ctx, { ...before, meta: nowHeld.entries }, "completed");
+        if (r.left) {
+          requestWarn = true;
+          requestNote = "A Business entry for these requests was not changed: it is confirmed, was edited by hand, or is not yours to edit. Check it in Business Entries.";
+        } else if (r.added) requestNote = before.status === "completed" ? "Added to Business Entries." : "Added to Business Entries as a draft.";
+        else if (r.cancelled) requestNote = "Taken out of Business Entries.";
+        else if (r.updated) requestNote = "The draft Business entry was updated to match.";
+        return r.lines;
+      };
+      const withEntries = (meta: unknown): Record<string, unknown> => {
+        const { businessEntryId: _i, businessEntryIds: _s, ...rest } = (meta ?? {}) as Record<string, unknown>;
+        return { ...rest, ...nowHeld.entries };
+      };
       if (requestEdit) {
         if (!canEditAll && !ownsTask(before, session.userId) && !worksOnTask(before, session.userId)) return { forbidden: true as const };
         const clientId = requestClientId(before);
@@ -345,16 +373,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           throw Object.assign(new Error("That request does not belong to this type of task."), { status: 400 });
         }
         for (const [i, l] of lines.entries()) {
-          const problem = lineProblem(l, i, !!leadId);
+          const problem = lineProblem(l, i, !!leadId) ?? entryStatusProblem(l, i, !!onStatusFirm);
           if (problem) throw Object.assign(new Error(problem), { status: 400 });
         }
         await nameRequestLines(tx, session, clientId, lines, held, leadId);
-        const next = applyRequestLines({ type: before.type, meta: patch.meta ?? before.meta }, held, lines);
+        const rows = !leadId && onStatus ? await bookByStatus(held, lines) : lines;
+        const next = applyRequestLines({ type: before.type, meta: patch.meta ?? before.meta }, held, rows);
         patch.type = next.type;
-        patch.meta = next.meta;
+        patch.meta = nowHeld.entries ? withEntries(next.meta) : next.meta;
         requestBefore = held;
 
-        if (!leadId) await follow(held, lines);
+        if (!leadId && !onStatus) await follow(held, lines);
       } else if (rowStatus) {
         // One row's transaction status. Nothing else on the row changes.
         if (!canEditAll && !ownsTask(before, session.userId) && !worksOnTask(before, session.userId)) return { forbidden: true as const };
@@ -368,12 +397,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
             && !(hasTxnStatus(row.requestKey, category, true) && (await loadTenantLicense(session.tenantId)).featureFlags?.[SERVICE_ROW_STATUS_FLAG] === true)) {
           throw Object.assign(new Error("Only a Financial request has a transaction status."), { status: 400 });
         }
+        const entryProblem = entryStatusProblem({ ...row, txnStatus: rowStatus.status }, rowStatus.row, !!onStatusFirm);
+        if (entryProblem) throw Object.assign(new Error(entryProblem), { status: 400 });
         patch.meta = setRowStatus(patch.meta ?? before.meta, rowStatus.row, rowStatus.status);
         requestBefore = { row: rowStatus.row, status: txnStatusOf(row) };
         // Rejected or no longer rejected: the draft Business entry drops or takes the row.
         const lines = held.map((l, i) => (i === rowStatus.row ? { ...l, txnStatus: rowStatus.status === "pending" ? undefined : rowStatus.status } : l));
+        if (onStatus && requestClientId(before)) {
+          const rows = await bookByStatus(held, lines);
+          if (nowHeld.entries) patch.meta = withEntries(setRowsBooked(patch.meta, rows.map((l) => l.booked === true)));
+        }
         const m = (before.meta ?? {}) as Record<string, unknown>;
-        const booked = !!(m.businessEntryId || (m.businessEntryIds as unknown[] | undefined)?.length || m.businessEntryDropped);
+        const booked = !onStatus && !!(m.businessEntryId || (m.businessEntryIds as unknown[] | undefined)?.length || m.businessEntryDropped);
         if (booked && bookingKeyOf(row) && (txnStatusOf(row) === "rejected") !== (rowStatus.status === "rejected")) await follow(held, lines);
       }
       // The work step: on a Financial task, or on any task where the firm has it so.

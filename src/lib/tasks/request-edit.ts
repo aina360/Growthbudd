@@ -52,6 +52,7 @@ export function storedLines(type: string | null | undefined, meta: unknown, clie
       folio: r.folio,
       frequency: r.frequency,
       txnStatus: (r as { txnStatus?: unknown }).txnStatus,
+      booked: (r as { booked?: unknown }).booked === true,
     }),
   ];
 }
@@ -66,11 +67,11 @@ export function requestMark(type: string | null | undefined, meta: unknown): str
 }
 
 /**
- * One row's mark, without its status and member name: marking one row leaves the
+ * One row's mark, without its status (and what it booked) and member name: marking one row leaves the
  * others' marks as they were.
  */
 export function rowMark(line: TableLine): string {
-  const { txnStatus: _s, investorName: _n, ...rest } = line;
+  const { txnStatus: _s, booked: _b, investorName: _n, ...rest } = line;
   return markOf(rest);
 }
 
@@ -84,6 +85,19 @@ export function setRowStatus(meta: unknown, index: number, status: TxnStatus): O
   };
   const list = (["lines", "rows"] as const).find((k) => Array.isArray(r[k]) && (r[k] as unknown[]).length);
   m.request = list ? { ...r, [list]: (r[list] as Obj[]).map((x, i) => (i === index ? put(x) : x)) } : put(r);
+  return m;
+}
+
+/** The task's meta with each row marked as in Business Entries or not. */
+export function setRowsBooked(meta: unknown, booked: boolean[]): Obj {
+  const m: Obj = { ...obj(meta) };
+  const r = obj(m.request);
+  const put = (x: Obj, on: boolean | undefined): Obj => {
+    const { booked: _b, ...rest } = x;
+    return on ? { ...rest, booked: true } : rest;
+  };
+  const list = (["lines", "rows"] as const).find((k) => Array.isArray(r[k]) && (r[k] as unknown[]).length);
+  m.request = list ? { ...r, [list]: (r[list] as Obj[]).map((x, i) => put(x, booked[i])) } : put(r, booked[0]);
   return m;
 }
 
@@ -111,7 +125,7 @@ export function applyRequestLines(
 ): { type: string; meta: Obj } {
   const meta: Obj = { ...obj(task.meta) };
   // What the older shapes held is in the rows now; anything else on the request stays.
-  const { rows: _r, scheme: _s, toScheme: _t, folio: _f, sipDate: _d, frequency: _q, units: _u, allUnits: _a, kycMode: _k, txnStatus: _x, ...kept } = obj(meta.request);
+  const { rows: _r, scheme: _s, toScheme: _t, folio: _f, sipDate: _d, frequency: _q, units: _u, allUnits: _a, kycMode: _k, txnStatus: _x, booked: _b, ...kept } = obj(meta.request);
   // The instalment date of a 2026-10-01 task has no column in the table.
   meta.request = { ...kept, ...(_d ? { sipDate: _d } : {}), lines };
 

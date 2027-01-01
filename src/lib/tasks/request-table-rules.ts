@@ -64,11 +64,11 @@ export const TRANSACT_THROUGH_OPTIONS: string[] = ["MFU", "NSE", "AMC", "CAMS", 
 /** A row as the web form stores it: request-lines' row, plus the insurance type
  *  (a policy type), a change's old and new details, a SIP's start date
  *  (YYYY-MM-DD) and the mode of payment. */
-export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string; txnStatus?: StoredTxnStatus; paymentMode?: PaymentMode };
+export type TableLine = RequestLine & { insuranceType?: string; oldDetails?: string; newDetails?: string; startDate?: string; preferredBank?: string; platform?: string; txnStatus?: StoredTxnStatus; paymentMode?: PaymentMode; /** In Business Entries (lib/business/entry-on-status). */ booked?: boolean };
 
 /** How a Financial row's transaction went (every firm, 2026-12-28). A row
  *  with nothing stored is Pending. */
-export type TxnStatus = "pending" | "completed" | "rejected" | "started" | "in_process" | "link_sent" | "link_approved" | "link_not_approved" | "not_solved";
+export type TxnStatus = "pending" | "completed" | "rejected" | "started" | "in_process" | "link_sent" | "link_approved" | "link_not_approved" | "not_solved" | "business_entry";
 export type StoredTxnStatus = Exclude<TxnStatus, "pending">;
 export const TXN_STATUSES: [TxnStatus, string][] = [["pending", "Pending"], ["completed", "Completed"], ["rejected", "Rejected"]];
 /** The firm flag `taskRowWorkStatuses`: a row also offers the steps in between (We Care,
@@ -82,6 +82,8 @@ export const ALL_TXN_STATUSES: [TxnStatus, string][] = [
   ["link_approved", "Link Approved"],
   ["link_not_approved", "Link Not Approved"],
   ["not_solved", "Not Solved"],
+  // Books the row (flag taskEntryOnStatus, lib/business/entry-on-status).
+  ["business_entry", "Business Entry"],
   ["completed", "Completed"],
   ["rejected", "Rejected"],
 ];
@@ -92,9 +94,10 @@ export const txnStatusLabel = (s: TxnStatus) => ALL_TXN_STATUSES.find(([k]) => k
 /** With those steps on, Started stands in for Pending (We Care, 2027-01-01): Pending is not offered,
  *  and a row with nothing stored reads Started. */
 export const txnStatusShown = (more: boolean, held: TxnStatus): TxnStatus => (more && held === "pending" ? "started" : held);
-/** What the dropdown offers. A status the row already holds stays on offer. */
-export const txnStatusChoices = (more: boolean, held: TxnStatus): [TxnStatus, string][] =>
-  more ? ALL_TXN_STATUSES.filter(([k]) => k !== "pending") : TXN_STATUSES.some(([k]) => k === held) ? TXN_STATUSES : [...TXN_STATUSES, [held, txnStatusLabel(held)]];
+/** What the dropdown offers; `entry`: also "Business Entry". A status the row already holds stays on offer. */
+export const txnStatusChoices = (more: boolean, held: TxnStatus, entry = false): [TxnStatus, string][] =>
+  ALL_TXN_STATUSES.filter(([k]) =>
+    k === held && !(more && k === "pending") ? true : k === "business_entry" ? entry : more ? k !== "pending" : TXN_STATUSES.some(([t]) => t === k));
 /** A Financial request has one, and a Non-financial one where the firm has it so (`service`, flag
  *  taskServiceRowStatus); a row with no request chosen goes by the task's type. */
 export const hasTxnStatus = (requestKey: string | undefined, taskCategory: string, service = false) => {

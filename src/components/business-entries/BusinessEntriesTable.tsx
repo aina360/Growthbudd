@@ -15,6 +15,9 @@ import { BUSINESS_ENTRY_STATUSES } from "@/db/schema/business_entries";
 import { BulkTable, type BulkColumn, type BulkAction } from "@/components/common/BulkTable";
 import { Badge } from "@/components/ui/Badge";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { DeleteEntryButton } from "@/components/business-entries/DeleteEntryButton";
+import { useCanDelete } from "@/components/common/CanDelete";
+import { ENTRY_ROW_DELETE_FLAG } from "@/lib/business/entry-on-status";
 import { ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, offeredStatuses } from "@/lib/business/entry-options";
 import { RTA_STATUS_LABEL, RTA_STATUS_TONE, entryRtaStatus, rtaCountsText } from "@/lib/business/rta-status";
 
@@ -62,6 +65,8 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
   hideRm?: boolean;
 }) {
   const extraStatuses = useFirmFlag(ENTRY_STATUS_FLAG);
+  const mayDelete = useCanDelete();
+  const rowDelete = useFirmFlag(ENTRY_ROW_DELETE_FLAG) && mayDelete;
   const columns: BulkColumn<Row>[] = [
     {
       key: "date",
@@ -146,6 +151,9 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
         );
       },
     },
+    ...(rowDelete
+      ? [{ key: "delete", span: true, header: <span className="sr-only">Delete</span>, thClass: "relative py-2", tdClass: "py-1 pr-2 text-right", render: (r: Row) => <DeleteEntryButton id={r.id} clientName={r.clientName} /> } as BulkColumn<Row>]
+      : []),
   ];
 
   const actions: BulkAction[] = [
