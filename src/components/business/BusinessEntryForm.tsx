@@ -31,7 +31,7 @@ import { formatDate } from "@/lib/format";
 import { isSipPause, SIP_PAUSE_MONTHS, sipResumeDate } from "@/lib/business/sip-pause";
 import {
   newEntryStatus, ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, ENTRY_BUSINESS_TYPES, ENTRY_BUSINESS_TYPE_FLAG, BUSINESS_TYPE_LABEL, SIP_NO_ASSET_CLASS_FLAG,
-  TRANSACTION_TYPE_LABEL, isSipLine, takesUnits, ENTRY_ASSOCIATE_FLAG, ENTRY_SHORT_FORM_FLAG, moveSifLines, offersTxnType,
+  TRANSACTION_TYPE_LABEL, isSipLine, takesUnits, ENTRY_ASSOCIATE_FLAG, ENTRY_SHORT_FORM_FLAG, moveSifLines, offersTxnType, asksFrequency, frequencyOnTypeChange,
 } from "@/lib/business/entry-options";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { ENTRY_ADD_BELOW_FLAG } from "@/lib/business/entry-on-status";
@@ -403,7 +403,8 @@ export function BusinessEntryForm({
           txnType: l.txnType, typeLabel: l.typeLabel || null, amount: Number(l.amount) || 0,
           units: !l.allUnits && Number(l.units) > 0 ? Number(l.units) : null,
           allUnits: l.allUnits,
-          frequency: NEEDS_FREQ.has(l.txnType) ? l.frequency || null : null,
+          // Where the box is not asked (a plain SIP on the short form), the SIP is monthly.
+          frequency: NEEDS_FREQ.has(l.txnType) ? l.frequency || (asksFrequency(shortForm, l.txnType, l.typeLabel, l.frequency) ? null : "monthly") : null,
           sipDate: l.txnType === "sip" ? l.sipDate || null : null,
           sipStartDate: l.txnType === "sip" ? l.sipStartDate || null : null,
           sipReminderDate: l.txnType === "sip" ? l.sipReminderDate || null : null,
@@ -715,11 +716,10 @@ function ProductLines({
                   onChange={(e) => {
                     // A Zoho type sets the standard type it counts as, and keeps its own label.
                     const z = zohoTypeFromValue(e.target.value);
+                    const frequency = frequencyOnTypeChange(shortForm, l.typeLabel, z?.txnType ?? e.target.value, z?.label ?? "");
                     patchLine(i, {
                       ...(z ? { txnType: z.txnType, typeLabel: z.label } : { txnType: e.target.value, typeLabel: "" }),
-                      ...(z?.label === "Daily SIP" ? { frequency: "daily" } : {}),
-                      // Weekly SIP sets its frequency, and takes it away again when another type is picked.
-                      ...(z?.label === WEEKLY_SIP_TYPE.label ? { frequency: "weekly" } : l.typeLabel === WEEKLY_SIP_TYPE.label ? { frequency: "" } : {}),
+                      ...(frequency === undefined ? {} : { frequency }),
                       // A mutual fund scheme picked earlier is not a SIF strategy's code.
                       ...(z && isSifType(z.label) ? { schemeCode: "", amcName: "", assetCategory: "" } : {}),
                     });
@@ -799,7 +799,7 @@ function ProductLines({
                       </div>
                     </div>
                   )}
-                  {NEEDS_FREQ.has(l.txnType) && (
+                  {NEEDS_FREQ.has(l.txnType) && asksFrequency(shortForm, l.txnType, l.typeLabel, l.frequency) && (
                     <div className="lg:col-span-3">
                       <Label sm>Frequency</Label>
                       <SelectField size="sm" value={l.frequency} onChange={(e) => patchLine(i, { frequency: e.target.value })} className="w-full">
