@@ -6,6 +6,7 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import type { SessionUser } from "@/lib/auth/session";
+import { withTenant } from "@/db/client";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
 import { claimClientScopeSql, insuranceClientScopeSql, registerSeesAll } from "@/lib/insurance/register-access";
@@ -14,6 +15,7 @@ import { insuranceLeadSql, leadScopeSql } from "@/lib/leads/access";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { taskScopeSql } from "@/lib/tasks/scope";
 import { LIST_LIMIT } from "@/lib/reports/access";
+import { EXPORT_KEY, inReportAccess, loadReportAccess, type ReportAccess } from "./access";
 import { INSURANCE_REPORTS, type InsuranceReport, type RecordKind } from "./specs";
 import { COMPARE, type CompareKey, earlierPeriod, resolveInsPeriod, type InsPeriod } from "./period";
 import { ownOpportunitySql, ownTypeSql } from "@/lib/insurance/staff-line";
@@ -38,9 +40,17 @@ export function reportHref(key: string, r: InsuranceReport, flags: Record<string
   if (r.flag && flags[r.flag] !== true) return null;
   return r.elsewhere && flags[r.elsewhere.flag] === true ? r.elsewhere.href : `/dashboard/reports/insurance/${key}`;
 }
-export async function firmReports(s: SessionUser): Promise<(key: string, r: InsuranceReport) => string | null> {
+/** What this person may open here: a report's address (null when not theirs), a report page, and whether they may download or print. */
+export async function firmReports(s: SessionUser): Promise<{ hrefOf: (key: string, r: InsuranceReport) => string | null; opensPage: (key: string) => boolean; exports: boolean; access: ReportAccess }> {
   const flags = (await loadTenantLicense(s.tenantId, s.roles)).featureFlags ?? {};
-  return (key, r) => reportHref(key, r, flags);
+  const access = await withTenant(s.tenantId, (tx) => loadReportAccess(tx, s.tenantId));
+  const allowed = (key: string) => inReportAccess(s, access, key);
+  return {
+    hrefOf: (key, r) => (mayOpen(s, r) && allowed(key) ? reportHref(key, r, flags) : null),
+    opensPage: (key) => seesInsuranceReports(s) && allowed(key),
+    exports: allowed(EXPORT_KEY),
+    access,
+  };
 }
 
 export type InsQuery = {

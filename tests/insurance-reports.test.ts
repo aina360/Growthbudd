@@ -5,7 +5,8 @@ import { INSURANCE_DESK_PERMISSIONS } from "@/lib/auth/insurance-desk";
 import { AHEAD_PERIODS, calendarWeeks, earlierPeriod, monthOf, PAST_PERIODS, periodName, resolveInsPeriod, shiftMonth } from "@/lib/reports/insurance/period";
 import { INSURANCE_REPORTS } from "@/lib/reports/insurance/specs";
 import { BLANK, mayOpen, readInsQuery, reportHref, runInsuranceRecords, runInsuranceReport, seesInsuranceReports } from "@/lib/reports/insurance/engine";
-import { fyStartOfMonth, lastDay, loadInsuranceTargets, targetRows } from "@/lib/reports/insurance/targets";
+import { inReportAccess, isAccessKey, loadReportAccess } from "@/lib/reports/insurance/access";
+import { fyStartOfMonth, lastDay, loadInsuranceTargets, loadMonthTargets, saveMonthTargets, targetRows } from "@/lib/reports/insurance/targets";
 
 const desk = (over: Partial<SessionUser> = {}) => ({ userId: crypto.randomUUID(), tenantId: crypto.randomUUID(), branchId: null, roles: ["insurance_team"], permissions: INSURANCE_DESK_PERMISSIONS as string[], email: "a@x.test", name: "A", ...over }) as unknown as SessionUser;
 
@@ -181,6 +182,24 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
     expect((await records("claims", { is: "query" })).label).toBe("Insurer query");
   });
 
+  it("counts the quotes clients took, per insurer", async () => {
+    const opp = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(4, "0")}${T.slice(-8)}`;
+    await db.withTenant(T, async (tx) => {
+      const add = async (n: number, chosen: string, status: string) => {
+        const rfq = crypto.randomUUID();
+        await tx.execute(sql`INSERT INTO client_opportunities (id, tenant_id, investor_id, product, pipeline, status, owner_id, step_details) VALUES (${opp(n)}::uuid, ${T}::uuid, ${c1}::uuid, 'health_insurance', 'insurance', ${status}, ${A}::uuid, ${JSON.stringify({ gi_review: { chosen: { insurer: chosen } } })}::jsonb)`);
+        await tx.execute(sql`INSERT INTO insurance_rfqs (id, tenant_id, opportunity_id, rfq_no, policy_type) VALUES (${rfq}::uuid, ${T}::uuid, ${opp(n)}::uuid, ${`CHOSEN-${n}`}, 'health')`);
+        for (const [who, state, premium] of [["Star", "quoted", 9000], ["Care", "quoted", 11000], ["Niva", "declined", null]] as const) await tx.execute(sql`INSERT INTO insurance_rfq_quotes (tenant_id, rfq_id, insurer, status, premium, asked_at, replied_at) VALUES (${T}::uuid, ${rfq}::uuid, ${who}, ${state}, ${premium}, '2026-11-01', '2026-11-03')`);
+      };
+      // Won, chosen and still open, chosen but lost later, nothing chosen.
+      await add(1, " star", "won"); await add(2, "Star", "open"); await add(3, "Care", "lost"); await add(4, "", "open");
+    });
+    const { groups } = await run("insurer-quotes");
+    expect(groups.map((g) => [g.label, g.quoted, g.taken, g.win_rate, g.avg_premium]).sort()).toEqual([["Care", 4, 0, 0, 11000], ["Niva", 0, 0, null, null], ["Star", 4, 2, 50, 9000]]);
+    expect((await records("insurer-quotes", { is: "Star", only: "taken" })).rows).toHaveLength(2);
+    await db.withTenant(T, (tx) => tx.execute(sql`DELETE FROM client_opportunities WHERE tenant_id = ${T}::uuid AND id::text LIKE '00000000-0000-4000-8000-%'`));
+  }, 30000);
+
   it("lists everyone who booked business, so targets add up to the business report", async () => {
     await db.withTenant(T, async (tx) => {
       await tx.execute(sql`UPDATE users SET status = 'offboarded' WHERE id = ${A}::uuid`);
@@ -188,6 +207,39 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
       expect(rows).toMatchObject([{ name: "Asha", monthDone: 2000, policies: 4, yearDone: 2000, monthTarget: null }]);
       await tx.execute(sql`UPDATE users SET status = 'active' WHERE id = ${A}::uuid`);
     });
+  });
+
+  it("holds a person to the month's own target, and to a twelfth of the year without one", async () => {
+    await db.withTenant(T, async (tx) => {
+      const mine = async (month = "2026-01") => (await loadInsuranceTargets(tx, owner, month)).find((r) => r.id === A);
+      await tx.execute(sql`INSERT INTO kra_targets (tenant_id, user_id, fiscal_year, metric_key, annual_target) VALUES (${T}::uuid, ${A}::uuid, '2025-26', 'insurance_business', 48000)`);
+      expect(await mine()).toMatchObject({ monthTarget: 4000, monthPct: 50, policyTarget: null, policyPct: null });
+      // Someone from another firm is left out.
+      expect(await saveMonthTargets(tx, T, "2026-01", [{ userId: A, premium: 2500, policies: 5 }, { userId: crypto.randomUUID(), premium: 1, policies: 1 }])).toEqual([A]);
+      expect(await mine()).toMatchObject({ monthTarget: 2500, monthPct: 80, policyTarget: 5, policies: 4, policyPct: 80, yearTarget: 48000 });
+      expect(await mine("2026-02")).toMatchObject({ monthTarget: 4000, policyTarget: null });
+      // Only the policies: the premium goes back to the year's twelfth.
+      await saveMonthTargets(tx, T, "2026-01", [{ userId: A, premium: null, policies: 8 }]);
+      expect(await mine()).toMatchObject({ monthTarget: 4000, policyTarget: 8 });
+      await saveMonthTargets(tx, T, "2026-01", [{ userId: A, premium: null, policies: null }]);
+      expect((await loadMonthTargets(tx, T, "2026-01")).size).toBe(0);
+      await tx.execute(sql`DELETE FROM kra_targets WHERE tenant_id = ${T}::uuid`);
+      // One person's row, for someone who sees everybody; nobody else's for someone who does not.
+      expect((await loadInsuranceTargets(tx, owner, "2026-01", A)).map((r) => [r.id, r.policies])).toEqual([[A, 4]]);
+      expect(await loadInsuranceTargets(tx, rm, "2026-01", A)).toEqual([]);
+      expect((await loadInsuranceTargets(tx, rm, "2026-01", rm.userId)).every((r) => r.id === rm.userId)).toBe(true);
+    });
+  });
+
+  it("keeps a report to the people named, and always opens it for the owner", async () => {
+    await db.withTenant(T, async (tx) => {
+      await tx.execute(sql`INSERT INTO insurance_report_access (tenant_id, report_key, user_ids) VALUES (${T}::uuid, 'commission', ARRAY[${A}]::uuid[]), (${T}::uuid, 'export', '{}')`);
+      const access = await loadReportAccess(tx, T), opens = (userId: string, roles: string[], key: string) => inReportAccess({ userId, roles } as SessionUser, access, key);
+      expect([opens(A, ["insurance_team"], "commission"), opens(rm.userId, ["rm"], "commission"), opens(owner.userId, ["owner"], "commission")]).toEqual([true, false, true]);
+      expect([opens(rm.userId, ["rm"], "business"), opens(A, ["insurance_team"], "export")]).toEqual([true, false]);
+      await tx.execute(sql`DELETE FROM insurance_report_access WHERE tenant_id = ${T}::uuid`);
+    });
+    expect(["business", "targets", "export", "toString", "nothing"].map(isAccessKey)).toEqual([true, true, true, false, false]);
   });
 
   it("shows an RM their own book only", async () => {

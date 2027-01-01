@@ -54,13 +54,16 @@ import { loadAnnualTargets, loadFyScorecard, loadTargetMeters, targetsComparable
 import { loadMonthly, loadMoM, loadWeekly } from "@/lib/dashboard/insurance/review";
 import { loadBranchGaps, loadRenewalAttention, type AttentionCard } from "@/lib/dashboard/insurance/attention";
 import { loadInsurers, loadInsuranceTeam, loadMeetings, loadPeople } from "@/lib/dashboard/insurance/team";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { firmReports } from "@/lib/reports/insurance/engine";
+import { loadInsuranceTargets } from "@/lib/reports/insurance/targets";
 
 import {
   AtRiskPanel, AttentionPanel, BookCuts, BranchPanel, ClaimSnapshotPanel, ConcentrationPanel,
   DrillSummary, FyScorecard, InsClientDrawer, InsFilters, InsQuickActions,
   InsTrend, InsurerPanel, IssuancePanel, KpiStrip, LinesPanel, LostPanel, MeetingsPanel, MomPanel, NewClientsPanel, PipelinePanel,
   PolicyCountPanel, PrioritiesPanel, QualityPanel, RenewalCommand, RetentionPanel,
-  ReviewPanel, RmPanel, TargetsPanel, TeamPanel,
+  MonthTargetPanel, ReviewPanel, RmPanel, TargetsPanel, TeamPanel,
 } from "./insurance";
 import type { Priority } from "./insurance/InsTop";
 import { staffLine } from "@/lib/insurance/staff-line";
@@ -354,6 +357,10 @@ export async function InsuranceCommandCentre({
         <Suspense fallback={<Loading order="strip" />}>
           <StripBand run={run} w={w} shared={shared} hrefs={hrefs} />
         </Suspense>
+        {/* The month's target of the person filtered to, else the viewer's own */}
+        <Suspense fallback={null}>
+          <MonthTargetBand run={run} session={session} today={today} person={filter.ownerId ?? session.userId} />
+        </Suspense>
         {/* Today · §46 priorities */}
         <Suspense fallback={<Loading order="priorities" />}>
           <PrioritiesBand run={run} w={w} shared={shared} hrefs={hrefs} />
@@ -565,6 +572,14 @@ async function StripBand({ run, w, shared, hrefs }: BandProps) {
 async function TrendBand({ run, w, fyLabel, pyLabel }: { run: Run; w: InsWindow; fyLabel: string; pyLabel: string }) {
   const points = await run((tx) => loadTrend(tx, w));
   return <Cell order="rest" wide={false} id="trend"><InsTrend points={points} fyLabel={fyLabel} pyLabel={pyLabel} lockedLine={w.filter.line ?? null} /></Cell>;
+}
+
+async function MonthTargetBand({ run, session, today, person }: { run: Run; session: SessionUser; today: string; person: string }) {
+  const { featureFlags } = await loadTenantLicense(session.tenantId, session.roles);
+  if (featureFlags?.insuranceReports !== true || !(await firmReports(session)).opensPage("targets")) return null;
+  const [row] = await run((tx) => loadInsuranceTargets(tx, session, today.slice(0, 7), person));
+  if (!row?.monthTarget && !row?.policyTarget) return null;
+  return <Cell order="strip" id="month-target"><MonthTargetPanel row={row} today={today} title={person === session.userId ? "My target" : `Target of ${row.name}`} /></Cell>;
 }
 
 async function TargetsBand({ run, w, span, spanHrefs, hrefs, canSet }: { run: Run; w: InsWindow; span: "mtd" | "qtd" | "fytd"; spanHrefs: Record<string, string>; hrefs: Hrefs; canSet: boolean }) {

@@ -139,6 +139,7 @@ export * from "./insurance_rfq";
 export * from "./deleted_records";
 export * from "./insurance_mails";
 export * from "./insurance_week_targets";
+export * from "./insurance_report_settings";
 export * from "./insurance_claim_process";
 export * from "./insurance_issuance";
 export * from "./team_trainings";

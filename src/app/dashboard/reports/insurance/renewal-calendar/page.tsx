@@ -7,7 +7,7 @@ import { formatINR } from "@/lib/utils";
 import { indiaToday } from "@/lib/dashboards/system/period";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { buttonClass } from "@/components/ui/button-class";
-import { readInsQuery, runInsuranceReport, seesInsuranceReports } from "@/lib/reports/insurance/engine";
+import { firmReports, readInsQuery, runInsuranceReport } from "@/lib/reports/insurance/engine";
 import { monthName } from "@/lib/reports/insurance/specs";
 import { calendarWeeks, monthOf, shiftMonth } from "@/lib/reports/insurance/period";
 
@@ -19,7 +19,7 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** Renewals falling due on each day of a month. A day opens its policies in the Renewals report. */
 export default async function RenewalCalendarPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const session = await requireSession();
-  if (!seesInsuranceReports(session)) notFound();
+  if (!(await firmReports(session)).opensPage("renewal-calendar")) notFound();
   const today = indiaToday();
   const month = monthOf((await searchParams).month, today);
   const weeks = calendarWeeks(month);
