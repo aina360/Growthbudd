@@ -74,7 +74,7 @@ describe.skipIf(!TEST_DB)("one line — database", () => {
 
   afterAll(async () => {
     if (!db) return;
-    for (const table of ["audit_log", "insurance_rfqs", "client_opportunities", "insurance_claims", "insurance_policies", "lead_stage_history", "leads", "investors", "subscriptions", "users"]) await q(sql`DELETE FROM ${sql.raw(table)} WHERE tenant_id = ${T}::uuid`).catch(() => {});
+    for (const table of ["audit_log", "insurance_person_targets", "insurance_rfqs", "client_opportunities", "insurance_claims", "insurance_policies", "lead_stage_history", "leads", "investors", "subscriptions", "users"]) await q(sql`DELETE FROM ${sql.raw(table)} WHERE tenant_id = ${T}::uuid`).catch(() => {});
     await q(sql`DELETE FROM tenants WHERE id = ${T}::uuid`).catch(() => {});
     await q(sql`DELETE FROM packages WHERE id = ${pkg}::uuid`).catch(() => {});
   }, 60_000);
@@ -112,6 +112,10 @@ describe.skipIf(!TEST_DB)("one line — database", () => {
       expect((await loadBoardRows(t, s, {})).map((r) => r.id)).toEqual([OPP_NEW]);
       expect((await searchClaims(t, T, { kind: "firm" } as any, "Asha", ownClaimSql(s, "c", T))).map((c) => c.id)).toEqual([CLAIM_L]);
       expect([...(await ownIds(t, s, "policy", [LIFE, MOTOR]))]).toEqual([LIFE]);
+      const { loadInsuranceTargets } = await import("@/lib/reports/insurance/targets");
+      await t.execute(sql`INSERT INTO insurance_person_targets (tenant_id, user_id, month, premium) VALUES (${T}::uuid, ${OWNER}::uuid, '2027-01-01', 1000)`);
+      expect((await loadInsuranceTargets(t, s, "2027-01")).every((r) => r.id === STAFF)).toBe(true);
+      expect((await loadInsuranceTargets(t, as(undefined), "2027-01")).map((r) => r.id)).toContain(OWNER);
       expect([...(await ownIds(t, s, "opportunity", [OPP_M, OPP_NEW]))]).toEqual([OPP_NEW]);
     });
   });

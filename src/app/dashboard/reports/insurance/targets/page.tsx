@@ -11,12 +11,11 @@ import { ReportExportButtons } from "@/components/reports/ReportExportButtons";
 import { ReportTable, type ReportColumn } from "@/components/reports/ReportTable";
 import { SetMonthTargets } from "@/components/reports/insurance/MonthTargets";
 import { buttonClass } from "@/components/ui/button-class";
-import { registerSeesAll } from "@/lib/insurance/register-access";
 import { firmReports } from "@/lib/reports/insurance/engine";
 import { monthOf, shiftMonth } from "@/lib/reports/insurance/period";
 import { monthName } from "@/lib/reports/insurance/specs";
 import { formatINR } from "@/lib/utils";
-import { loadInsuranceTargets, loadMonthTargets } from "@/lib/reports/insurance/targets";
+import { loadInsuranceTargets, loadMonthTargets, seesEveryonesTargets } from "@/lib/reports/insurance/targets";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +40,7 @@ export default async function InsuranceTargetsPage({ searchParams }: { searchPar
   if (!opensPage("targets")) notFound();
   const month = monthOf((await searchParams).month, indiaToday());
   // Whoever sets targets sees everyone's, so a target is never set blind.
-  const sets = can(session.roles, "settings.dashboard", session.permissions) && registerSeesAll(session);
+  const sets = can(session.roles, "settings.dashboard", session.permissions) && seesEveryonesTargets(session);
   const { rows, form } = await withTenant(session.tenantId, async (tx) => ({
     rows: await loadInsuranceTargets(tx, session, month),
     form: sets ? {
