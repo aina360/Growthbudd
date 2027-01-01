@@ -3,12 +3,19 @@
  * Microsoft Teams each evening (We Care Freedom Wealth, 2026-12-31: the message
  * their n8n flow made from Zoho CRM). Pure: the words, the time and the shape
  * sent are decided here; tested in tests/daily-business-message.test.ts.
+ *
+ * The morning birthday list (2027-01-01) goes the same way: its own address, time and switch.
  */
 
 import { indiaDay } from "@/lib/tasks/daily-report/core";
 
-export const DAILY_BUSINESS_FLAG = "dailyBusinessMessage";
-export const DEFAULT_SEND_AT = "18:30";
+/** The messages a firm can have posted each day. Each has its own firm flag, saved address and time. */
+export const DAILY_MESSAGES = {
+  business: { flag: "dailyBusinessMessage", provider: "daily_business_message", sendAt: "18:30" },
+  birthday: { flag: "dailyBirthdayMessage", provider: "daily_birthday_message", sendAt: "09:00" },
+} as const;
+export type DailyKind = keyof typeof DAILY_MESSAGES;
+export const DAILY_KINDS = Object.keys(DAILY_MESSAGES) as DailyKind[];
 /** A send that fails is tried again on the next ticks, this many times in a day. */
 export const MAX_TRIES = 3;
 
@@ -76,14 +83,9 @@ export function isWebhookUrl(url: string): boolean {
 // A name must not turn into formatting in a card's text.
 const plain = (s: string) => s.replace(/([\\*_[\]~`#])/g, "\\$1");
 
-export function webhookBody(url: string, b: DayBusiness): Record<string, unknown> {
-  if (!isTeamsWebhook(url)) {
-    return {
-      date: b.day, title: messageTitle(b), text: messageText(b), html: messageHtml(b),
-      rows: b.rows, totalLumpsum: b.lumpsum, totalSip: b.sip,
-    };
-  }
-  const line = (text: string, more: Record<string, unknown> = {}) => ({ type: "TextBlock", text, wrap: true, spacing: "None", ...more });
+const line = (text: string, more: Record<string, unknown> = {}) => ({ type: "TextBlock", text, wrap: true, spacing: "None", ...more });
+
+function teamsCard(body: unknown[]): Record<string, unknown> {
   return {
     type: "message",
     attachments: [{
@@ -93,15 +95,46 @@ export function webhookBody(url: string, b: DayBusiness): Record<string, unknown
         $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
         type: "AdaptiveCard",
         version: "1.2",
-        body: [
-          line(messageTitle(b), { weight: "Bolder" }),
-          ...b.rows.map((r, i) => line(plain(personLine(r)), i ? {} : { spacing: "Medium" })),
-          line(`🧾 **Total Lumpsum:** ${rupees(b.lumpsum)}`, { spacing: "Medium" }),
-          line(`🧾 **Total SIP:** ${rupees(b.sip)}`),
-        ],
+        body,
       },
     }],
   };
+}
+
+export function webhookBody(url: string, b: DayBusiness): Record<string, unknown> {
+  if (!isTeamsWebhook(url)) {
+    return {
+      date: b.day, title: messageTitle(b), text: messageText(b), html: messageHtml(b),
+      rows: b.rows, totalLumpsum: b.lumpsum, totalSip: b.sip,
+    };
+  }
+  return teamsCard([
+    line(messageTitle(b), { weight: "Bolder" }),
+    ...b.rows.map((r, i) => line(plain(personLine(r)), i ? {} : { spacing: "Medium" })),
+    line(`🧾 **Total Lumpsum:** ${rupees(b.lumpsum)}`, { spacing: "Medium" }),
+    line(`🧾 **Total SIP:** ${rupees(b.sip)}`),
+  ]);
+}
+
+// ── The birthday list: the words the firm's n8n flow used ──
+
+const BIRTHDAY_TITLE = "🎉 Today's Birthday List 🎉";
+const NO_BIRTHDAYS = "No birthdays today.";
+const numbered = (names: string[]) => names.map((n, i) => `${i + 1}. ${n}`);
+
+export const birthdayText = (names: string[]) => (names.length ? [BIRTHDAY_TITLE, "", ...numbered(names)].join("\n") : NO_BIRTHDAYS);
+
+export function birthdayBody(url: string, day: string, names: string[]): Record<string, unknown> {
+  if (!isTeamsWebhook(url)) {
+    const html = names.length ? ["🎉 <b>Today's Birthday List</b> 🎉", "", ...numbered(names).map(esc)].join("<br>") : NO_BIRTHDAYS;
+    return { date: day, title: BIRTHDAY_TITLE, text: birthdayText(names), html, names, count: names.length };
+  }
+  if (!names.length) return teamsCard([line(NO_BIRTHDAYS)]);
+  // The dot is escaped so a card does not read the numbers as a list of its own.
+  return teamsCard([
+    line(BIRTHDAY_TITLE, { weight: "Bolder" }),
+    ...names.map((n, i) => line(`${i + 1}\\. ${plain(n)}`, i ? {} : { spacing: "Medium" })),
+  ]);
 }
 
 export const isClock = (v: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);

@@ -1,8 +1,8 @@
 "use client";
 
-/** Settings → Integrations → the day's MF business to Microsoft Teams (firm flag `dailyBusinessMessage`). */
+/** Settings → Integrations → a daily message to Microsoft Teams: MF business (flag `dailyBusinessMessage`) or birthdays (`dailyBirthdayMessage`). */
 import { useCallback, useEffect, useState } from "react";
-import { MessageSquareText } from "lucide-react";
+import { Cake, MessageSquareText } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
@@ -13,30 +13,34 @@ import { useToast } from "@/components/ui/Toast";
 
 type Status = { enabled: boolean; configured?: boolean; via?: string | null; sendAt?: string; failed?: string | null; preview?: string };
 
-const API = "/api/integrations/daily-business-message";
 const TITLE = "Daily message";
+const CARDS = {
+  business: { api: "/api/integrations/daily-business-message", title: "Daily MF summary to Teams", icon: MessageSquareText, sendAt: "18:30" },
+  birthday: { api: "/api/integrations/daily-business-message?kind=birthday", title: "Daily birthday list to Teams", icon: Cake, sendAt: "09:00" },
+};
 
-export function DailyBusinessMessageCard() {
+export function DailyBusinessMessageCard({ kind = "business" }: { kind?: keyof typeof CARDS }) {
+  const { api, title, icon: Icon, sendAt: defaultSendAt } = CARDS[kind];
   const toast = useToast();
   const [st, setSt] = useState<Status | null>(null);
   const [edit, setEdit] = useState(false);
   const [url, setUrl] = useState("");
-  const [sendAt, setSendAt] = useState("18:30");
+  const [sendAt, setSendAt] = useState(defaultSendAt);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const r = await fetch(API).catch(() => null);
+    const r = await fetch(api).catch(() => null);
     if (!r?.ok) return;
     const s = (await r.json()) as Status;
     setSt(s);
     if (s.sendAt) setSendAt(s.sendAt);
-  }, []);
+  }, [api]);
   useEffect(() => { void load(); }, [load]);
 
   async function send(action: string, body: Record<string, unknown> = {}): Promise<boolean> {
     setBusy(action);
     try {
-      const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, ...body }) });
+      const r = await fetch(api, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, ...body }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) toast.error(j.error ?? "That did not work.", TITLE);
       return r.ok;
@@ -54,7 +58,7 @@ export function DailyBusinessMessageCard() {
   return (
     <div className="card-surface p-5 space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-sm font-semibold"><MessageSquareText className="size-5" /> Daily MF summary to Teams</h3>
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><Icon className="size-5" /> {title}</h3>
         <Badge raw tone={st.failed ? "danger" : st.configured ? "success" : "neutral"}>
           {st.failed ? "Not sent today" : st.configured ? `Every day, ${st.sendAt}` : "Not set up"}
         </Badge>
