@@ -144,33 +144,33 @@ export default function NewTaskPage() {
    *  one the user typed or a template brought. */
   const [autoChecklistKey, setAutoChecklistKey] = useState<string | null>(null);
   /** The firm's `redemptionOnlineOffline` flag: a redemption row must say Online / Offline. */
-  const [redemptionRoute, setRedemptionRoute] = useState(false);
+  const redemptionRoute = useFirmFlag("redemptionOnlineOffline");
   /** The firm's `sipStartDate` flag: a SIP registration row asks its start date. */
-  const [sipStartDate, setSipStartDate] = useState(false);
+  const sipStartDate = useFirmFlag(SIP_START_DATE_FLAG);
   /** The firm's `preferredBankChoice` flag: pick the bank on a purchase, redemption or SIP row. */
-  const [bankChoice, setBankChoice] = useState(false);
+  const bankChoice = useFirmFlag(PREFERRED_BANK_FLAG);
   /** The firm's `taskPlatform` flag: a Financial row picks its platform. */
-  const [platformOn, setPlatformOn] = useState(false);
-  const [transactThrough, setTransactThrough] = useState(false);
-  const [rowStatuses, setRowStatuses] = useState(false);
-  const [serviceStatus, setServiceStatus] = useState(false);
-  const [leadRequests, setLeadRequests] = useState(false);
+  const platformOn = useFirmFlag(TASK_PLATFORM_FLAG);
+  const transactThrough = useFirmFlag(TRANSACT_THROUGH_FLAG);
+  const rowStatuses = useFirmFlag(ROW_STATUSES_FLAG);
+  const serviceStatus = useFirmFlag(SERVICE_ROW_STATUS_FLAG);
+  const leadRequests = useFirmFlag(LEAD_REQUESTS_FLAG);
   /** The firm's `manualSubTasks` flag: a request brings no sub-tasks. */
   const manualSubTasks = useFirmFlag(MANUAL_SUB_TASKS_FLAG);
   /** The firm's `ownServiceList` flag: its own non-financial list. */
-  const [ownList, setOwnList] = useState(false);
-  const [extraMoney, setExtraMoney] = useState(false);
-  const [trimMoney, setTrimMoney] = useState(false);
-  const [sifRequests, setSifRequests] = useState(false);
-  const [sifSearch, setSifSearch] = useState(false);
+  const ownList = useFirmFlag(OWN_SERVICE_LIST_FLAG);
+  const extraMoney = useFirmFlag(EXTRA_FINANCIAL_FLAG);
+  const trimMoney = useFirmFlag(TRIMMED_FINANCIAL_FLAG);
+  const sifRequests = useFirmFlag(SIF_REQUESTS_FLAG);
+  const sifSearch = useFirmFlag(SIF_SCHEMES_FLAG);
   /** The firm's `taskTransactionMode` flag: a Financial row asks NSE / CAMS / Physical. */
-  const [transactionModes, setTransactionModes] = useState(false);
+  const transactionModes = useFirmFlag(TRANSACTION_MODE_FLAG);
   /** The firm's `taskNoFinancialMode` flag: a Financial row asks no Mode. */
-  const [noFinancialMode, setNoFinancialMode] = useState(false);
+  const noFinancialMode = useFirmFlag(NO_FINANCIAL_MODE_FLAG);
   /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
-  const [moreServices, setMoreServices] = useState(false);
+  const moreServices = useFirmFlag(MORE_SERVICE_TYPES_FLAG);
   /** The firm's `equityTasks` flag: Equity Team as a type of task. */
-  const [equityOn, setEquityOn] = useState(false);
+  const equityOn = useFirmFlag(EQUITY_TASKS_FLAG);
   /** Files picked here go up once the task exists. */
   const [files, setFiles] = useState<File[]>([]);
   const [uploadNote, setUploadNote] = useState<string | null>(null);
@@ -183,7 +183,7 @@ export default function NewTaskPage() {
   /** The signed-in user: the assignee when "Assign to" is left blank. */
   const [myId, setMyId] = useState("");
   /** Task owner picker (flag taskOwnerPicker). */
-  const [ownerOn, setOwnerOn] = useState(false);
+  const ownerOn = useFirmFlag(TASK_OWNER_FLAG);
   const assignee = form.assigneeId || myId;
   useEffect(() => {
     (async () => {
@@ -192,24 +192,6 @@ export default function NewTaskPage() {
         if (!r.ok) return;
         const j = await r.json();
         setMyId(j?.user?.id ?? "");
-        setRedemptionRoute(j?.license?.featureFlags?.redemptionOnlineOffline === true);
-        setSipStartDate(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true);
-        setBankChoice(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
-        setPlatformOn(j?.license?.featureFlags?.[TASK_PLATFORM_FLAG] === true);
-        setTransactThrough(j?.license?.featureFlags?.[TRANSACT_THROUGH_FLAG] === true);
-        setRowStatuses(j?.license?.featureFlags?.[ROW_STATUSES_FLAG] === true);
-        setServiceStatus(j?.license?.featureFlags?.[SERVICE_ROW_STATUS_FLAG] === true);
-        setLeadRequests(j?.license?.featureFlags?.[LEAD_REQUESTS_FLAG] === true);
-        setTransactionModes(j?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true);
-        setNoFinancialMode(j?.license?.featureFlags?.[NO_FINANCIAL_MODE_FLAG] === true);
-        setOwnList(j?.license?.featureFlags?.[OWN_SERVICE_LIST_FLAG] === true);
-        setExtraMoney(j?.license?.featureFlags?.[EXTRA_FINANCIAL_FLAG] === true);
-        setTrimMoney(j?.license?.featureFlags?.[TRIMMED_FINANCIAL_FLAG] === true);
-        setSifRequests(j?.license?.featureFlags?.[SIF_REQUESTS_FLAG] === true);
-        setSifSearch(j?.license?.featureFlags?.[SIF_SCHEMES_FLAG] === true);
-        setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
-        setEquityOn(j?.license?.featureFlags?.[EQUITY_TASKS_FLAG] === true);
-        setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
       } catch {
         /* the flag is optional — the ordinary form still works */
       }

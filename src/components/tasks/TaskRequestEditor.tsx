@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { useFirmFlags } from "@/components/common/FirmFlags";
 import { useToast } from "@/components/ui/Toast";
 import { RequestTable } from "@/components/tasks/RequestTable";
 import { TaskRequestSummary } from "@/components/tasks/TaskRequestSummary";
@@ -52,7 +53,7 @@ export function TaskRequestEditor({
   const toast = useToast();
   const category = categoryOfType(task.type);
   const clientId = requestClientId(task) ?? "";
-  const [flags, setFlags] = useState<Record<string, unknown>>({});
+  const flags = useFirmFlags();
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [opened, setOpened] = useState<{ mark: string; title: string } | null>(null);
   const [lines, setLines] = useState<LineValues[]>([]);
@@ -63,17 +64,6 @@ export function TaskRequestEditor({
   const [picked, setPicked] = useState<Record<number, TxnStatus>>({});
   const [marking, setMarking] = useState(false);
   useEffect(() => setPicked({}), [task.meta]);
-
-  // The firm's switches are read with the page, not with the editor: the rows' Status
-  // and the Transact Through heading need them before Edit requests is pressed.
-  useEffect(() => {
-    let gone = false;
-    void fetch("/api/me").then((r) => (r.ok ? r.json() : null)).catch(() => null)
-      .then((j) => !gone && setFlags(j?.license?.featureFlags ?? {}));
-    return () => {
-      gone = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (!open || !clientId) return;
