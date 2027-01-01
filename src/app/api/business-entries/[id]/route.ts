@@ -24,7 +24,7 @@ import { assertProductType } from "@/lib/business/dropdowns-server";
 import { entryPanInput, LineInput } from "@/lib/business/entry-input";
 import { entryPanShown, entryPanToStore } from "@/lib/business/entry-pan-server";
 import { maskPan } from "@/lib/investors/pan-display";
-import { ENTRY_STATUS_FLAG, ENTRY_TRANSACTION_TYPES, EXTRA_STATUS_REFUSAL, isExtraStatus } from "@/lib/business/entry-options";
+import { ENTRY_BUSINESS_TYPES, ENTRY_STATUS_FLAG, ENTRY_TRANSACTION_TYPES, EXTRA_STATUS_REFUSAL, isExtraStatus } from "@/lib/business/entry-options";
 import { syncJourneyWithEntry } from "@/lib/business/journey";
 import { unlinkDeletedEntries } from "@/lib/business/unlink-entry";
 import { entryEventSnapshot, onEntryCounted, replaceEntryLines } from "@/lib/business/create-entry";
@@ -47,6 +47,7 @@ const PatchInput = z.object({
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   pan: entryPanInput,
   transactionType: z.enum(ENTRY_TRANSACTION_TYPES).nullish(),
+  businessType: z.enum(ENTRY_BUSINESS_TYPES).nullish(),
   associateName: z.string().trim().max(80).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   status: z.enum(BUSINESS_ENTRY_STATUSES).optional(),
@@ -128,6 +129,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       if (b.clientBank !== undefined) set.clientBank = b.clientBank || null;
       if (b.chequeDate !== undefined) set.chequeDate = b.chequeDate || null;
       if (b.transactionType !== undefined) set.transactionType = b.transactionType;
+      if (b.businessType !== undefined) set.businessType = b.businessType;
       if (b.associateName !== undefined) set.associateName = b.associateName || null;
       if (b.businessDate !== undefined) set.businessDate = b.businessDate;
       if (b.status !== undefined) set.status = b.status;

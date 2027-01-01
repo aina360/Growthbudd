@@ -38,6 +38,19 @@ export const ENTRY_TRANSACTION_TYPES = ["physical", "online"] as const;
 export type EntryTransactionType = (typeof ENTRY_TRANSACTION_TYPES)[number];
 export const TRANSACTION_TYPE_LABEL: Record<EntryTransactionType, string> = { physical: "Physical", online: "Online" };
 
+/** The Business Type box (We Care, 2027-01-01). The labels are Zoho's own words, which the write-back sends. */
+export const ENTRY_BUSINESS_TYPE_FLAG = "entryBusinessType";
+export const ENTRY_BUSINESS_TYPES = ["liquid", "equity", "liquid_to_equity"] as const;
+export type EntryBusinessType = (typeof ENTRY_BUSINESS_TYPES)[number];
+export const BUSINESS_TYPE_LABEL: Record<EntryBusinessType, string> = {
+  liquid: "Liquid",
+  equity: "Equity",
+  liquid_to_equity: "Liquid to Equity",
+};
+/** The label of a stored value, as SQL, for the list column and the export. */
+export const businessTypeSql = (column: string) =>
+  `CASE ${column} ${ENTRY_BUSINESS_TYPES.map((v) => `WHEN '${v}' THEN '${BUSINESS_TYPE_LABEL[v]}'`).join(" ")} END`;
+
 /** A redemption or a switch can be given in units, or as every unit held, instead of an amount. */
 export const takesUnits = (txnType: string) => txnType === "redemption" || txnType === "switch";
 

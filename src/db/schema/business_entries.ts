@@ -51,6 +51,8 @@ export const businessEntries = pgTable(
     clientBank: text("client_bank"),
     /** "physical" or "online" (firm flag entryTransactionType; migration 0430). */
     transactionType: text("transaction_type"),
+    /** "liquid", "equity" or "liquid_to_equity" (firm flag entryBusinessType; migration 0491). */
+    businessType: text("business_type"),
     /** Who the business came through, by name (flag entryAssociateName). */
     associateName: text("associate_name"),
     /** Business / closing date. */

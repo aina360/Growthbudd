@@ -860,7 +860,7 @@ async function processSimple(env: Env, def: SimpleDef, rows: Row[]): Promise<voi
  */
 const MFT = sql.raw(`COALESCE(CASE WHEN e.notes LIKE 'Zoho MFT%' THEN split_part(e.notes, ' ', 2) END, k.meta->>'mft')`);
 const ENTRY_COLS = sql.raw(`e.id, e.product_type, e.platform, e.cheque_no, e.business_date::text AS business_date, e.rm_id, e.investor_id,
-           e.notes, e.status, e.transaction_type, e.associate_name, e.client_name, e.created_at, k.zoho_id AS link_zoho_id`);
+           e.notes, e.status, e.transaction_type, e.business_type, e.associate_name, e.client_name, e.created_at, k.zoho_id AS link_zoho_id`);
 const ENTRY_LINK = sql.raw(`LEFT JOIN zoho_sync_links k ON k.tenant_id = e.tenant_id AND k.entity_type = 'wb_business' AND k.entity_id = e.id::text`);
 
 function businessSelect(env: Env, where: SQL, limit: number): SQL {

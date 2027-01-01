@@ -1475,7 +1475,8 @@ Four per-firm switches, on for ARN-249212 by migration 0430 (`lib/business/entry
 Two per-firm switches, on for ARN-249212 by migration 0467 (which also puts MFU, NSE, CAMS, KFintech, AMC first on its Platform list):
 
 - `entryShortForm`: no Asset class box on any line, no One-time frequency, and Type drops Additional Purchase, SIP Top-Up, Others,
-  Switch, STP, SWP and COB (a line already holding one keeps it) and adds **SIF** / **SIF Redemption**. A SIF row typed in a mutual
+  Switch, STP, SWP and COB (a line already holding one keeps it) and adds **Weekly SIP** (a SIP with weekly frequency, `WEEKLY_SIP_TYPE`; Zoho
+  gets "SIP") and **SIF** / **SIF Redemption**. A SIF row typed in a mutual
   fund section is saved on a `sif` entry (`moveSifLines`); editing an entry cannot mix the two. Tasks still book their own types.
 - `entryAssociateName`: `business_entries.associate_name`, chosen from the firm's list (Settings → Dropdown options → Associate
   Names, master `business_associate`); in the export, and written back to Zoho where Zoho's list has the name (`maps.ts`).
@@ -1490,6 +1491,11 @@ KFintech, Physical) on each Financial row, kept in the row's `platform`, so the 
 **We Care's shorter Financial list** (2026-12-31): switch `trimmedFinancialList` (ARN-249212, migration 0471) leaves Purchase
 (lumpsum), Additional purchase, Redemption, SIP modification, New mandate, Mandate renewal and SIP rejection follow-up out of
 New task and Edit requests; a saved task keeps its request. Web only (the app's New task reads no firm list).
+
+**Business Type** (2027-01-01, ARN-249212, switch `entryBusinessType`, migration 0491): Liquid / Equity / Liquid to Equity
+on the entry (`business_entries.business_type`). Recorded, shown, exported, and written back to Zoho as each mutual fund
+purchase row's Type (over what the scheme's class says). It changes no figure; a line's asset class still follows the scheme.
+Tasks do not fill it.
 
 ## Task requests — each Financial row's status (2026-12-28, every firm)
 
