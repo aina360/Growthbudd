@@ -19,7 +19,7 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { CLIENTWISE_FLAG } from "@/lib/business/clientwise";
 import { kindTotals } from "@/lib/business/line-totals";
 import { loadProductLabels } from "@/lib/business/dropdowns-server";
-import { ENTRY_STATUS_LABEL, TRANSACTION_TYPE_LABEL, type EntryTransactionType } from "@/lib/business/entry-options";
+import { ENTRY_STATUS_LABEL, TRANSACTION_TYPE_LABEL, BUSINESS_TYPE_LABEL, type EntryBusinessType, type EntryTransactionType } from "@/lib/business/entry-options";
 import { entryPanFor, entryPanShown } from "@/lib/business/entry-pan-server";
 
 export const dynamic = "force-dynamic";
@@ -87,6 +87,7 @@ export default async function BusinessEntryDetailPage({ params }: { params: Prom
             {data.pan && <span>PAN: {data.pan}</span>}
             {entry.platform && <span>Platform: {entry.platform}</span>}
             {entry.transactionType && <span>Transaction Type: {TRANSACTION_TYPE_LABEL[entry.transactionType as EntryTransactionType] ?? entry.transactionType}</span>}
+            {entry.businessType && <span>Business Type: {BUSINESS_TYPE_LABEL[entry.businessType as EntryBusinessType] ?? entry.businessType}</span>}
             {entry.associateName && <span>Associate: {entry.associateName}</span>}
             {entry.clientBank && <span>Bank: {entry.clientBank}</span>}
             {(entry.chequeNo || entry.chequeDate) && (

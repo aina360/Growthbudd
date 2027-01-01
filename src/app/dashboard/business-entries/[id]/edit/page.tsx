@@ -69,6 +69,7 @@ export default async function EditBusinessEntryPage({ params }: { params: Promis
           pan: data.typedPan,
           chequeDate: e.chequeDate ? String(e.chequeDate) : null,
           transactionType: e.transactionType,
+          businessType: e.businessType,
           associateName: e.associateName,
         }}
         initialLines={data.lines}

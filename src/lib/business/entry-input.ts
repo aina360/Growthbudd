@@ -11,7 +11,7 @@ import {
   ASSET_CLASSES,
 } from "@/db/schema/business_entries";
 import { classifyAssetClass, type AssetClass } from "./asset-class";
-import { ENTRY_TRANSACTION_TYPES } from "./entry-options";
+import { ENTRY_BUSINESS_TYPES, ENTRY_TRANSACTION_TYPES } from "./entry-options";
 import { LINE_REMARKS_MAX } from "./line-limits";
 import { PREFERRED_BANK_MAX } from "@/lib/investors/bank-choice";
 import { PAN_PROBLEM, panProblem } from "@/lib/leads/pan-field";
@@ -82,6 +82,8 @@ export const EntryInput = z.object({
   chequeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   /** Physical or online (firm flag entryTransactionType). */
   transactionType: z.enum(ENTRY_TRANSACTION_TYPES).nullish(),
+  /** Liquid, equity or liquid to equity (firm flag entryBusinessType). */
+  businessType: z.enum(ENTRY_BUSINESS_TYPES).nullish(),
   /** Associate Name (firm flag entryAssociateName). */
   associateName: z.string().trim().max(80).nullish(),
   businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

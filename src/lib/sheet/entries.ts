@@ -8,7 +8,7 @@
  *
  * Plain module (no DB, no React).
  */
-import { ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, TRANSACTION_TYPE_LABEL } from "@/lib/business/entry-options";
+import { BUSINESS_TYPE_LABEL, ENTRY_BUSINESS_TYPES, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, TRANSACTION_TYPE_LABEL } from "@/lib/business/entry-options";
 import type { SheetRequest } from "./cells";
 import { personOptions, withHeld, type SheetPerson } from "./columns";
 import type { SheetColumn, SheetOption, SheetRow } from "./core";
@@ -17,7 +17,7 @@ export const ENTRY_SHEET_FLAG = "businessEntrySheetView";
 
 export type EntryLike = {
   businessDate?: string | null; status: string; rmId?: string | null; platform?: string | null; transactionType?: string | null;
-  associateName?: string | null; chequeNo?: string | null; chequeDate?: string | null; notes?: string | null;
+  businessType?: string | null; associateName?: string | null; chequeNo?: string | null; chequeDate?: string | null; notes?: string | null;
 };
 
 const text = (v: unknown) => (v == null ? "" : String(v).trim());
@@ -30,6 +30,7 @@ export function entryCells(e: EntryLike): Record<string, string> {
     rmId: text(e.rmId),
     platform: text(e.platform),
     transactionType: text(e.transactionType),
+    businessType: text(e.businessType),
     associateName: text(e.associateName),
     chequeNo: text(e.chequeNo),
     chequeDate: text(e.chequeDate).slice(0, 10),
@@ -57,6 +58,8 @@ export function entrySheetColumns(a: {
   /** Null when the firm's form does not ask it. */
   associates: readonly string[] | null;
   transactionType: boolean;
+  /** True when the firm's form asks Business Type. */
+  businessType?: boolean;
   cheque: boolean;
 }): SheetColumn[] {
   const held = (key: string) => a.rows.map((r) => r.cells[key] ?? "");
@@ -80,6 +83,9 @@ export function entrySheetColumns(a: {
     { key: "platform", title: "Platform", width: 150, kind: "choice", options: platforms },
     ...(a.transactionType
       ? [{ key: "transactionType", title: "Transaction Type", width: 144, kind: "choice", options: ENTRY_TRANSACTION_TYPES.map((t) => ({ value: t, label: TRANSACTION_TYPE_LABEL[t] })) } satisfies SheetColumn]
+      : []),
+    ...(a.businessType
+      ? [{ key: "businessType", title: "Business Type", width: 144, kind: "choice", options: ENTRY_BUSINESS_TYPES.map((t) => ({ value: t, label: BUSINESS_TYPE_LABEL[t] })) } satisfies SheetColumn]
       : []),
     ...(a.associates ? [{ key: "associateName", title: "Associate Name", width: 160, kind: "choice", options: named(a.associates, "associateName") } satisfies SheetColumn] : []),
     ...(a.cheque

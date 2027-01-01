@@ -45,6 +45,12 @@ export const SIF_TYPES: ZohoType[] = [
 ];
 export const isSifType = (typeLabel: string | null | undefined) => SIF_TYPES.some((t) => t.label === typeLabel);
 
+/**
+ * Weekly SIP as a row's Type (the short form, 2027-01-01): a SIP whose frequency
+ * is weekly. Counts as a SIP everywhere; the Zoho write-back sends it as "SIP".
+ */
+export const WEEKLY_SIP_TYPE: ZohoType = { label: "Weekly SIP", txnType: "sip" };
+
 /** Labels of a broker change: the registrar records no purchase for one. */
 export const BROKER_CHANGE_LABELS: readonly string[] = [COB_TYPE.label, "Broker Code Change in Our Code"];
 
@@ -54,7 +60,7 @@ export const zohoValue = (label: string) => `zoho:${label}`;
 export function zohoTypeFromValue(v: string): ZohoType | null {
   if (!v.startsWith("zoho:")) return null;
   const label = v.slice(5);
-  return [COB_TYPE, ...SIF_TYPES, ...ZOHO_TYPES].find((t) => t.label === label) ?? null;
+  return [COB_TYPE, WEEKLY_SIP_TYPE, ...SIF_TYPES, ...ZOHO_TYPES].find((t) => t.label === label) ?? null;
 }
 
 /** What a line's type reads as: its own label, else the standard one. */

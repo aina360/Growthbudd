@@ -149,6 +149,7 @@ export default async function BusinessEntriesPage({
         rmId: businessEntries.rmId,
         platform: businessEntries.platform,
         transactionType: businessEntries.transactionType,
+        businessType: businessEntries.businessType,
         associateName: businessEntries.associateName,
         chequeNo: businessEntries.chequeNo,
         chequeDate: businessEntries.chequeDate,
