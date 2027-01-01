@@ -156,7 +156,7 @@ export function AttendanceTable({ rows, canManage, toolbar }: { rows: AttRow[]; 
 
   if (rows.length === 0) {
     return (
-      <div className="card-surface overflow-hidden">
+      <div className="card-surface overflow-x-clip">
         {header}
         <div className="p-12 text-center text-sm text-muted-foreground">No attendance records match these filters.</div>
       </div>
@@ -192,7 +192,7 @@ export function AttendanceTable({ rows, canManage, toolbar }: { rows: AttRow[]; 
         </div>
       )}
 
-      <div className="card-surface overflow-hidden">
+      <div className="card-surface overflow-x-clip">
         {header}
         <div className="table-scroll">
         <table className="w-full text-sm">

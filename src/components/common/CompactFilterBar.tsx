@@ -107,6 +107,8 @@ export function CompactFilterBar({
   const [find, setFind] = useState("");
   const [sortOpen, setSortOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  /** Room below the Filters button when it was opened, so the panel stays on the screen. */
+  const [room, setRoom] = useState<number>();
   // A <CustomViews> in the row hands the panel its ready-made views.
   const [extras, setExtras] = useState<SavedFilterExtras>({});
   const sortRef = useRef<HTMLDivElement>(null);
@@ -248,7 +250,10 @@ export function CompactFilterBar({
         <div className={`relative ${filters.length === 0 ? "hidden" : ""}`} ref={panelRef}>
           <button
             type="button"
-            onClick={() => setOpen((o) => !o)}
+            onClick={(e) => {
+              setRoom(Math.max(320, window.innerHeight - e.currentTarget.getBoundingClientRect().bottom - 12));
+              setOpen((o) => !o);
+            }}
             title="Filters"
             aria-label="Filters"
             className={`relative inline-flex items-center justify-center rounded-lg border size-8 transition ${
@@ -264,7 +269,7 @@ export function CompactFilterBar({
           </button>
 
           {open && (
-            <div className="absolute right-0 top-full mt-1 z-50 w-[300px] max-h-[80vh] overflow-y-auto scrollbar-thin card-elevated bg-card p-1.5">
+            <div style={{ maxHeight: room }} className="absolute right-0 top-full mt-1 z-50 w-[300px] max-h-[80vh] overflow-y-auto scrollbar-thin card-elevated bg-card p-1.5">
               <SavedFiltersSection />
               <p className="px-2 py-1 text-xs font-semibold">Filter by</p>
               {filters.length > FIND_THRESHOLD && (
