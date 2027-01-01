@@ -30,9 +30,9 @@ type Props = {
   leadType?: string | null;
   /** The PAN already on the lead — the convert dialog starts with it. */
   leadPan?: string | null;
-  /** We Care's journey: a lead becomes a client at Won Lead, so the header's
-   *  Convert waits for it (lib/blueprints/wcfw-flow). */
-  convertOnlyAtWon?: boolean;
+  /** We Care's journey (lib/blueprints/wcfw-flow): documents, KYC and the mandate are lead
+   *  steps there, so the convert dialog says when converting now leaves them out. */
+  onboardsAsLead?: boolean;
   /** An insurance lead (lib/insurance/leads): it converts from any status with only a name. */
   insurance?: { product: string; company: string | null; clientInvestorId: string | null } | null;
 };
@@ -127,11 +127,9 @@ export function LeadActions(props: Props) {
           <button type="button" onClick={() => setDialog("schedule_meeting")} className={buttonClass("secondary", "md")}>
             <CalendarPlus className="size-4" /> Schedule meeting
           </button>
-          {(!props.convertOnlyAtWon || props.currentStage === "won_lead") && (
-            <button type="button" onClick={() => setDialog("convert")} className={buttonClass("primary", "md")}>
-              <ArrowRight className="size-4" /> Convert to client
-            </button>
-          )}
+          <button type="button" onClick={() => setDialog("convert")} className={buttonClass("primary", "md")}>
+            <ArrowRight className="size-4" /> Convert to client
+          </button>
         </>
       )}
 
@@ -223,6 +221,7 @@ export function LeadActions(props: Props) {
           leadName={props.leadName}
           leadType={props.leadType}
           leadPan={props.leadPan}
+          skipsOnboarding={!!props.onboardsAsLead && props.currentStage !== "won_lead"}
           onClose={() => setDialog(null)}
           onDone={(investorId) => router.push(`/dashboard/investors/${investorId}`)}
         />
@@ -678,6 +677,7 @@ function ConvertDialog({
   leadName,
   leadType,
   leadPan,
+  skipsOnboarding,
   onClose,
   onDone,
 }: {
@@ -686,6 +686,7 @@ function ConvertDialog({
   leadType?: string | null;
   /** The PAN already on the lead — the convert dialog starts with it. */
   leadPan?: string | null;
+  skipsOnboarding: boolean;
   onClose: () => void;
   onDone: (investorId: string) => void;
 }) {
@@ -723,6 +724,11 @@ function ConvertDialog({
           This creates a client record from the lead&apos;s details. Any welcome message or
           onboarding tasks your firm has set up for new clients start automatically.
         </p>
+        {skipsOnboarding && (
+          <p className="rounded-md border border-warning/50 bg-warning/5 px-3 py-2 text-sm">
+            The lead steps left before Won Lead are skipped. The client starts at Family Mapping.
+          </p>
+        )}
         <label className="block">
           <div className="text-xs font-medium mb-1">
             PAN

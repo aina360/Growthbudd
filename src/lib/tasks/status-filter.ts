@@ -7,6 +7,7 @@
  * a fixed list before it reaches SQL. Pure; safe on both sides.
  */
 import { taskCategorySql } from "./category-sql";
+import { statusBoxOf } from "./status-choices";
 import { WORK_STATUSES } from "./work-status";
 
 const PLAIN = ["open", "in_progress", "blocked", "completed", "cancelled"];
@@ -17,6 +18,13 @@ export const TASK_STATUS_FILTER_OPTIONS: Array<{ value: string; label: string }>
   { value: "completed", label: "Completed" },
   { value: "cancelled", label: "Cancelled" },
 ];
+
+/** A plain status in the words of a firm with the steps on every task (the board's columns): what the
+ *  Status box reads for it, so open is Started and in progress is In Process. */
+export function boardStatusLabel(status: string): string {
+  const box = statusBoxOf({ status }, "all");
+  return box.options.find((o) => o.value === box.value)?.label ?? status;
+}
 
 export const hasStepValue = (values: readonly string[]) => values.some((v) => TASK_STEP_VALUES.includes(v));
 

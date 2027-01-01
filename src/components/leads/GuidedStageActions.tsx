@@ -35,16 +35,19 @@ import {
   Copy,
   ExternalLink,
   Loader2,
+  SkipForward,
   Sparkles,
 } from "lucide-react";
 import type { StageAction, DialogKind } from "@/lib/blueprints/stage-actions";
-import { stageActionsFor, type LeadFlow } from "@/lib/blueprints/wcfw-flow";
+import { stageActionsFor, wcfwSkipSteps, type LeadFlow } from "@/lib/blueprints/wcfw-flow";
 import { confirmDialog, promptDialog } from "@/components/ui/ConfirmProvider";
 import { ScheduleMeetingModal } from "@/components/review-meetings/ScheduleMeetingModal";
 import { CompleteMeetingModal } from "@/components/review-meetings/CompleteMeetingModal";
 import { DateTimeField } from "@/components/ui/DateTimeField";
 import { notify } from "@/components/ui/Toast";
 import { SelectField } from "@/components/ui/SelectField";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Select";
 
 /** Does this href open the schedule-meeting page? If so we pop a modal instead. */
 const isMeetingHref = (href: string) => /\/review-meetings\/new\b/.test(href);
@@ -137,9 +140,12 @@ export function GuidedStageActions({
   pipeline,
   flow,
   hideTip = false,
+  stepNames,
   onOpenDialog,
   onAfterAdvance,
 }: {
+  /** Step key → the firm's name for it; given where steps may be skipped. */
+  stepNames?: Record<string, string>;
   /** No "Tip:" line under the buttons (We Care's client page). */
   hideTip?: boolean;
   leadId: string;
@@ -161,6 +167,9 @@ export function GuidedStageActions({
   const stepTaskTitle = (stage: string) =>
     flow === "wcfw" && stage === "ucc_create" ? "Create the IIN (NSE) / CAN (MFU)" : TASK_ON_TRANSITION[stage]?.title ?? "";
   const [busy, setBusy] = useState<string | null>(null);
+  // The step "Skip" is set to jump to; null while its row is closed.
+  const [skipTo, setSkipTo] = useState<string | null>(null);
+  useEffect(() => setSkipTo(null), [currentStage]);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   
   // Zoho CRM Blueprint Transition Dialog states
@@ -352,6 +361,34 @@ export function GuidedStageActions({
     const d = await res.json().catch(() => ({}));
     announceTask(d?.task);
     return true;
+  }
+
+  // Skip (We Care): move past steps without doing them. The steps jumped over
+  // stay undone — no record is made for them — and the history says "Skipped".
+  const skip = flow === "wcfw" && stepNames && !investorId ? wcfwSkipSteps(currentStage, pipeline) : null;
+
+  async function skipAhead(target: string) {
+    setBusy("skip");
+    try {
+      const res = await fetch(`/api/leads/${leadId}/blueprint/advance`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ toStageKey: target, force: true, remarks: `Skipped from ${stepNames?.[currentStage] ?? currentStage}` }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notify.error(j?.error ?? "Could not skip the step.");
+        return;
+      }
+      announceTask(j?.task);
+      setSkipTo(null);
+      setOutcome(null);
+      onAfterAdvance?.();
+    } catch {
+      notify.error("Could not skip the step. Check your connection.");
+    } finally {
+      setBusy(null);
+    }
   }
 
   // The proposal steps go straight to the proposal module — no prerequisite
@@ -790,7 +827,33 @@ export function GuidedStageActions({
             {a.label}
           </button>
         ))}
+        {skip && (
+          <button
+            type="button"
+            onClick={() => setSkipTo((v) => (v ? null : skip.start))}
+            disabled={!!busy}
+            aria-expanded={!!skipTo}
+            className="btn-ghost text-sm whitespace-nowrap"
+          >
+            <SkipForward className="size-3.5" /> Skip
+          </button>
+        )}
       </div>
+
+      {skip && skipTo && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm">Skip to</span>
+          <Select
+            className="w-56"
+            ariaLabel="Skip to"
+            value={skipTo}
+            onChange={setSkipTo}
+            options={skip.steps.map((k) => ({ value: k, label: stepNames?.[k] ?? k }))}
+          />
+          <Button variant="secondary" loading={busy === "skip"} disabled={!!busy} onClick={() => skipAhead(skipTo)}>Skip</Button>
+          <Button variant="ghost" disabled={!!busy} onClick={() => setSkipTo(null)}>Cancel</Button>
+        </div>
+      )}
 
       {/* Hint row for the first action */}
       {actions[0]?.hint && !hideTip && (

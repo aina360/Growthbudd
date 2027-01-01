@@ -50,7 +50,7 @@ type Meta = {
   branches?: string[];
   desks?: Array<{ name: string; branch: string }>;
   clientPick?: { family: boolean; category: boolean } | null;
-  chartOptions?: { target?: number | null; limit?: number | null } | null;
+  chartOptions?: { target?: number | null; limit?: number | null; openPeriod?: string | null } | null;
   ast?: Group | null;
   isMine?: boolean;
   starred?: boolean;
@@ -89,11 +89,12 @@ export default function ReportViewPage() {
     () => (meta?.subject ? (CATALOGS[meta.subject]?.fields ?? []).filter((f) => !f.retired && (f.type === "date" || f.type === "datetime")) : []),
     [meta?.subject],
   );
-  // The bar starts on the module's first date field, all time.
+  // The bar starts on the module's first date field, on the report's own
+  // opening period (the Daily Business Report opens on Today), else all time.
   useEffect(() => {
     if (zohoParity && meta && !zFilter) {
       // The first run must follow the bar too: details off until "Show details" is ticked.
-      const initial: ReportFilter = { field: dateFields[0]?.key ?? "", period: "", from: "", to: "", details: false };
+      const initial: ReportFilter = { field: dateFields[0]?.key ?? "", period: meta.chartOptions?.openPeriod ?? "", from: "", to: "", details: false };
       setZFilter(initial);
       setZQuery(reportFilterQuery(initial));
     }
@@ -114,7 +115,10 @@ export default function ReportViewPage() {
       .catch((e) => setErr(e.message));
   }, [id]);
 
+  // Only the newest run may draw: an all-time answer arriving late must not replace today's.
+  const runNo = useRef(0);
   const run = useCallback(async () => {
+    const mine = ++runNo.current;
     setLoading(true);
     setErr(null);
     try {
@@ -124,12 +128,13 @@ export default function ReportViewPage() {
         body: JSON.stringify({ filter: applied, ...(sort !== undefined ? { sort } : {}), limit: PAGE, offset }),
       });
       const j = await r.json();
+      if (mine !== runNo.current) return;
       if (!r.ok) throw new Error(j.error ?? "Failed to run report");
       setResult(j.result);
     } catch (e: any) {
-      setErr(e.message ?? "Failed to run report");
+      if (mine === runNo.current) setErr(e.message ?? "Failed to run report");
     } finally {
-      setLoading(false);
+      if (mine === runNo.current) setLoading(false);
     }
   }, [id, applied, sort, offset, zQuery]);
   useEffect(() => {

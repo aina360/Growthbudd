@@ -11,20 +11,20 @@ import { businessEntries, users, investors } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
-import { visibleClientExists, visibleClientOrOwnSql } from "@/lib/transactions/client-scope";
+import { visibleClientOrOwnSql, visibleClientSql } from "@/lib/transactions/client-scope";
 import { formatINR } from "@/lib/utils";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
-import { CustomViews } from "@/components/common/CustomViews";
 import { ColumnManager } from "@/components/common/ColumnManager";
 import { Pager } from "@/components/common/Pager";
 import { SheetGrid } from "@/components/sheet/SheetGrid";
 import { SheetFill, SheetPage } from "@/components/sheet/SheetPage";
-import { isFieldAllowed } from "@/lib/auth/field-gate";
-import { ENTRY_COLUMNS_FLAG, entryColumns, entryExtraOptions, loadEntryExtra } from "@/lib/list-columns/entry-fields";
-import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
-import { readColumnPrefs } from "@/lib/list-columns/server";
 import { ENTRY_SHEET_FLAG } from "@/lib/sheet/entries";
 import { SHEET_PAGE_SIZE, canUseSheet, entrySheet, sheetPageKey } from "@/lib/sheet/page-data";
+import { isFieldAllowed } from "@/lib/auth/field-gate";
+import { businessEntryExtraOptions, loadBusinessEntryExtra } from "@/lib/list-columns/business-entry-fields";
+import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
+import { readColumnPrefs } from "@/lib/list-columns/server";
+import { CustomViews } from "@/components/common/CustomViews";
 import { BusinessEntriesTable } from "@/components/business-entries/BusinessEntriesTable";
 import { BUSINESS_ENTRY_STATUSES, RTA_LINE_STATUSES } from "@/db/schema/business_entries";
 import { loadProductLabels } from "@/lib/business/dropdowns-server";
@@ -69,12 +69,6 @@ export default async function BusinessEntriesPage({
   const isSheet = canSheet && sp.view === "sheet";
   const page = isSheet ? Math.max(1, parseInt(sp.page ?? "1", 10) || 1) : 1;
   const limit = isSheet ? SHEET_PAGE_SIZE : detail ? 500 : 150;
-  // "Manage columns" (a firm switch): the person's order and added fields.
-  const manageColumns = flags?.[ENTRY_COLUMNS_FLAG] === true;
-  const columnDefs = entryColumns({ showLines, showSchemes: detail, hideRm: detail });
-  const colPrefs = await readColumnPrefs("business-entries");
-  const extraOptions = manageColumns ? entryExtraOptions((f) => isFieldAllowed(license, "investor", f), flags) : [];
-  const extraKeys = isSheet ? [] : colPrefs.extra.filter((k) => extraOptions.some((o) => o.key === k));
   const q = (sp.q ?? "").trim();
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   const productFilter = (sp.productType ?? "").split(",").filter(Boolean);
@@ -99,7 +93,24 @@ export default async function BusinessEntriesPage({
   // number of catalog-field conditions, AND/OR'd together.
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
-  const { rows, total, sheet, extraValues, rms, advancedOptions, productLabels } = await withTenant(session.tenantId, async (tx) => {
+  // "Manage columns": what this person shows, adds and in which order.
+  const columnDefs = [
+    { key: "date", label: "Date" },
+    { key: "client", label: "Client", required: true },
+    { key: "product", label: "Product" },
+    { key: "schemes", label: detail ? "Transaction" : showLines ? "Transactions" : "Schemes" },
+    { key: "amount", label: "Amount" },
+    ...(detail ? [] : [{ key: "rm", label: "RM" }]),
+    { key: "status", label: "Status" },
+    { key: "rta", label: "RTA" },
+  ];
+  const colPrefs = await readColumnPrefs("business-entries");
+  const extraOptions = businessEntryExtraOptions((f) => isFieldAllowed(license, "investor", f), (f) => flags?.[f] === true)
+    .filter((o) => !(detail && o.key === "client_rm")); // that firm's list carries no RM
+  const extraCols = colPrefs.extra.flatMap((k) => extraOptions.find((o) => o.key === k) ?? []);
+  const colOrder = orderKeys([...columnDefs.map((c) => c.key), ...extraCols.map((c) => EXTRA_PREFIX + c.key)], colPrefs.order, [], []);
+
+  const { rows, total, sheet, rms, advancedOptions, productLabels, extraValues } = await withTenant(session.tenantId, async (tx) => {
     const conds: any[] = [eq(businessEntries.tenantId, session.tenantId)];
     if (!seesAll) conds.push(eq(businessEntries.rmId, session.userId));
     // Viewer scope: their own bookings, or entries on clients they may see.
@@ -134,6 +145,7 @@ export default async function BusinessEntriesPage({
         status: businessEntries.status,
         totalAmount: businessEntries.totalAmount,
         rmName: users.name,
+        // Sheet view only.
         rmId: businessEntries.rmId,
         platform: businessEntries.platform,
         transactionType: businessEntries.transactionType,
@@ -157,6 +169,7 @@ export default async function BusinessEntriesPage({
       .orderBy(desc(businessEntries.businessDate), desc(businessEntries.createdAt), desc(businessEntries.id))
       .limit(limit)
       .offset((page - 1) * limit);
+    const extraValues = await loadBusinessEntryExtra(tx, rows.map((r) => r.id), isSheet ? [] : extraCols.map((c) => c.key), await visibleClientSql(tx, session, "i"));
 
     const kpiRes = await tx.execute(sql`
       SELECT
@@ -183,19 +196,12 @@ export default async function BusinessEntriesPage({
       ? (await tx.select({ n: sql<number>`count(*)::int` }).from(businessEntries).where(and(...conds)))[0]?.n ?? 0
       : rows.length;
     const sheet = isSheet ? await entrySheet(tx, session, rows, productLabels, flags ?? {}) : null;
-    const extraValues = extraKeys.length
-      ? await loadEntryExtra(tx, rows.map((r) => r.id), extraKeys, extraOptions, await visibleClientExists(tx, session, sql`e.investor_id`))
-      : {};
-    return { rows, total, sheet, extraValues, rms: rmRes.rows as any[], advancedOptions: withNames, productLabels };
+    return { rows, total, sheet, rms: rmRes.rows as any[], advancedOptions: withNames, productLabels, extraValues };
   });
 
   const rmOptions = rms.map((r) => ({ value: String(r.id), label: r.name ?? "—" }));
 
-  const order = manageColumns
-    ? orderKeys([...columnDefs.map((c) => c.key), ...extraKeys.map((k) => EXTRA_PREFIX + k)], colPrefs.order)
-    : undefined;
-  const extraLabels = Object.fromEntries(extraOptions.map((o) => [EXTRA_PREFIX + o.key, o.label]));
-  const viewClass = (on: boolean) => `size-7 items-center justify-center rounded-md transition-colors ${on ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`;
+  const viewClass = (on: boolean) => `inline-flex size-7 items-center justify-center rounded-md transition-colors ${on ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`;
 
   return (
     <div className={`space-y-6 ${isSheet ? "" : "max-w-6xl"}`}>
@@ -241,20 +247,18 @@ export default async function BusinessEntriesPage({
           <div className="flex items-center gap-2">
             {canSheet && (
               <div className="hidden gap-0.5 rounded-lg border border-border bg-secondary/40 p-0.5 md:inline-flex" role="group" aria-label="Layout">
-                <Link href={viewHref(sp, false)} aria-current={!isSheet ? "page" : undefined} title="List" className={`inline-flex ${viewClass(!isSheet)}`}>
+                <Link href={viewHref(sp, false)} aria-current={!isSheet ? "page" : undefined} title="List" className={viewClass(!isSheet)}>
                   <List className="size-4" aria-hidden />
                   <span className="sr-only">List</span>
                 </Link>
-                <Link href={viewHref(sp, true)} aria-current={isSheet ? "page" : undefined} title="Sheet" className={`inline-flex ${viewClass(isSheet)}`}>
+                <Link href={viewHref(sp, true)} aria-current={isSheet ? "page" : undefined} title="Sheet" className={viewClass(isSheet)}>
                   <Sheet className="size-4" aria-hidden />
                   <span className="sr-only">Sheet</span>
                 </Link>
               </div>
             )}
-            {manageColumns && !isSheet && (
-              <ColumnManager dialog moduleKey="business-entries" columns={columnDefs} extraFields={extraOptions} prefs={colPrefs} />
-            )}
             <AdvancedFilterButton subject="business_entry" fieldOptions={advancedOptions} />
+            {!isSheet && <ColumnManager dialog moduleKey="business-entries" columns={columnDefs} extraFields={extraOptions} prefs={colPrefs} />}
             <CustomViews viewsKey="views:business-entries" />
           </div>
         }
@@ -283,7 +287,7 @@ export default async function BusinessEntriesPage({
         </div>
       ) : (
         <div className="card-surface">
-          <BusinessEntriesTable rows={rows as any} productLabels={productLabels} rmOptions={rmOptions} showLines={showLines} showSchemes={detail} hideRm={detail} order={order} extraLabels={extraLabels} extraValues={extraValues} />
+          <BusinessEntriesTable rows={rows.map((r) => ({ ...r, extra: extraValues[r.id] })) as any} colOrder={colOrder} extraCols={extraCols} productLabels={productLabels} rmOptions={rmOptions} showLines={showLines} showSchemes={detail} hideRm={detail} />
         </div>
       )}
       </SheetPage>

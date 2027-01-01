@@ -50,6 +50,8 @@ type Row = {
   line?: EntryLine;
   /** Lines per RTA outcome (lib/business/rta-match.ts). */
   rta: Record<string, number> | null;
+  /** Values of the fields the person added as columns. */
+  extra?: Record<string, string>;
 };
 
 const TXN_LABEL: Record<string, string> = {
@@ -57,18 +59,17 @@ const TXN_LABEL: Record<string, string> = {
   switch: "Switch", stp: "STP", swp: "SWP", redemption: "Redemption",
 };
 
-export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines = false, showSchemes = false, hideRm = false, order, extraLabels = {}, extraValues = {} }: {
+export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines = false, showSchemes = false, hideRm = false, colOrder, extraCols = [] }: {
   rows: Row[]; rmOptions: { value: string; label: string }[]; showLines?: boolean;
   /** Product type key → the firm's name for it. */
   productLabels: Record<string, string>;
   /** Each line's scheme under its type and amount. */
   showSchemes?: boolean;
   hideRm?: boolean;
-  /** "Manage columns": the column keys in the person's order, added fields included. Absent: the table's own order. */
-  order?: string[];
-  extraLabels?: Record<string, string>;
-  /** Added fields' values: entry id → field key → text. */
-  extraValues?: Record<string, Record<string, string>>;
+  /** Column keys in the order to draw them (built-in keys and `x:<field>`), from the person's saved choice. */
+  colOrder?: string[];
+  /** The fields the person added; their values ride on `row.extra`. */
+  extraCols?: { key: string; label: string }[];
 }) {
   const extraStatuses = useFirmFlag(ENTRY_STATUS_FLAG);
   const mayDelete = useCanDelete();
@@ -158,19 +159,13 @@ export function BusinessEntriesTable({ rows, rmOptions, productLabels, showLines
       },
     },
   ];
-  const byKey = new Map(builtIn.map((c) => [c.key, { ...c, colKey: c.key }]));
-  const columns: BulkColumn<Row>[] = (order ?? builtIn.map((c) => c.key)).flatMap((key) => {
-    const own = byKey.get(key);
-    if (own) return [own];
-    if (!extraLabels[key]) return [];
-    const field = key.slice(EXTRA_PREFIX.length);
-    return [{
-      key, colKey: key, span: true, header: extraLabels[key],
-      thClass: "text-left py-2 font-medium pr-4 whitespace-nowrap", tdClass: "py-2.5 pr-4 text-xs text-muted-foreground",
-      render: (r: Row) => <div className="max-w-xs line-clamp-2">{extraValues[r.id]?.[field] ?? "—"}</div>,
-    }];
-  });
-  // Always last, whatever the person chose.
+  const added: BulkColumn<Row>[] = extraCols.map((c) => ({
+    key: EXTRA_PREFIX + c.key, header: c.label, span: true, thClass: "text-left py-2 font-medium pr-4", tdClass: "py-2.5 pr-4 text-xs",
+    render: (r) => (r.extra?.[c.key] ? <div className="max-w-xs break-words">{r.extra[c.key]}</div> : <span className="text-muted-foreground">—</span>),
+  }));
+  const byKey = new Map([...builtIn, ...added].map((c) => [c.key, { ...c, colKey: c.key }]));
+  const columns: BulkColumn<Row>[] = (colOrder ?? [...byKey.keys()]).flatMap((k) => byKey.get(k) ?? []);
+  // Always last, and not a choice in "Manage columns".
   if (rowDelete) {
     columns.push({ key: "delete", span: true, header: <span className="sr-only">Delete</span>, thClass: "sticky right-0 bg-secondary py-2", tdClass: "sticky right-0 bg-card py-1 pr-2 text-right", render: (r) => <DeleteEntryButton id={r.id} clientName={r.clientName} /> });
   }

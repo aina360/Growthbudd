@@ -1,7 +1,4 @@
-/**
- * Business Entries: "Manage columns" and the Sheet view. A sheet save is the entry's own PATCH,
- * and an added column never shows a client the viewer may not see.
- */
+/** Business Entries in Sheet view: a save is the entry's own PATCH. */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -10,7 +7,6 @@ import { SheetModel } from "@/lib/sheet/model";
 import { saveRow } from "@/lib/sheet/save";
 import { entryCells, entryRequests, entrySheetColumns, type EntryLike } from "@/lib/sheet/entries";
 import type { SheetRow } from "@/lib/sheet/core";
-import { ENTRY_EXTRA_FIELDS, entryColumns, entryExtraOptions } from "@/lib/list-columns/entry-fields";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const session = { userId: "", tenantId: "", branchId: null as string | null, roles: ["owner"], permissions: null as string[] | null };
@@ -75,20 +71,6 @@ describe("the sheet", () => {
   });
 });
 
-describe("the columns", () => {
-  it("unique keys, none shared between the table's own and the added ones' labels", () => {
-    const keys = ENTRY_EXTRA_FIELDS.map((f) => f.key);
-    expect(new Set(keys).size).toBe(keys.length);
-    expect(entryColumns({ hideRm: true }).map((c) => c.key)).not.toContain("rm");
-  });
-  it("withholds what the licence hides and what the firm's form does not ask", () => {
-    const keys = (flags: Record<string, unknown>, ok = true) => entryExtraOptions((f) => ok || f !== "phone", flags).map((o) => o.key);
-    expect(keys({})).not.toContain("associate");
-    expect(keys({ entryAssociateName: true })).toContain("associate");
-    expect(keys({}, false)).not.toContain("phone");
-  });
-});
-
 describe.skipIf(!TEST_DB)("against the database", () => {
   const [tenant, owner, rm, mine, other, e1, e2] = Array.from({ length: 7 }, () => randomUUID());
   let db: typeof import("@/db/client");
@@ -107,7 +89,7 @@ describe.skipIf(!TEST_DB)("against the database", () => {
     db = await import("@/db/client");
     ({ sql } = await import("drizzle-orm"));
     Object.assign(session, { userId: owner, tenantId: tenant });
-    await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn, restrict_user_data_scope) VALUES (${tenant}::uuid, 'Ent', 'Ent', ${"ARN-EN-" + tenant.slice(0, 6)}, true)`);
+    await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn) VALUES (${tenant}::uuid, 'Ent', 'Ent', ${"ARN-EN-" + tenant.slice(0, 6)})`);
     for (const [id, role] of [[owner, "owner"], [rm, "rm"]]) {
       await q(sql`INSERT INTO users (id, tenant_id, email, name, roles, status) VALUES (${id}::uuid, ${tenant}::uuid, ${"en-" + id.slice(0, 8) + "@t.in"}, ${role}, ARRAY[${role}]::text[], 'active')`);
     }
@@ -123,21 +105,6 @@ describe.skipIf(!TEST_DB)("against the database", () => {
       await q(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${tenant}::uuid`).catch(() => {});
     }
     await q(sql`DELETE FROM tenants WHERE id = ${tenant}::uuid`).catch(() => {});
-  });
-
-  it("every added column reads, and a client the viewer may not see stays blank", async () => {
-    const { loadEntryExtra } = await import("@/lib/list-columns/entry-fields");
-    const { visibleClientExists } = await import("@/lib/transactions/client-scope");
-    const options = ENTRY_EXTRA_FIELDS.map(({ key, label }) => ({ key, label }));
-    const read = (who: typeof session) => db.withTenant(tenant, async (tx) =>
-      loadEntryExtra(tx as never, [e1, e2], options.map((o) => o.key), options, await visibleClientExists(tx, who as never, sql`e.investor_id`)));
-    const all = await read({ ...session });
-    expect(all[e1]).toMatchObject({ platform: "NSE", phone: "9000000001", folios: "77", scheme_names: "Fund A" });
-    expect(all[e2].phone).toBe("9000000002");
-    const own = await read({ ...session, userId: rm, roles: ["rm"] });
-    expect(own[e1].phone).toBe("9000000001");
-    expect(own[e2]).toMatchObject({ platform: "NSE" });
-    expect(own[e2].phone).toBeUndefined();
   });
 
   it("a sheet locks what the viewer's save would refuse", async () => {

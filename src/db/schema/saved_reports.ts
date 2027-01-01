@@ -140,7 +140,7 @@ export const savedReports = pgTable(
     /** Category columns ("cat:<id>"): number bands / value groups (lib/reports/categories.ts, 0277). */
     categories: jsonb("categories").$type<Array<Record<string, unknown>> | null>(),
     /** Chart extras: a dashed target line and how many groups to draw (migration 0277). */
-    chartOptions: jsonb("chart_options").$type<{ target?: number | null; limit?: number | null } | null>(),
+    chartOptions: jsonb("chart_options").$type<{ target?: number | null; limit?: number | null; openPeriod?: string | null } | null>(),
     /** { userId: last-opened ISO time } — each viewer's "Recently viewed" (0277). */
     viewedBy: jsonb("viewed_by").$type<Record<string, string>>().notNull().default({}),
     /** Set = in "Recently deleted"; restorable for 30 days, then purged (0277). */

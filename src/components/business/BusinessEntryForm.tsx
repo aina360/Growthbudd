@@ -30,7 +30,7 @@ import { isFieldAllowed } from "@/lib/auth/field-gate";
 import { formatDate } from "@/lib/format";
 import { isSipPause, SIP_PAUSE_MONTHS, sipResumeDate } from "@/lib/business/sip-pause";
 import {
-  ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, SIP_NO_ASSET_CLASS_FLAG,
+  newEntryStatus, ENTRY_STATUS_FLAG, ENTRY_STATUS_LABEL, ENTRY_TRANSACTION_TYPES, ENTRY_TXN_TYPE_FLAG, SIP_NO_ASSET_CLASS_FLAG,
   TRANSACTION_TYPE_LABEL, isSipLine, takesUnits, ENTRY_ASSOCIATE_FLAG, ENTRY_SHORT_FORM_FLAG, moveSifLines, offersTxnType,
 } from "@/lib/business/entry-options";
 import { useFirmFlag } from "@/components/common/FirmFlags";
@@ -227,7 +227,7 @@ export function BusinessEntryForm({
   // The SIP reminder date (flag sipEntryDates), which also asks the start date.
   const [reminderDateOn, setReminderDateOn] = useState(false);
   // None / Reject statuses, the Transaction Type field, no Asset class on a SIP line.
-  const [moreStatuses, setMoreStatuses] = useState(false);
+  const moreStatuses = useFirmFlag(ENTRY_STATUS_FLAG);
   const [txnTypeOn, setTxnTypeOn] = useState(false);
   const [noSipClass, setNoSipClass] = useState(false);
   const [transactionType, setTransactionType] = useState(initial?.transactionType ?? "");
@@ -257,7 +257,6 @@ export function BusinessEntryForm({
         setStartDateOn(j?.license?.featureFlags?.[SIP_START_DATE_FLAG] === true || entryDates);
         setReminderDateOn(entryDates);
         setBankOn(j?.license?.featureFlags?.[PREFERRED_BANK_FLAG] === true);
-        setMoreStatuses(j?.license?.featureFlags?.[ENTRY_STATUS_FLAG] === true);
         setTxnTypeOn(j?.license?.featureFlags?.[ENTRY_TXN_TYPE_FLAG] === true);
         setNoSipClass(j?.license?.featureFlags?.[SIP_NO_ASSET_CLASS_FLAG] === true);
         setShortForm(j?.license?.featureFlags?.[ENTRY_SHORT_FORM_FLAG] === true);
@@ -270,7 +269,7 @@ export function BusinessEntryForm({
   }, []);
   const isPhysical = physicalOn && /physical/i.test(platform);
   const [businessDate, setBusinessDate] = useState(initial?.businessDate ?? new Date().toISOString().slice(0, 10));
-  const [status, setStatus] = useState(initial && MORE_STATUS_OPTS.includes(initial.status) ? initial.status : "draft");
+  const [status, setStatus] = useState(initial && MORE_STATUS_OPTS.includes(initial.status) ? initial.status : newEntryStatus(moreStatuses));
   const [rmId, setRmId] = useState(initial?.rmId ?? currentUserId);
   // AMC and Folio are not entry-level fields — each scheme row carries its own
   // (the AMC from the MF catalog), since one entry can mix AMCs and folios. The

@@ -28,6 +28,9 @@ export const EXTRA_STATUS_REFUSAL = "That status is not switched on for your fir
 export const offeredStatuses = <T extends string>(all: readonly T[], extra: boolean): T[] =>
   all.filter((s) => extra || !EXTRA_STATUSES.has(s));
 
+/** A new entry's status: Confirmed at a firm with these choices (We Care, 2027-01-01), else Draft. */
+export const newEntryStatus = (extra: boolean) => (extra ? "confirmed" : "draft");
+
 /** A rejected entry is not business: its SIPs are not booked and it is not emailed. */
 export const isDeadStatus = (status: string | null | undefined) => status === "cancelled" || status === "rejected";
 
