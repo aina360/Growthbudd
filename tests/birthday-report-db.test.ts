@@ -28,16 +28,20 @@ describe.skipIf(!TEST_DB)("birthday report — database", () => {
       ["Passed Away", "1940-12-06", "inactive", "individual", "2026-05-01"],
       ["A Company", "2001-12-07", "active", "company", null],
     ];
+    // "January Ten" has a relationship manager; the others have none.
+    const rm = randomUUID();
+    await q(sql`INSERT INTO users (id, tenant_id, email, name, roles, status) VALUES (${rm}::uuid, ${tenant}::uuid, ${"rm-" + rm + "@example.com"}, 'Ravi Mehta', ARRAY['rm']::text[], 'active')`);
     for (const [name, dob, status, type, demise] of rows) {
       await q(sql`
-        INSERT INTO investors (tenant_id, name, phone, email, dob, status, investor_category, date_of_demise)
-        VALUES (${tenant}::uuid, ${name}, '9800000000', 'c@example.com', ${dob}::date, ${status}, ${type}, ${demise}::date)`);
+        INSERT INTO investors (tenant_id, name, phone, email, dob, status, investor_category, date_of_demise, rm_id)
+        VALUES (${tenant}::uuid, ${name}, '9800000000', 'c@example.com', ${dob}::date, ${status}, ${type}, ${demise}::date,
+                ${name === "January Ten" ? rm : null}::uuid)`);
     }
   });
 
   afterAll(async () => {
     if (!withSystem) return;
-    for (const t of ["client_history", "investors"]) await q(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${tenant}::uuid`).catch(() => {});
+    for (const t of ["client_history", "investors", "users"]) await q(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${tenant}::uuid`).catch(() => {});
     await q(sql`DELETE FROM tenants WHERE id = ${tenant}::uuid`).catch(() => {});
   });
 
@@ -49,6 +53,7 @@ describe.skipIf(!TEST_DB)("birthday report — database", () => {
     const list = await load("2026-12-01", "2027-01-31");
     expect(list.rows.map((r) => r.name)).toEqual(["December Two", "December Thirty", "January Ten"]);
     expect(list.total).toBe(3);
+    expect(list.rows.map((r) => r.cfe)).toEqual([null, null, "Ravi Mehta"]);
     expect(list.rows[0]).toMatchObject({ mobile: "9800000000", email: null, dob: "2015-12-02" });
     // The days count, not only the months; a year or more is everyone.
     expect((await load("2026-12-03", "2027-01-09")).rows.map((r) => r.name)).toEqual(["December Thirty"]);

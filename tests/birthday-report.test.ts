@@ -16,7 +16,7 @@ import { birthdayAoa, birthdayXlsx, renderBirthdayPdf } from "@/lib/reports/birt
 const list: BirthdayList = {
   total: 1,
   show: { mobile: true, email: true, year: true },
-  rows: [{ id: "1", name: "Asha Shah", mobile: "9876543210", email: "asha@example.com", dob: "1980-01-05" }],
+  rows: [{ id: "1", name: "Asha Shah", mobile: "9876543210", email: "asha@example.com", dob: "1980-01-05", cfe: "Ravi Mehta" }],
 };
 const firm = { name: "Test Firm", arn: "1", logoUrl: null, primaryColor: null, secondaryColor: null };
 
@@ -60,16 +60,16 @@ describe("birthday report dates", () => {
 });
 
 describe("birthday report files", () => {
-  it("has the four columns", () => {
+  it("has the five columns", () => {
     expect(birthdayAoa(list)).toEqual([
-      ["Name", "Mobile", "Email", "Date of Birth"],
-      ["Asha Shah", "9876543210", "asha@example.com", "5 Jan 1980"],
+      ["Name", "Mobile", "Email", "Date of Birth", "CFE"],
+      ["Asha Shah", "9876543210", "asha@example.com", "5 Jan 1980", "Ravi Mehta"],
     ]);
   });
 
   it("leaves out what the licence hides", () => {
     const hidden = { ...list, show: { mobile: false, email: false, year: false } };
-    expect(birthdayAoa(hidden)).toEqual([["Name", "Birthday"], ["Asha Shah", "5 Jan"]]);
+    expect(birthdayAoa(hidden)).toEqual([["Name", "Birthday", "CFE"], ["Asha Shah", "5 Jan", "Ravi Mehta"]]);
   });
 
   it("keeps the mobile as text in Excel", () => {

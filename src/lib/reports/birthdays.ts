@@ -14,7 +14,8 @@ import { aliveClient } from "@/lib/metrics/scope";
 import { LIST_LIMIT, type ReportScope } from "./access";
 import { birthdayWindow, type BirthdayRange } from "./birthdays-core";
 
-export type BirthdayRow = { id: string; name: string; mobile: string | null; email: string | null; dob: string };
+/** `cfe`: the client's relationship manager, by the name this firm uses for the role. */
+export type BirthdayRow = { id: string; name: string; mobile: string | null; email: string | null; dob: string; cfe: string | null };
 export type BirthdayShow = { mobile: boolean; email: boolean; year: boolean };
 export type BirthdayList = { rows: BirthdayRow[]; total: number; show: BirthdayShow };
 
@@ -53,8 +54,10 @@ export async function loadBirthdays(
   const res = await tx.execute(sql`
     SELECT i.id, i.name, i.dob::text AS dob, i.email,
            COALESCE(NULLIF(btrim(i.phone), ''), NULLIF(btrim(i.whatsapp_phone), ''), NULLIF(btrim(i.alternate_phone), '')) AS mobile,
+           u.name AS cfe,
            COUNT(*) OVER () AS total
       FROM investors i
+      LEFT JOIN users u ON u.id = i.rm_id
      WHERE i.tenant_id = ${tenantId}::uuid
        AND ${aliveClient("i")}
        AND i.date_of_demise IS NULL
@@ -74,6 +77,7 @@ export async function loadBirthdays(
       id: String(r.id),
       name: String(r.name),
       dob: String(r.dob),
+      cfe: (r.cfe as string | null) ?? null,
       mobile: show.mobile ? ((r.mobile as string | null) ?? null) : null,
       email: show.email ? ((r.email as string | null) || null) : null,
     })),
