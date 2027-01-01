@@ -53,6 +53,7 @@ export default async function BirthdayReportPage({ searchParams }: { searchParam
     ...(show.mobile ? [{ key: "mobile", label: "Mobile" }] : []),
     ...(show.email ? [{ key: "email", label: "Email" }] : []),
     show.year ? { key: "dob", label: "Date of Birth", format: "date" as const } : { key: "birthday", label: "Birthday" },
+    { key: "cfe", label: "CFE" },
   ];
   // A hidden year never reaches the browser.
   const rows = list.rows.map(({ dob, ...r }) => (show.year ? { ...r, dob } : { ...r, birthday: showDob(dob, false) }));
