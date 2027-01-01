@@ -84,7 +84,7 @@ export async function PATCH(req: NextRequest) {
             if (inv.branchId !== session.branchId) {
               throw Object.assign(new Error("forbidden: client is in another branch"), { status: 403 });
             }
-          } else if (inv.rmId !== session.userId && !(await isInsuranceTeamClient(tx, session, inv.rmId))) {
+          } else if (inv.rmId !== session.userId && !(await isInsuranceTeamClient(tx, session, { id: recordId, rmId: inv.rmId }))) {
             throw Object.assign(new Error("forbidden: client is not assigned to you"), { status: 403 });
           }
         }

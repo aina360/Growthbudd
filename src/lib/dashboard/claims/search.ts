@@ -7,7 +7,7 @@
  */
 
 import { sql, type SQL } from "drizzle-orm";
-import { num, str, type ClaimScope, type Row, type Tx } from "./window";
+import { num, soldClaimSql, str, type ClaimScope, type Row, type Tx } from "./window";
 
 export type ClaimHit = { id: string; client: string; status: string; claimed: number; insurer: string | null; policyNumber: string | null; openedOn: string; matched: string };
 
@@ -41,7 +41,7 @@ export async function searchClaims(tx: Tx, tenantId: string, scope: ClaimScope, 
       LEFT JOIN users ru ON ru.id = i.rm_id
      WHERE c.tenant_id = ${tenantId}::uuid AND ${own}
        ${scope.kind === "branch" ? sql`AND COALESCE(i.branch_id, c.branch_id) = ${scope.branchId}::uuid` : sql``}
-       ${scope.kind === "self" ? sql`AND (i.rm_id = ${scope.userId}::uuid OR c.rm_id = ${scope.userId}::uuid)` : sql``}
+       ${scope.kind === "self" ? sql`AND (i.rm_id = ${scope.userId}::uuid OR c.rm_id = ${scope.userId}::uuid${soldClaimSql(scope, sql`c.id`)})` : sql``}
        AND (
          COALESCE(i.name, c.proposer_name) ILIKE ${like} OR c.proposer_name ILIKE ${like}
          OR COALESCE(c.policy_number, p.policy_number, '') ILIKE ${like}

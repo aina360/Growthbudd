@@ -27,7 +27,7 @@ export type Row = Record<string, unknown>;
  * was shared with who cannot see the claims register — the claims of their own
  * clients and the claims they own.
  */
-export type ClaimScope = { kind: "firm" } | { kind: "branch"; branchId: string } | { kind: "self"; userId: string };
+export type ClaimScope = { kind: "firm" } | { kind: "branch"; branchId: string } | { kind: "self"; userId: string; /** Claims on policies they sold count too (session.insuranceOwnBook). */ sold?: boolean };
 
 export type ClaimFilter = {
   line?: "personal" | "commercial";
@@ -117,13 +117,19 @@ export const monthBefore = (iso: string): string => {
   return `${py}-${String(pm).padStart(2, "0")}-${String(Math.min(day, last)).padStart(2, "0")}`;
 };
 
+/** For someone who sees only their own insurance work: claims on the policies they sold, as on the claims list. */
+export const soldClaimSql = (scope: ClaimScope, claimId: SQL): SQL =>
+  scope.kind === "self" && scope.sold
+    ? sql` OR EXISTS (SELECT 1 FROM insurance_claims sold_c JOIN insurance_policies sold_p ON sold_p.id = sold_c.policy_id WHERE sold_c.id::text = ${claimId}::text AND sold_p.sold_by_user_id = ${scope.userId}::uuid)`
+    : sql``;
+
 /** The recorded filters and the scope, against the claim set's columns (alias `x`). */
 export function recordedWhere(w: ClaimWindow, a = "x"): SQL {
   const c = (col: string) => sql.raw(`${a}.${col}`);
   const f = w.filter;
   const parts: SQL[] = [];
   if (w.scope.kind === "branch") parts.push(sql`${c("branch_id")} = ${w.scope.branchId}`);
-  if (w.scope.kind === "self") parts.push(sql`(${c("client_rm_id")} = ${w.scope.userId} OR ${c("owner_id")} = ${w.scope.userId})`);
+  if (w.scope.kind === "self") parts.push(sql`(${c("client_rm_id")} = ${w.scope.userId} OR ${c("owner_id")} = ${w.scope.userId}${soldClaimSql(w.scope, c("id"))})`);
   // A viewer on one line counts what their claims list shows: theirs, and a claim whose line nobody recorded.
   if (f.line && f.oneLine) parts.push(sql`EXISTS (SELECT 1 FROM insurance_claims own_c WHERE own_c.id::text = ${c("id")}::text AND ${ownClaimSql({ insuranceLine: f.line }, "own_c", w.tenantId)})`);
   else if (f.line) parts.push(sql`${c("policy_type")} IN (${inList(typesOfLine(f.line))})`);
