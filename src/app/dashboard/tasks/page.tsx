@@ -50,7 +50,7 @@ import { SheetFill, SheetPage } from "@/components/sheet/SheetPage";
 import { SHEET_PAGE_SIZE, canUseSheet, sheetPageKey, taskSheet } from "@/lib/sheet/page-data";
 import { indiaToday } from "@/lib/sheet/core";
 import { TASK_LIST_STATUS_FLAG, TASK_SHEET_FLAG } from "@/lib/tasks/status-choices";
-import { TASK_WORK_STATUS_FLAG } from "@/lib/tasks/work-status";
+import { workScopeOf } from "@/lib/tasks/status-choices";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions, legacyFilterHref } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
@@ -432,7 +432,7 @@ export default async function TasksPage({
   // A Status box on each row of the list — a firm switch; the save keeps its own rules.
   const statusInList = statusColumn
     ? {
-        workStatus: tenantFlags[TASK_WORK_STATUS_FLAG] === true,
+        workStatus: workScopeOf(tenantFlags),
         canEdit: can(session.roles, "task.edit.all", session.permissions) || can(session.roles, "task.edit.assigned", session.permissions),
         canEditAll: can(session.roles, "task.edit.all", session.permissions),
       }

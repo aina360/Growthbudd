@@ -12,7 +12,7 @@ import { useToast } from "@/components/ui/Toast";
 import { Avatar } from "@/components/ui/Avatar";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { promptDialog } from "@/components/ui/ConfirmProvider";
-import { statusBody, statusBoxOf } from "@/lib/tasks/status-choices";
+import { statusBody, statusBoxOf, type WorkScope } from "@/lib/tasks/status-choices";
 import { workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
 import { collaboratorsOf } from "@/lib/tasks/collaborators";
 import { taskChecklist, type Task } from "@/db/schema";
@@ -120,7 +120,7 @@ interface TaskListProps {
   /** Search + filter + sort + view controls, rendered in the table header. */
   toolbar?: ReactNode;
   /** A Status box on every row — a firm switch (lib/tasks/status-choices). */
-  statusInList?: { workStatus: boolean; canEdit: boolean; canEditAll: boolean } | null;
+  statusInList?: { workStatus: WorkScope; canEdit: boolean; canEditAll: boolean } | null;
 }
 
 export function TaskList({ initialRows, currentUserId, canManageAll = false, initialOpenTaskId, total = 0, toolbar, showPan = false, statusInList = null, columns, extraLabels = {}, extraValues = {} }: TaskListProps) {
@@ -355,7 +355,7 @@ export function TaskList({ initialRows, currentUserId, canManageAll = false, ini
     }
     setSavingStatus(task.id);
     try {
-      const body = statusBody(value, reason);
+      const body = statusBody(value, reason, statusInList ? statusBoxOf(task, statusInList.workStatus).value : undefined);
       const res = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },

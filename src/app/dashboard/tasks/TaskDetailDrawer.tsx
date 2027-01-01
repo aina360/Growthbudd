@@ -29,8 +29,9 @@ import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { CollaboratorNames } from "@/components/tasks/CollaboratorNames";
 import { MAX_COLLABORATORS, cleanCollaborators, collaboratorsOf, worksOnTask } from "@/lib/tasks/collaborators";
 import {
-  TASK_WORK_STATUS_FLAG, WORK_STATUSES, isFinancialTask, workStatusNeedsReason, workStatusOf,
+  WORK_STATUSES, isFinancialTask, workStatusNeedsReason,
 } from "@/lib/tasks/work-status";
+import { statusBody, statusBoxOf, workScopeOf, type WorkScope } from "@/lib/tasks/status-choices";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
 import { OWN_STEP_FLAG, isStepOnly } from "@/lib/tasks/own-step";
 import { useFirmFlag } from "@/components/common/FirmFlags";
@@ -109,20 +110,20 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const [requestsOpen, setRequestsOpen] = useState(false);
   const [description, setDescription] = useState(task.description ?? "");
   const [status, setStatus] = useState(task.status);
-  // A Financial task's work step replaces the Status box (flag taskFinancialWorkStatus).
-  const [workStatusOn, setWorkStatusOn] = useState(false);
+  // The firm's work steps in the Status box (lib/tasks/status-choices).
+  const [workScope, setWorkScope] = useState<WorkScope>("none");
   // Task owner — who the task is from (flag taskOwnerPicker): its creator.
   const [ownerOn, setOwnerOn] = useState(false);
   const [ownerId, setOwnerId] = useState(task.createdById ?? "");
   const enteredById = (task.meta as Record<string, unknown> | null)?.enteredById;
   const mayChangeOwner = mayChangeWorkers || enteredById === currentUserId;
-  const usesWorkStatus = workStatusOn && isFinancialTask(task);
-  const [step, setStep] = useState<string>(() => workStatusOf(task));
+  const usesWorkStatus = workScope === "all" || (workScope === "financial" && isFinancialTask(task));
+  const [step, setStep] = useState<string>(task.status);
   const [stepReason, setStepReason] = useState<string>(() => String((task.meta as Record<string, unknown> | null)?.workStatusReason ?? ""));
   useEffect(() => {
     fetch("/api/me").then((r) => (r.ok ? r.json() : null))
       .then((j) => {
-        setWorkStatusOn(j?.license?.featureFlags?.[TASK_WORK_STATUS_FLAG] === true);
+        setWorkScope(workScopeOf(j?.license?.featureFlags));
         setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
       })
       .catch(() => {});
@@ -273,10 +274,10 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const tm = (task.meta ?? {}) as Record<string, unknown>;
   const savedStepKey = `${tm.workStatus ?? ""}|${tm.workStatusReason ?? ""}|${tm.zohoStatus ?? ""}`;
   useEffect(() => {
-    setStep(workStatusOf({ status, meta: task.meta }));
+    setStep(statusBoxOf({ status, type: task.type, meta: task.meta }, workScope).value);
     setStepReason(String(tm.workStatusReason ?? ""));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, task.id, savedStepKey]);
+  }, [status, task.id, savedStepKey, workScope]);
 
   useEffect(() => {
     setTitle(task.title);
@@ -313,9 +314,9 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
       return;
     }
     // The work step: sent only when it (or its reason) changed; it sets the status.
-    const savedStep = workStatusOf(task);
+    const savedStep = statusBoxOf(task, workScope).value;
     const savedReason = String((task.meta as Record<string, unknown> | null)?.workStatusReason ?? "");
-    const stepChanged = usesWorkStatus && step !== "completed"
+    const stepChanged = usesWorkStatus
       && (step !== savedStep || (workStatusNeedsReason(step) && stepReason.trim() !== savedReason));
     if (stepChanged && workStatusNeedsReason(step) && !stepReason.trim()) {
       setErr("Give the reason for this status.");
@@ -361,8 +362,7 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
       };
       if (stepChanged) {
         delete payload.status;
-        payload.workStatus = step;
-        if (workStatusNeedsReason(step)) payload.workStatusReason = stepReason.trim();
+        Object.assign(payload, statusBody(step, stepReason, savedStep));
       }
       // Only send the reminder when the user changed it (avoids re-arming).
       if (reminderDirty) payload.remindAt = computeRemindAt();
@@ -607,8 +607,8 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
                   size="sm"
                   className="w-full"
                 >
-                  {step === "completed" && <option value="completed">Completed</option>}
-                  {WORK_STATUSES.map((w) => <option key={w.key} value={w.key}>{w.label}</option>)}
+                  {statusBoxOf({ status, type: task.type, meta: task.meta }, workScope).options
+                    .map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </SelectField>
               ) : (
               <SelectField id={`${uid}-status`}

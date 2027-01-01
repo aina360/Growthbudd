@@ -41,6 +41,7 @@ import { lineProblem } from "@/lib/tasks/request-lines";
 import { bookingKeyOf, rebookBusinessFromLines } from "@/lib/tasks/book-business";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { TASK_WORK_STATUS_FLAG, WORK_STATUS_KEYS, isFinancialTask, statusForWorkStatus, workStatusLabel, workStatusNeedsReason } from "@/lib/tasks/work-status";
+import { workScopeOf } from "@/lib/tasks/status-choices";
 import { formatDate } from "@/lib/format";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
 import { resolveTaskOwner } from "@/lib/tasks/owner-server";
@@ -137,7 +138,7 @@ const Patch = z.object({
   rowStatus: RowStatus.optional(),
   /** A Financial task's work step (flag taskFinancialWorkStatus) — lib/tasks/work-status.
    *  Sets the task's status from the step; three steps need a reason. */
-  workStatus: z.enum(WORK_STATUS_KEYS).optional(),
+  workStatus: z.enum(WORK_STATUS_KEYS).nullable().optional(), // null = a plain status picked where a step showed
   workStatusReason: z.string().trim().max(2000).optional(),
   /** Who the task is from — its created_by_id (flag taskOwnerPicker; lib/tasks/owner). */
   ownerId: z.string().uuid().optional(),
@@ -256,7 +257,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       for (const item of checklist ?? []) if (item.assigneeId) await assertMobileAssignee(tx, session, item.assigneeId);
       // meta is read, changed and written whole: two saves of it at once take turns,
       // so ticking a sub-task never writes back the requests as they were.
-      if (requestEdit || rowStatus || checklist !== undefined || workStatus || expected) await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
+      if (requestEdit || rowStatus || checklist !== undefined || workStatus !== undefined || expected) await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${id}::uuid AND tenant_id = ${session.tenantId}::uuid FOR UPDATE`);
       const before = (await tx
         .select()
         .from(tasks)
@@ -271,8 +272,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // edit.all reaches only tasks whose client / lead is in scope.
       if (!(await taskInScope(tx, session, id))) return null;
       if (expected) {
-        const workOn = (await loadTenantLicense(session.tenantId)).featureFlags?.[TASK_WORK_STATUS_FLAG] === true;
-        const clash = await findTaskSheetClash(tx, { tenantId: session.tenantId, taskId: id, now: taskCells(before, workOn), expected });
+        const scope = workScopeOf((await loadTenantLicense(session.tenantId)).featureFlags);
+        const clash = await findTaskSheetClash(tx, { tenantId: session.tenantId, taskId: id, now: taskCells(before, scope), expected });
         if (clash) return { clash };
       }
       // A moved due date re-arms the overdue alert (as the bulk reschedule does),
@@ -371,10 +372,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         const booked = !!(m.businessEntryId || (m.businessEntryIds as unknown[] | undefined)?.length || m.businessEntryDropped);
         if (booked && bookingKeyOf(row) && (txnStatusOf(row) === "rejected") !== (rowStatus.status === "rejected")) await follow(held, lines);
       }
-      // The work step: only on a Financial task. The reason is kept on the task
-      // and logged at the top of the remarks (which Zoho receives as Reason).
+      // The work step: on a Financial task, or on any task where the firm has it so.
+      // The reason is kept on the task and logged at the top of the remarks (which
+      // Zoho receives as Reason).
       if (workStatus) {
-        if (!isFinancialTask(before)) throw Object.assign(new Error("Work status is only for Financial tasks."), { status: 400 });
+        if (!isFinancialTask(before)
+            && (workStatus === "rejected" || workScopeOf((await loadTenantLicense(session.tenantId)).featureFlags) !== "all")) {
+          throw Object.assign(new Error("Work status is only for Financial tasks."), { status: 400 });
+        }
         const reason = workStatusNeedsReason(workStatus) ? workStatusReason! : null;
         const meta: Record<string, unknown> = { ...((patch.meta ?? before.meta) as Record<string, unknown> ?? {}), workStatus };
         if (reason) meta.workStatusReason = reason;
@@ -385,6 +390,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           const log = patch.remarks ?? before.remarks ?? "";
           patch.remarks = log ? `${entry}\n\n${log}` : entry;
         }
+      }
+      // A plain status picked where a step showed: the step comes off.
+      if (workStatus === null && !isFinancialTask(before)) {
+        const meta: Record<string, unknown> = { ...((patch.meta ?? before.meta) as Record<string, unknown> ?? {}), workStatus: "" };
+        delete meta.workStatusReason;
+        patch.meta = meta;
       }
       // The task owner (who it is from): changed by a manager, the owner, the
       // assignee, or whoever entered it on the owner's behalf.

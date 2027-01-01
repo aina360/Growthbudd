@@ -2047,6 +2047,14 @@ We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for 
   bulk write: each row is the task's own PATCH, with `expected` compared under the row lock (409 `conflict`).
 - Columns, cells and the body are `lib/sheet/tasks.ts`. A date-only due shows no time and stays date-only.
 
+## Tasks — the work statuses on every task (one firm only)
+
+We Care, 2027-01-01. Firm switch `taskAllWorkStatus` (on for ARN-249212 by migration 0482; needs `taskFinancialWorkStatus`): the
+Status box of a task that is not Financial offers Started, In Process, Link Sent, Link Approved, Link Not Approved and Not Solved
+beside its plain statuses (not Rejected). `statusBoxOf` (`lib/tasks/status-choices.ts`) is the one list for the task page, the Tasks
+list and Sheet view. On such a task a step shows only while the task's status is the step's own (`stepShown`); a plain status picked
+over a step is sent with `workStatus: null`. Zoho write-back sends what the box shows. Web only.
+
 ## Team Chat
 
 The people of one firm write to each other, one to one or in groups, and send
@@ -2918,7 +2926,7 @@ and manual add / edit take only such schemes. No row is deleted; holdings, trans
 matching are not filtered. A new reader of `scheme_master` must apply it. Because every picker is filtered, a
 "switch from" or redemption of a Direct / IDCW holding cannot pick that scheme.
 
-**Direct plans left out** (2026-12-11, Ahpal; 2026-12-18, Akshar Invest, migration 0384, ARN-110756): the lighter twin, switch `hideDirectSchemes` (migration 0343, ARN-320014): only Direct plans
+**Direct plans left out** (2026-12-11, Ahpal; 2026-12-18, Akshar Invest, migration 0384, ARN-110756; 2027-01-01, We Care, migration 0484, ARN-249212): the lighter twin, switch `hideDirectSchemes` (migration 0343, ARN-320014): only Direct plans
 go (IDCW and ETFs stay). Both rules are applied through `schemeRules(session)` + `schemeRulesMasterSql` / `schemeRulesNameSql` /
 `schemeRulesRefusal`; a new reader of `scheme_master` uses those, not the Regular-Growth functions alone.
 

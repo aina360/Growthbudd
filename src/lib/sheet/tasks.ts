@@ -8,7 +8,7 @@
  * Plain module (no DB, no React).
  */
 import { fromIstInput, toIstInput } from "@/lib/dates/ist-input";
-import { PLAIN_STATUSES, statusBody, statusBoxOf } from "@/lib/tasks/status-choices";
+import { PLAIN_STATUSES, statusBody, statusBoxOf, type WorkScope } from "@/lib/tasks/status-choices";
 import { WORK_STATUSES } from "@/lib/tasks/work-status";
 import type { SheetRequest } from "./cells";
 import { personOptions, withHeld, type SheetPerson } from "./columns";
@@ -30,13 +30,13 @@ function dueCells(v: Date | string | null | undefined): { dueDate: string; dueTi
   return { dueDate: ist.slice(0, 10), dueTime: ist.slice(11, 16) };
 }
 
-/** The cells a person can change. `workStatusOn` is the firm's work steps on Financial tasks. */
-export function taskCells(t: TaskLike, workStatusOn: boolean): Record<string, string> {
+/** The cells a person can change. `scope` is which tasks have the firm's work steps. */
+export function taskCells(t: TaskLike, scope: WorkScope): Record<string, string> {
   const meta = (t.meta ?? {}) as Record<string, unknown>;
   return {
     name: text(t.title),
-    status: statusBoxOf(t, workStatusOn).value,
-    reason: workStatusOn ? text(meta.workStatusReason) : "",
+    status: statusBoxOf(t, scope).value,
+    reason: scope === "none" ? "" : text(meta.workStatusReason),
     priority: text(t.priority),
     ...dueCells(t.dueAt),
     assigneeId: text(t.assigneeId),
@@ -108,7 +108,7 @@ export function taskRequests(
   if ("name" in to) body.title = to.name;
   for (const k of ["priority", "assigneeId", "description"] as const) if (k in to) body[k] = to[k];
   if ("status" in to || "reason" in to) {
-    Object.assign(body, statusBody(cells.status, cells.reason));
+    Object.assign(body, statusBody(cells.status, cells.reason, was.status));
     seen.add("status").add("reason");
   }
   if ("dueDate" in to || "dueTime" in to) {
