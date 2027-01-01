@@ -34,7 +34,7 @@ import {
 import { statusBody, statusBoxOf, workScopeOf, type WorkScope } from "@/lib/tasks/status-choices";
 import { TASK_OWNER_FLAG } from "@/lib/tasks/owner";
 import { OWN_STEP_FLAG, isStepOnly } from "@/lib/tasks/own-step";
-import { useFirmFlag } from "@/components/common/FirmFlags";
+import { useFirmFlag, useFirmFlags } from "@/components/common/FirmFlags";
 import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
 import { TASK_ASSIGN_TO_FLAG, TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
 import { YourSubTask } from "./YourSubTask";
@@ -111,23 +111,16 @@ export function TaskDetailDrawer({ task, currentUserId, canManageAll = false, on
   const [description, setDescription] = useState(task.description ?? "");
   const [status, setStatus] = useState(task.status);
   // The firm's work steps in the Status box (lib/tasks/status-choices).
-  const [workScope, setWorkScope] = useState<WorkScope>("none");
+  const firmFlags = useFirmFlags();
+  const workScope: WorkScope = workScopeOf(firmFlags);
   // Task owner — who the task is from (flag taskOwnerPicker): its creator.
-  const [ownerOn, setOwnerOn] = useState(false);
+  const ownerOn = firmFlags[TASK_OWNER_FLAG] === true;
   const [ownerId, setOwnerId] = useState(task.createdById ?? "");
   const enteredById = (task.meta as Record<string, unknown> | null)?.enteredById;
   const mayChangeOwner = mayChangeWorkers || enteredById === currentUserId;
   const usesWorkStatus = workScope === "all" || (workScope === "financial" && isFinancialTask(task));
   const [step, setStep] = useState<string>(task.status);
   const [stepReason, setStepReason] = useState<string>(() => String((task.meta as Record<string, unknown> | null)?.workStatusReason ?? ""));
-  useEffect(() => {
-    fetch("/api/me").then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        setWorkScope(workScopeOf(j?.license?.featureFlags));
-        setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
-      })
-      .catch(() => {});
-  }, []);
   const [priority, setPriority] = useState(task.priority);
   const [assigneeId, setAssigneeId] = useState(task.assigneeId ?? "");
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>(() => collaboratorsOf(task));

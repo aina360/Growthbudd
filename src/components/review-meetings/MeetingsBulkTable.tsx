@@ -219,6 +219,8 @@ export function MeetingsBulkTable({
   const actions = actionsFor(rmOptions);
   const [upcomingOpen, setUpcomingOpen] = useState(false); // collapsed by default
 
+  const rmColumn: BulkColumn<Row> = { key: "rm", colKey: "rm", header: "RM", tdClass: "py-3 text-xs", render: (m) => m.rm_name ?? "" };
+
   const upcomingDefs: BulkColumn<Row>[] = [
     {
       key: "date", colKey: "date", header: "Date", tdClass: "px-4 py-3 whitespace-nowrap",
@@ -256,7 +258,7 @@ export function MeetingsBulkTable({
         ),
     },
     { key: "mode", colKey: "mode", header: "Mode", tdClass: "py-3", render: (m) => <span className={`chip ${MODE_TONE[m.meeting_mode] ?? ""}`}>{MODE_LABEL[m.meeting_mode] ?? m.meeting_mode}</span> },
-    { key: "rm", colKey: "rm", header: "RM", tdClass: "py-3 text-xs", render: (m) => m.rm_name ?? "" },
+    rmColumn,
     { key: "status", colKey: "status", header: "Status", thClass: "text-left py-2 font-medium", tdClass: "py-3", render: (m) => <span className={`chip capitalize ${STATUS_TONE[m.status] ?? ""}`}>{String(m.status).replace(/_/g, " ")}</span> },
   ];
 
@@ -284,6 +286,7 @@ export function MeetingsBulkTable({
           TYPE_LABEL[m.meeting_type] ?? m.meeting_type
         ),
     },
+    rmColumn,
     { key: "status", colKey: "status", header: "Status", tdClass: "py-3", render: (m) => <span className={`chip capitalize ${STATUS_TONE[m.status] ?? ""}`}>{String(m.status).replace(/_/g, " ")}</span> },
     {
       key: "actions", colKey: "actions", header: "Action items", thClass: "text-right py-2 font-medium", tdClass: "py-3 text-right tabular-nums",
