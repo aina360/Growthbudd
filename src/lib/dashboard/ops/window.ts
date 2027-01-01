@@ -176,6 +176,8 @@ export const OPS_TYPES = [
   "mandate", "systematic_cancel", "minor_to_major", "transmission", "fatca_pan_update", "signature_update", "arn_change", "pledge",
   // A firm's own non-financial list (ownServiceList).
   ...REQUEST_TYPES.filter((r) => r.own && r.category === "non_financial").map((r) => r.key),
+  // The Equity Team's requests (equityTasks).
+  ...REQUEST_TYPES.filter((r) => r.category === "equity").map((r) => r.key), "multi_equity",
   // A request table of several non-financial / insurance requests (lib/tasks/request-lines).
   "multi_service",
   // Insurance requests (firms with the insuranceTasks flag) — the insurance back office's queue.
@@ -203,6 +205,7 @@ const titleIs = (pattern: string): SQL => sql`t.title ~* ${pattern}`;
 const OWN_MANDATES = ["nf_emandate_mfu", "nf_emandate_nse", "nf_physical_mandate", "nf_swapp_mandate"];
 const OWN_KYC = ["nf_kyc_kra", "nf_physical_kyc", "nf_video_kyc", "nf_ucc_iin"];
 const OWN_SERVICES = REQUEST_TYPES.filter((r) => r.own && r.category === "non_financial" && !OWN_MANDATES.includes(r.key) && !OWN_KYC.includes(r.key)).map((r) => r.key);
+const EQUITY_KEYS = REQUEST_TYPES.filter((r) => r.category === "equity").map((r) => r.key);
 const ownKeys = (keys: string[]) => sql.raw(keys.map((k) => `'${k}'`).join(", "));
 
 /**
@@ -242,7 +245,8 @@ export const KIND_SQL: SQL = sql`CASE
   WHEN t.type = 'fn_daily_sip' THEN 'sip_registration'
   WHEN t.type = 'fn_sip_pause' THEN 'sip_stop'
   WHEN t.type IN ('fn_sif', 'fn_sif_redemption') THEN 'sif'
-  WHEN t.type IN ('multi_financial', 'multi_service') THEN 'other'
+  WHEN t.type IN ('multi_financial', 'multi_service', 'multi_equity') THEN 'other'
+  WHEN t.type IN (${ownKeys(EQUITY_KEYS)}) THEN 'service'
   WHEN ${titleIs("additional purchase")} THEN 'additional_purchase'
   WHEN ${titleIs("\\mnfo\\M|lumpsum|one-time purchase|\\mpurchase\\M")} THEN 'purchase'
   WHEN ${titleIs("redemption|\\mredeem")} THEN 'redemption'

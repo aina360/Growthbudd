@@ -13,6 +13,8 @@ export type QuotationRow = {
   client: string; policy: string; nature: RfqNature | null; sumInsured: number | null;
   status: "open" | "won" | "lost"; stage: string; stageName: string; lostReason: string | null; later: boolean;
   ownerId: string | null; ownerName: string | null;
+  /** The client's own relationship manager. */
+  rmId?: string | null; rmName?: string | null;
   sharedOn: string | null; validTill: string | null; closedOn: string | null; policyNumber: string | null;
   options: QuotationOption[];
   chosen: { insurer: string; premium: number | null } | null;
@@ -60,7 +62,7 @@ export function quotationTiles(rows: readonly QuotationRow[], today: string) {
   };
 }
 
-export type QuotationFilters = { q?: string; stage?: string[]; type?: string[]; nature?: string[]; owner?: string[]; valid?: string; closed?: string; status?: string; waits?: string[] };
+export type QuotationFilters = { q?: string; stage?: string[]; type?: string[]; nature?: string[]; owner?: string[]; rm?: string[]; valid?: string; closed?: string; status?: string; waits?: string[] };
 
 export function filterQuotations(rows: readonly QuotationRow[], f: QuotationFilters, today: string): QuotationRow[] {
   const q = f.q?.trim().toLowerCase();
@@ -74,6 +76,7 @@ export function filterQuotations(rows: readonly QuotationRow[], f: QuotationFilt
     && (!f.type?.length || f.type.includes(r.policy))
     && (!f.nature?.length || (r.nature != null && f.nature.includes(r.nature)))
     && (!f.owner?.length || (r.ownerId != null && f.owner.includes(r.ownerId)))
+    && (!f.rm?.length || (r.rmId != null && f.rm.includes(r.rmId)))
     && (!f.waits?.length || (r.next?.step != null && f.waits.includes(r.next.step)))
     && (f.valid !== "soon" || endsSoon(r, today))
     && (f.closed !== "month" || (r.status !== "open" && thisMonth(r, today))));

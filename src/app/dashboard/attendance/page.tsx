@@ -14,6 +14,8 @@ import { ExportButton } from "@/components/export/ExportButton";
 import { DailyReportButton } from "@/components/tasks/DailyReportButton";
 import { canDownloadAttendanceReport } from "@/lib/attendance/daily-report/access";
 import { indiaDay, previousDay } from "@/lib/tasks/daily-report/core";
+import { ATTENDANCE_LOCATION_FLAG, mapLink } from "@/lib/attendance/place";
+import { loadTenantLicense } from "@/lib/auth/license";
 import { rowsPerPage } from "@/lib/list-rows/server";
 import { RowsPerPage } from "@/components/common/RowsPerPage";
 import { ROW_CHOICES } from "@/lib/list-rows/core";
@@ -41,6 +43,7 @@ export default async function AttendancePage({
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   const todayOnly = sp.today === "1";
   const canManage = session.roles.some((r) => ["owner", "branch_head"].includes(r));
+  const showPlaces = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[ATTENDANCE_LOCATION_FLAG] === true;
   const showDailyReport = await canDownloadAttendanceReport(session);
   const page = Math.max(1, Number(sp.page) || 1);
   const offset = (page - 1) * PAGE_SIZE;
@@ -69,7 +72,7 @@ export default async function AttendancePage({
 
     const rowsRes = await tx.execute(sql`
       SELECT a.id, a.employee_user_id, a.attendance_date, a.status, a.clock_in_at, a.clock_out_at,
-             a.total_minutes, a.note, a.source, u.name AS employee_name, u.avatar_url AS employee_avatar_url
+             a.total_minutes, a.note, a.source, a.clock_in_lat, a.clock_in_lng, a.clock_out_lat, a.clock_out_lng, u.name AS employee_name, u.avatar_url AS employee_avatar_url
       FROM attendance a LEFT JOIN users u ON u.id = a.employee_user_id
       ${whereSql}
       ORDER BY a.attendance_date DESC, u.name ASC
@@ -82,8 +85,14 @@ export default async function AttendancePage({
     const rows = (rowsRes.rows as any[]).map((r) => {
       const f = computeAttendanceFlags(String(r.attendance_date), r.clock_in_at, r.clock_out_at, policy);
       const day = String(r.attendance_date).slice(0, 10);
+      // Where someone was is for managers and the person themself.
+      const place = showPlaces && (canManage || r.employee_user_id === session.userId);
+      const { clock_in_lat, clock_in_lng, clock_out_lat, clock_out_lng, ...row } = r;
       return {
-        ...r,
+        ...row,
+        in_map: place ? mapLink(clock_in_lat, clock_in_lng) : null,
+        out_map: place && r.clock_out_at ? mapLink(clock_out_lat, clock_out_lng) : null,
+        place,
         is_late: f.isLate,
         late_minutes: f.lateMinutes,
         is_early_out: f.isEarlyOut,
@@ -96,18 +105,19 @@ export default async function AttendancePage({
     const ids = rows.map((r) => r.id);
     const punchRows = ids.length
       ? ((await tx.execute(sql`
-          SELECT a.id AS attendance_id, p.kind, p.at
+          SELECT a.id AS attendance_id, p.kind, p.at, p.lat, p.lng
           FROM attendance a
           JOIN attendance_punches p ON p.tenant_id = a.tenant_id AND p.employee_user_id = a.employee_user_id
                                    AND p.attendance_date = a.attendance_date
           WHERE a.tenant_id = ${session.tenantId}::uuid AND a.id IN (${sql.join(ids.map((x) => sql`${x}::uuid`), sql`, `)})
           ORDER BY p.at
-        `)).rows as Array<{ attendance_id: string; kind: "in" | "out"; at: string }>)
+        `)).rows as Array<{ attendance_id: string; kind: "in" | "out"; at: string; lat: string | null; lng: string | null }>)
       : [];
-    const punchesOf = new Map<string, Array<{ kind: "in" | "out"; at: string }>>();
+    const punchesOf = new Map<string, Array<{ kind: "in" | "out"; at: string; map: string | null }>>();
+    const seesPlace = new Set(rows.filter((r) => r.place).map((r) => r.id));
     for (const pr of punchRows) {
       const list = punchesOf.get(pr.attendance_id) ?? [];
-      list.push({ kind: pr.kind, at: pr.at });
+      list.push({ kind: pr.kind, at: pr.at, map: seesPlace.has(pr.attendance_id) ? mapLink(pr.lat, pr.lng) : null });
       punchesOf.set(pr.attendance_id, list);
     }
     const rowsWithPunches = rows.map((r) => ({ ...r, punches: punchesOf.get(r.id) ?? [] }));

@@ -12,6 +12,7 @@
  */
 
 import {
+  boolean,
   date,
   index,
   integer,
@@ -182,6 +183,10 @@ export const reviewMeetings = pgTable(
     followUpTaskCreated: text("follow_up_task_created").default("false"),
     /** Reminder + post-meeting notification task ids (so we don't duplicate). */
     reminderTaskId: uuid("reminder_task_id"),
+    /** When it reminds, minutes before the start; null = once, 15 minutes before (lib/review-meetings/reminders, migration 0487). */
+    reminderMinutes: integer("reminder_minutes").array(),
+    /** The team members attending are reminded as well as the RM. */
+    remindAttendees: boolean("remind_attendees").notNull().default(false),
     notesReminderTaskId: uuid("notes_reminder_task_id"),
 
     ...timestamps,

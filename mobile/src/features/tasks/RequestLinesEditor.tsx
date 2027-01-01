@@ -40,7 +40,7 @@ export function RequestLinesEditor({ lines, members, category, onChange, transac
   const setLine = (i: number, patch: Partial<LineValues>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const amounts = lines.map((l) => lineNum(l.amount)).filter((n): n is number => n != null);
   const total = amounts.length ? amounts.reduce((s, n) => s + n, 0) : null;
-  const what = category === "financial" ? "transaction" : category === "insurance" ? "insurance request" : "service request";
+  const what = category === "financial" ? "transaction" : category === "insurance" ? "insurance request" : category === "equity" ? "equity request" : "service request";
 
   return (
     <View>

@@ -5,7 +5,7 @@ import { sql } from "drizzle-orm";
 import { isStepOnly, mergeOwnSteps, newlyDone, openStepsOf, withStatus } from "@/lib/tasks/own-step";
 import { withoutRequestSteps } from "@/lib/tasks/manual-sub-tasks";
 import { checklistForLines } from "@/lib/tasks/request-lines";
-import { MULTI_FINANCIAL, MULTI_SERVICE, REQUEST_TYPE_BY_KEY, categoryOfType } from "@/lib/tasks/request-types";
+import { MULTI_EQUITY, MULTI_FINANCIAL, MULTI_SERVICE, REQUEST_TYPE_BY_KEY, categoryOfType } from "@/lib/tasks/request-types";
 import { TASK_CATEGORY_NAME, taskCategorySql } from "@/lib/tasks/category-sql";
 import { misLines, misTables, monthName, monthRows, onTimePct, parseCategory, type MisRow } from "@/lib/reports/task-mis-core";
 import { taskCatalog } from "@/lib/filter/catalog";
@@ -73,7 +73,7 @@ function runCase(text: string, type: string): string {
 describe("Type of task", () => {
   it("reads the same in the database as on the New task form, for every request", () => {
     const text = taskCategorySql("t.type");
-    for (const type of [...Object.keys(REQUEST_TYPE_BY_KEY), "financial", "non_financial", MULTI_FINANCIAL, MULTI_SERVICE, "follow_up", "custom"]) {
+    for (const type of [...Object.keys(REQUEST_TYPE_BY_KEY), "financial", "non_financial", MULTI_FINANCIAL, MULTI_SERVICE, MULTI_EQUITY, "follow_up", "custom"]) {
       expect([type, runCase(text, type)]).toEqual([type, TASK_CATEGORY_NAME[categoryOfType(type)]]);
     }
   });

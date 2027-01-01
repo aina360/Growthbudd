@@ -60,7 +60,8 @@ import {
 import { seesWholeInsuranceBook } from "@/lib/dashboard/insurance/access";
 import { insuranceClientScopeSql } from "@/lib/insurance/register-access";
 import { eachPeriod, installmentOf } from "@/lib/insurance/premium";
-import { cleanIds, clientRecordWhere, hasClientFilter, listClientScope, uuidList } from "@/lib/metrics";
+import { uuidList } from "@/lib/metrics";
+import { registerExtra, registerExtraConds } from "@/lib/insurance/register-filter";
 import { staffLine, worksOnType } from "@/lib/insurance/staff-line";
 
 // The policy form's labels, commercial lines included (lib/insurance/book.ts).
@@ -132,8 +133,7 @@ export async function PolicyRegister({
   const oneList = license.featureFlags?.[INSURANCE_DESK_FLAG] === true && !segment;
   // Product names, the owner, totals and what is not renewing here (lib/insurance/policy-care).
   const care = license.featureFlags?.[POLICY_CARE_FLAG] === true;
-  const products = care ? (sp.prod ?? "").split(",").filter((v) => PRODUCTS.some((x) => x.label === v)) : [];
-  const keep = care && ["renews", "not_renewed", "not_with_us"].includes(sp.keep ?? "") ? sp.keep! : null;
+  const extra = registerExtra(sp, care), { products, keep } = extra;
   // The side the rows are on: the page's own, or the chip chosen on the one list.
   const side = segment ?? (oneList ? parseSegment(sp.segment) : null);
   // Policies carry nominee PII, client PAN, premium + commission — require the
@@ -178,20 +178,13 @@ export async function PolicyRegister({
     dueFrom: ISO.test(sp.due_from ?? "") ? sp.due_from! : null,
     dueTo: ISO.test(sp.due_to ?? "") ? sp.due_to! : null,
     gap: sp.gap && GAP_LABEL[sp.gap] ? sp.gap : null,
-    // The Insurance dashboard's client type, lead source, industry and loss reason (its polWhere).
-    ctype: ["corporate", "individual", "family", "head", "member"].includes(sp.ctype ?? "") ? sp.ctype! : null,
-    source: (sp.lsrc ?? "").trim().slice(0, 80) || null,
-    industry: (sp.ind ?? "").trim().slice(0, 120) || null,
-    loss: (sp.loss ?? "").trim().slice(0, 200) || null,
+    ctype: extra.ctype, source: extra.source, industry: extra.industry, loss: extra.loss,
   };
   const ccActive = !!(cc.line || cc.groups.length || cc.nature || cc.branch.length || cc.owner.length || cc.insurer || cc.cats.length || cc.mf
     || cc.bookedFrom || cc.bookedTo || cc.dueFrom || cc.dueTo || cc.gap || cc.ctype || cc.source || cc.industry || cc.loss);
   // A line alone is already said by its chip on the one list.
   const ccOnlyLine = !!cc.line && !(cc.groups.length || cc.nature || cc.branch.length || cc.owner.length || cc.insurer || cc.cats.length || cc.mf
     || cc.bookedFrom || cc.bookedTo || cc.dueFrom || cc.dueTo || cc.gap || cc.ctype || cc.source || cc.industry || cc.loss);
-  // The Owner Dashboard's client filters, on the policy's client. `segment`
-  // is Life / General here, so segment and category have names of their own.
-  const clientScope = listClientScope(session.tenantId, sp, { rm: "crm", branch: "cbranch", segment: "cseg", category: "ccat" });
   const freqFilter = (sp.frequency ?? "").split(",").filter(Boolean);
   // Ranges from the Filters panel: maturity date, sum assured, annual premium (₹).
   const maturityFrom = ISO.test(sp.maturity_from ?? "") ? sp.maturity_from! : null;
@@ -226,8 +219,7 @@ export async function PolicyRegister({
             ? sql``
             : sql` AND (sold_by_user_id = ${session.userId}::uuid OR investor_id IN (SELECT id FROM investors WHERE rm_id = ${session.userId}::uuid))`
         } AND ${bareClientScope} AND ${segmentTypeSql(sql`policy_type`, segment)}`;
-    // One client's policies (the client page's Related List links here). Only narrows.
-    if (sp.investor && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sp.investor)) filters.push(sql`p.investor_id = ${sp.investor}::uuid`);
+    filters.push(...registerExtraConds(sp, session.tenantId, care));
     if (q) {
       filters.push(
         sql`(p.policy_number ILIKE ${`%${q}%`} OR p.plan_name ILIKE ${`%${q}%`} OR p.insurer ILIKE ${`%${q}%`} OR i.name ILIKE ${`%${q}%`}
@@ -244,15 +236,6 @@ export async function PolicyRegister({
         sql`p.status IN (${sql.join(statusFilter.map((v) => sql`${v}`), sql`, `)})`
       );
     }
-    if (products.length) {
-      const names = products.map((v) => v.toLowerCase());
-      // A policy with no name of its own goes by its type's.
-      const types = [...new Set(PRODUCTS.map((x) => x.type))].filter((t) => products.includes(productOf(t, null)));
-      filters.push(sql`(lower(btrim(p.details->>'product')) IN (${inList(names)})${types.length ? sql` OR (NULLIF(btrim(p.details->>'product'), '') IS NULL AND p.policy_type IN (${inList(types)}))` : sql``})`);
-    }
-    if (keep === "renews") filters.push(sql`p.renews_here`);
-    if (keep === "not_renewed") filters.push(sql`p.renewal_outcome IS NOT NULL`);
-    if (keep === "not_with_us") filters.push(sql`lower(btrim(p.details->>'withUs')) IN ('no', 'false')`);
     if (freqFilter.length) {
       filters.push(
         sql`p.premium_frequency IN (${sql.join(freqFilter.map((v) => sql`${v}`), sql`, `)})`
@@ -271,7 +254,6 @@ export async function PolicyRegister({
     if (sa.max != null) filters.push(sql`p.sum_assured::numeric < ${sa.max}`);
     if (prem.min != null) filters.push(sql`p.annual_premium::numeric >= ${prem.min}`);
     if (prem.max != null) filters.push(sql`p.annual_premium::numeric < ${prem.max}`);
-    if (hasClientFilter(clientScope) || sp.crm || sp.cbranch) filters.push(sql`i.id IS NOT NULL AND ${clientRecordWhere(clientScope, "i")}`);
     if (ccActive) {
       filters.push(sql`i.deleted_at IS NULL`);
       if (cc.line) filters.push(sql`p.policy_type IN (${inList(typesOfLine(cc.line))})`);
@@ -288,19 +270,6 @@ export async function PolicyRegister({
         filters.push(sql`(${letters.length ? sql`upper(btrim(COALESCE(i.client_category, ''))) IN (${inList(letters)})` : sql`FALSE`}
                          ${cc.cats.includes("none") ? sql`OR COALESCE(btrim(i.client_category), '') = ''` : sql``})`);
       }
-      if (cc.ctype) {
-        const corporate = sql`i.investor_category IN ('corporate', 'company', 'llp', 'partnership', 'aop_boi')`;
-        const head = sql`i.id IN (SELECT f.primary_investor_id FROM families f WHERE f.tenant_id = ${session.tenantId}::uuid AND f.primary_investor_id IS NOT NULL)`;
-        const kind = sql`CASE WHEN ${corporate} THEN 'corporate' WHEN ${head} THEN 'head' WHEN i.family_id IS NOT NULL THEN 'member' ELSE 'individual' END`;
-        filters.push(cc.ctype === "family" ? sql`${kind} IN ('head', 'member')` : sql`${kind} = ${cc.ctype}`);
-      }
-      if (cc.source) {
-        const src = sql`(SELECT l.source FROM leads l WHERE l.tenant_id = ${session.tenantId}::uuid AND l.converted_investor_id = i.id
-                          ORDER BY l.converted_at DESC NULLS LAST LIMIT 1)`;
-        filters.push(cc.source === "none" ? sql`${src} IS NULL` : sql`${src} = ${cc.source}`);
-      }
-      if (cc.industry) filters.push(cc.industry === "none" ? sql`NULLIF(btrim(i.occupation), '') IS NULL` : sql`lower(btrim(i.occupation)) = ${cc.industry.toLowerCase()}`);
-      if (cc.loss) filters.push(cc.loss === "none" ? sql`NULLIF(btrim(p.lapse_reason), '') IS NULL` : sql`lower(btrim(p.lapse_reason)) = ${cc.loss.toLowerCase()}`);
       if (cc.mf === "yes") filters.push(sql`COALESCE(i.aum, 0)::numeric > 0`);
       if (cc.mf === "no") filters.push(sql`COALESCE(i.aum, 0)::numeric = 0`);
       if (cc.bookedFrom) filters.push(sql`${bookedOnSql("p")} >= ${cc.bookedFrom}::date`);

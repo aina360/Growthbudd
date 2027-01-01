@@ -39,7 +39,7 @@ import { INSURANCE_DESK_FLAG } from "@/lib/auth/insurance-desk";
 import { loadFirmMenu } from "@/lib/nav/firm-menu";
 import { onlyTheirModules, shortMenuFor, withInsuranceDesk } from "@/lib/nav/short-menu";
 import {
-  EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, SIF_REQUESTS_FLAG, requestTypesFor, withSifRequests, type RequestType,
+  EQUITY_TASKS_FLAG, EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, SIF_REQUESTS_FLAG, requestTypesFor, withSifRequests, type RequestType,
 } from "@/lib/tasks/request-types";
 import { loadRelationshipTypes } from "@/lib/families/master";
 
@@ -65,7 +65,7 @@ export type MobileConfig = {
     /** Shown only while another field holds one of these answers (lib/custom-fields/visibility); null = always. */
     showWhen: { field: string; in: string[] } | null;
   }>>;
-  requestTypes: Record<"financial" | "non_financial" | "insurance", RequestType[]>;
+  requestTypes: Record<"financial" | "non_financial" | "insurance", RequestType[]> & { equity?: RequestType[] };
 };
 
 export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<MobileConfig> {
@@ -146,6 +146,7 @@ export async function loadMobileConfig(tx: Tx, session: SessionUser): Promise<Mo
     financial: withSifRequests(requestTypesFor("financial", more, own, extraMoney, flags[TRIMMED_FINANCIAL_FLAG] === true), "financial", flags[SIF_REQUESTS_FLAG] === true),
     non_financial: requestTypesFor("non_financial", more, own),
     insurance: requestTypesFor("insurance", more, own),
+    ...(flags[EQUITY_TASKS_FLAG] === true ? { equity: requestTypesFor("equity") } : {}),
   };
 
   const body = { flags, navBlocked, hiddenSections, amounts, blueprint: granted(BLUEPRINT_NAV_KEY), allowedFields: license.allowedFields ?? null, masters, customFields, requestTypes };

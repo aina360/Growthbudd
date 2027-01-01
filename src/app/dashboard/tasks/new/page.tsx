@@ -37,7 +37,7 @@ import {
 import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { TaskTypeChips } from "@/components/tasks/TaskTypeChips";
 import { clearedHeld } from "@/lib/tasks/held-schemes";
-import { EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, SIF_REQUESTS_FLAG, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
+import { EQUITY_TASKS_FLAG, EXTRA_FINANCIAL_FLAG, TRIMMED_FINANCIAL_FLAG, MORE_SERVICE_TYPES_FLAG, OWN_SERVICE_LIST_FLAG, REQUEST_TYPE_BY_KEY, SIF_REQUESTS_FLAG, categoryOfType, type TaskCategory } from "@/lib/tasks/request-types";
 import { ROW_STATUSES_FLAG, SIP_START_DATE_FLAG, TASK_PLATFORM_FLAG, TRANSACT_THROUGH_FLAG } from "@/lib/tasks/request-table-rules";
 import { SIF_SCHEMES_FLAG } from "@/lib/schemes/sif-flag";
 import { useFirmFlag } from "@/components/common/FirmFlags";
@@ -165,6 +165,8 @@ export default function NewTaskPage() {
   const [noFinancialMode, setNoFinancialMode] = useState(false);
   /** The firm's `moreServiceTypes` flag: the longer non-financial list. */
   const [moreServices, setMoreServices] = useState(false);
+  /** The firm's `equityTasks` flag: Equity Team as a type of task. */
+  const [equityOn, setEquityOn] = useState(false);
   /** Files picked here go up once the task exists. */
   const [files, setFiles] = useState<File[]>([]);
   const [uploadNote, setUploadNote] = useState<string | null>(null);
@@ -200,6 +202,7 @@ export default function NewTaskPage() {
         setSifRequests(j?.license?.featureFlags?.[SIF_REQUESTS_FLAG] === true);
         setSifSearch(j?.license?.featureFlags?.[SIF_SCHEMES_FLAG] === true);
         setMoreServices(j?.license?.featureFlags?.[MORE_SERVICE_TYPES_FLAG] === true);
+        setEquityOn(j?.license?.featureFlags?.[EQUITY_TASKS_FLAG] === true);
         setOwnerOn(j?.license?.featureFlags?.[TASK_OWNER_FLAG] === true);
       } catch {
         /* the flag is optional — the ordinary form still works */
@@ -781,7 +784,7 @@ export default function NewTaskPage() {
         {!assignToLayout && titleField}
 
         <div className="space-y-3">
-          <TaskTypeChips category={category} onCategory={changeCategory} generalOnly={forKind === "lead"} />
+          <TaskTypeChips category={category} onCategory={changeCategory} generalOnly={forKind === "lead"} equity={equityOn} />
           {leftOut && <p className="text-xs text-warning">{leftOut}</p>}
           {category !== "general" && (
             <RequestTable

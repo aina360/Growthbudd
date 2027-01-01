@@ -164,6 +164,7 @@ const BASE_TASK_TYPE_LABEL: Record<string, string> = {
   follow_up: "Follow-up",
   multi_financial: "Several requests",
   multi_service: "Several requests",
+  multi_equity: "Several requests",
   review_meeting: "Review meeting",
   collect_document: "Collect document",
   kyc_renewal: "KYC renewal",

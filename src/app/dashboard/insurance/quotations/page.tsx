@@ -39,7 +39,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
   if (!(await rfqEnabled(session)) || !can(session.roles, "insurance.quotes.view", session.permissions)) notFound();
   requireInvestorView(session);
   const sp = await searchParams, today = istToday(), board = sp.view === "board", issuance = await issuanceEnabled(session);
-  const filters: QuotationFilters = { q: sp.q, stage: csv(sp.stage), type: csv(sp.type), nature: csv(sp.nature), owner: csv(sp.owner), valid: sp.valid, closed: sp.closed, status: sp.status, waits: csv(sp.waits) };
+  const filters: QuotationFilters = { q: sp.q, stage: csv(sp.stage), type: csv(sp.type), nature: csv(sp.nature), owner: csv(sp.owner), rm: csv(sp.rm), valid: sp.valid, closed: sp.closed, status: sp.status, waits: csv(sp.waits) };
   const all = await withTenant(session.tenantId, (tx) => loadQuotationRows(tx, session, issuance), { userId: session.userId, branchId: session.branchId ?? undefined, roles: session.roles });
   const rows = filterQuotations(all, filters, today), t = quotationTiles(all, today);
   const canWork = canWorkOpportunities(session) && can(session.roles, "insurance.quotes.write", session.permissions);
@@ -53,6 +53,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
   };
   const tile = (patch: Record<string, string>) => `${PAGE}?${new URLSearchParams({ ...(board ? { view: "board" } : {}), ...patch })}`;
   const owners = [...new Map(all.filter((r) => r.ownerId && r.ownerName).map((r) => [r.ownerId!, r.ownerName!])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const rms = [...new Map(all.filter((r) => r.rmId && r.rmName).map((r) => [r.rmId!, r.rmName!])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const types = [...new Set(all.map((r) => r.policy))].sort((a, b) => a.localeCompare(b)).map((v) => ({ value: v, label: v }));
   const showsClosed = filters.closed === "month" || filters.stage?.some((s) => s === "won" || s === "lost");
 
@@ -88,6 +89,7 @@ export default async function QuotationsPage({ searchParams }: { searchParams: P
                 { type: "select", key: "closed", label: "Closed", allLabel: "Any time", options: [{ value: "month", label: "This month" }] },
                 { type: "multi", key: "type", label: "Policy type", options: types },
                 { type: "multi", key: "nature", label: "New or renewal", options: NATURES.map(([value, label]) => ({ value, label })) },
+                ...(rms.length ? [{ type: "multi" as const, key: "rm", label: "RM", options: rms.map(([value, label]) => ({ value, label })) }] : []),
                 ...(owners.length ? [{ type: "multi" as const, key: "owner", label: "Owner", options: owners.map(([value, label]) => ({ value, label })) }] : []),
               ]}
               rightSlot={

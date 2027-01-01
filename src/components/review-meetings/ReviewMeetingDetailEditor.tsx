@@ -32,7 +32,10 @@ import { renderReviewAgendaTemplate } from "@/lib/review-meetings/agenda";
 import type { MeetingAttendee } from "@/lib/review-meetings/attendee-kinds";
 import { SelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { MEETING_REMINDERS_FLAG } from "@/lib/review-meetings/reminders";
 import { AttendeePicker } from "./AttendeePicker";
+import { ReminderFields } from "./ReminderFields";
 import { MEETING_STATUS_CHOICES, withCurrentStatus } from "@/lib/review-meetings/status-choices";
 
 /** 15-minute time slots across the day, labelled in 12-hour form. */
@@ -112,6 +115,8 @@ export function ReviewMeetingDetailEditor({
   const teams = useTeamsLinks();
   const [meetingMode, setMeetingMode] = useState<string>(meeting.meetingMode ?? "office");
   const [location, setLocation] = useState<string>(meeting.locationOrLink ?? "");
+  const picksReminders = useFirmFlag(MEETING_REMINDERS_FLAG);
+  const [remind, setRemind] = useState<{ minutes: number[] | null; attendees: boolean }>({ minutes: meeting.reminderMinutes ?? null, attendees: meeting.remindAttendees ?? false });
   const [rescheduleReason, setRescheduleReason] = useState<string>("");
   const originalDay = initDT.day;
   const originalTime = initDT.time;
@@ -211,6 +216,7 @@ export function ReviewMeetingDetailEditor({
         attendees: attendees.filter((a) => a.name.trim().length > 0),
         nextReviewDate: nextReview || undefined,
         meetingMode: meetingMode || undefined,
+        ...(picksReminders ? { reminderMinutes: remind.minutes, remindAttendees: remind.attendees } : {}),
         // Emptied: say so, or the old address stays (and no Teams link is made).
         locationOrLink: location || (meeting.locationOrLink ? "" : undefined),
         // Only send a (reschedule) date + reason when the date actually changed.
@@ -406,6 +412,7 @@ export function ReviewMeetingDetailEditor({
             />
           </label>
         </div>
+        {picksReminders && <ReminderFields minutes={remind.minutes} attendees={remind.attendees} onChange={setRemind} labelClass="text-2xs text-muted-foreground mb-0.5" />}
         {dateMoved && (
           <label className="block">
             <div className="text-2xs text-amber-700 mb-0.5 font-medium">Reschedule reason</div>

@@ -8,7 +8,8 @@ import { handleApiError } from "@/lib/api/error-handler";
  * called off. A meeting keyed by mistake should not stay in anyone's list, so
  * this removes the row.
  *
- * Only a meeting with no record of what happened may go: not completed, and
+ * Unless the firm's `meetingDelete` switch is on (lib/review-meetings/delete-rule),
+ * only a meeting with no record of what happened may go: not completed, and
  * no outcome, notes or action items. Those are the firm's minutes of a client
  * conversation (a compliance record), so such a meeting can only be
  * cancelled. Before the row goes:
@@ -26,15 +27,14 @@ import { and, eq, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { can, requireAny } from "@/lib/auth/rbac";
-import { assertActiveLicense } from "@/lib/auth/license";
+import { assertActiveLicense, loadTenantLicense } from "@/lib/auth/license";
+import { MEETING_DELETE_FLAG, meetingHasRecord } from "@/lib/review-meetings/delete-rule";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { unwindMeetingReview } from "@/lib/review-meetings/complete";
 import { reviewMeetings } from "@/db/schema";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
 
 export const dynamic = "force-dynamic";
-
-const hasText = (v: unknown) => typeof v === "string" && v.trim().length > 0;
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -44,6 +44,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const canAll = can(session.roles, "review_meeting.manage.all", session.permissions);
     await assertActiveLicense(session.tenantId, session.roles);
     const clientMeta = clientMetaFromHeaders(req.headers);
+    const anyMeeting = (await loadTenantLicense(session.tenantId)).featureFlags?.[MEETING_DELETE_FLAG] === true;
 
     const outcome = await withTenant(session.tenantId, async (tx) => {
       const [m] = await tx
@@ -55,8 +56,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       if (!canAll && m.rmId !== session.userId) return { status: 403, error: "You can only delete your own meetings" } as const;
       if (!(await canSeeMeeting(tx, session, id))) return { status: 404, error: "Meeting not found" } as const;
 
-      const actionItems = Array.isArray(m.actionItems) ? m.actionItems : [];
-      if (m.status === "completed" || m.outcome || hasText(m.meetingNotes) || hasText(m.outcomeNotes) || actionItems.length > 0) {
+      if (!anyMeeting && meetingHasRecord(m)) {
         return {
           status: 409,
           error: "This meeting has a record of what happened (notes, outcome or action items), so it can be cancelled but not deleted.",

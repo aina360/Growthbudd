@@ -468,4 +468,20 @@ describe.skipIf(!TEST_DB)("the whole way, on a database", () => {
     expect(await count()).toBe(1);
     expect((await q(sql`SELECT count(*) AS n FROM tasks WHERE tenant_id = ${T}::uuid AND title ILIKE '%insurer%'`))[0].n).toBe("0");
   }, 90_000);
+
+  it("mails the client one reminder after three empty days, in working hours, only when switched on", async () => {
+    flags.on = true;
+    const id = await approved();
+    await cf.formAct(rm, id, { do: "create", formKey: "generic", mail: false });
+    await tx((t) => t.execute(sql`UPDATE insurance_client_forms SET status = 'sent', sent_to = 'asha@x.test', sent_at = now() - interval '4 days', created_at = now() - interval '4 days', reminded_at = NULL WHERE opportunity_id = ${id}::uuid AND status <> 'cancelled'`));
+    await tx((t) => svc.saveIssuanceSettings(t, owner, { autoForm: false, autoInsurer: false, linkDays: 10 }));
+    expect(await scan.sendIssuanceMails(T, true)).toBe(0);
+    await tx((t) => svc.saveIssuanceSettings(t, owner, { autoForm: false, autoInsurer: false, autoRemind: true, linkDays: 10 }));
+    // Sent before it was switched on: left alone.
+    expect(await scan.sendIssuanceMails(T, true)).toBe(0);
+    await tx((t) => t.execute(sql`UPDATE insurance_issuance_settings SET auto_remind_since = now() - interval '9 days' WHERE tenant_id = ${T}::uuid`));
+    mails.length = 0;
+    expect([await scan.sendIssuanceMails(T, false), await scan.sendIssuanceMails(T, true), await scan.sendIssuanceMails(T, true)]).toEqual([0, 1, 0]);
+    expect(mails.map((m) => m.recipient)).toEqual(["asha@x.test"]);
+  }, 60_000);
 });

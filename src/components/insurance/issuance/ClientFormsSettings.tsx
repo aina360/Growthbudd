@@ -69,11 +69,11 @@ export function ClientFormsSettings({ start, isOwner, tenantId }: { start: Issua
 }
 
 function Sending({ now, isOwner, onSaved }: { now: IssuanceSettings; isOwner: boolean; onSaved: (s: IssuanceSettings) => void }) {
-  const [form, setForm] = useState(!!now.autoFormSince), [insurer, setInsurer] = useState(!!now.autoInsurerSince), [days, setDays] = useState(String(now.linkDays)), [busy, setBusy] = useState(false);
+  const [form, setForm] = useState(!!now.autoFormSince), [remind, setRemind] = useState(!!now.autoRemindSince), [insurer, setInsurer] = useState(!!now.autoInsurerSince), [days, setDays] = useState(String(now.linkDays)), [busy, setBusy] = useState(false);
   const n = Number(days), bad = !(n >= 3 && n <= 90);
   async function put() {
     setBusy(true);
-    const s = await save({ autoForm: form, autoInsurer: insurer, linkDays: n });
+    const s = await save({ autoForm: form, autoRemind: remind, autoInsurer: insurer, linkDays: n });
     setBusy(false);
     if (s) onSaved(s);
   }
@@ -82,6 +82,7 @@ function Sending({ now, isOwner, onSaved }: { now: IssuanceSettings; isOwner: bo
       <CardHeader title="Sending" action={isOwner ? <Button size="sm" variant="primary" loading={busy} disabled={bad} onClick={put}>Save</Button> : undefined} />
       <CardBody className="space-y-3 text-sm">
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" disabled={!isOwner} checked={form} onChange={(e) => setForm(e.target.checked)} />Email the form to the client as soon as they approve a quote</label>
+        <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" disabled={!isOwner} checked={remind} onChange={(e) => setRemind(e.target.checked)} />Remind the client once by email when the form is not filled in 3 days</label>
         <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5" disabled={!isOwner} checked={insurer} onChange={(e) => setInsurer(e.target.checked)} />Email the request to the insurer as soon as the client fills the form</label>
         <Field label="A client's link works for (days)" error={bad ? "3 to 90 days" : undefined} className="max-w-60">
           {(id, d, invalid) => <input id={id} aria-describedby={d} aria-invalid={invalid} className="input-base" inputMode="numeric" disabled={!isOwner} value={days} onChange={(e) => setDays(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))} />}

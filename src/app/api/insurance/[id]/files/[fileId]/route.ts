@@ -9,6 +9,7 @@ import { requireSession } from "@/lib/auth/session";
 import { filesOf } from "@/lib/insurance/policy-care/core";
 import { policyFileKey, policyFileType } from "@/lib/insurance/policy-care/files";
 import { requirePolicyCare } from "@/lib/insurance/policy-care/service";
+import { zohoFileOf } from "@/lib/insurance/policy-care/zoho-files";
 import { loadViewablePolicy } from "@/lib/insurance/register-access";
 import { deleteObject, getObjectBytes } from "@/lib/storage/s3";
 
@@ -19,16 +20,28 @@ type Params = { params: Promise<{ id: string; fileId: string }> };
 const gone = () => NextResponse.json({ error: "File not found" }, { status: 404 });
 
 /** Only a file listed on a policy this person may see is served: the id is looked up, never used as a path. */
-export async function GET(_req: NextRequest, { params }: Params) {
+export async function GET(req: NextRequest, { params }: Params) {
   const { id, fileId } = await params;
   try {
     const session = await requireSession();
     requireCap(session.roles, "insurance.view", session.permissions);
     await requirePolicyCare(session);
-    const p = await withTenant(session.tenantId, (tx) => loadViewablePolicy(tx, session, id));
-    const file = filesOf(p?.documents).find((f) => f.fileId === fileId);
+    const file = await withTenant(session.tenantId, async (tx) => {
+      const p = await loadViewablePolicy(tx, session, id);
+      if (!p) return null;
+      const own = filesOf(p.documents).find((f) => f.fileId === fileId);
+      if (own) return { name: own.name, key: policyFileKey(session.tenantId, id, own.fileId) };
+      // A paper that came from Zoho: kept with the client, so its opening is recorded as any client document's is.
+      const old = await zohoFileOf(tx, p, fileId);
+      if (!old?.storageKey) return null;
+      await recordAudit(tx, {
+        tenantId: session.tenantId, actorUserId: session.userId, action: "document.download", entityType: "compliance_document", entityId: old.id,
+        after: { name: old.name, investorId: old.investorId, policyId: id }, ...clientMetaFromHeaders(req.headers),
+      });
+      return { name: old.name, key: old.storageKey };
+    });
     if (!file) return gone();
-    const bytes = await getObjectBytes(policyFileKey(session.tenantId, id, file.fileId));
+    const bytes = await getObjectBytes(file.key);
     return new NextResponse(bytes as unknown as BodyInit, {
       headers: {
         "Content-Type": policyFileType(file.name) ?? "application/octet-stream",

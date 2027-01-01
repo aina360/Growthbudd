@@ -29,7 +29,7 @@ import { cleanUccCodes } from "@/lib/investors/ucc";
 import { mergeAddress } from "@/lib/investors/form-changes";
 import { isMinorKey, ownPan } from "@/lib/investors/pan-display";
 import { isGrownUp, isGuardiansPan } from "@/lib/investors/minor-pan";
-import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, singleHoldingOnly } from "@/lib/investors/client-types";
+import { CLIENT_TYPE_KEYS, TypeDetailsSchema, canNominate, cleanTypeDetails, overStoredDetails, singleHoldingOnly } from "@/lib/investors/client-types";
 import { applyFamilySharedDetails, familyHeadedBy, familySharedDetails } from "@/lib/families/shared-details";
 import { recordAudit, clientMetaFromHeaders } from "@/lib/audit";
 import { healthFields } from "@/lib/investors/health";
@@ -476,7 +476,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       const typePatch: Record<string, unknown> = {};
       if (parse.data.typeDetails !== undefined || parse.data.investorCategory !== undefined) {
-        typePatch.typeDetails = cleanTypeDetails(nextType, (parse.data.typeDetails ?? (before as any).typeDetails) as any);
+        typePatch.typeDetails = cleanTypeDetails(nextType, overStoredDetails(parse.data.typeDetails, (before as any).typeDetails));
       }
       delete (fields as any).typeDetails;
       if (parse.data.investorCategory !== undefined) typePatch.isMinor = nextType === "minor";
@@ -488,7 +488,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         typePatch.isMinor = false;
         if (nextType !== askedType) {
           typePatch.investorCategory = nextType;
-          typePatch.typeDetails = cleanTypeDetails(nextType, (parse.data.typeDetails ?? (before as any).typeDetails) as any);
+          typePatch.typeDetails = cleanTypeDetails(nextType, overStoredDetails(parse.data.typeDetails, (before as any).typeDetails));
         }
       }
 

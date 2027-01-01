@@ -16,12 +16,13 @@ import {
   requestTypesFor,
 } from "@/lib/tasks/request-types";
 import { FINANCIAL_TASK_TYPES } from "@/lib/dashboard/my/window";
+import { taskTypeForLines } from "@/lib/tasks/request-lines";
 import { OPS_TYPES } from "@/lib/dashboard/ops/window";
 import { REQUEST_FOR, requestFor } from "@/lib/integrations/zoho/writeback/maps";
 
 describe("task request types", () => {
   it("ends every MF request, financial or not, with an RTA data check sub-task", () => {
-    for (const r of REQUEST_TYPES.filter((x) => x.category !== "insurance")) {
+    for (const r of REQUEST_TYPES.filter((x) => x.category !== "insurance" && x.category !== "equity")) {
       expect(r.checklist[r.checklist.length - 1], r.key).toBe("RTA data check");
       expect(r.checklist.filter((c) => c === "RTA data check"), r.key).toHaveLength(1);
     }
@@ -115,6 +116,40 @@ describe("a firm's own non-financial list (ownServiceList)", () => {
     for (const r of own.filter((x) => x.key !== "collect_document")) {
       const sent = requestFor({ type: r.key, title: "x", meta: { request: { lines: [{ requestKey: r.key }] } } } as never);
       expect(REQUEST_FOR, r.key).toContain(sent);
+    }
+  });
+});
+
+describe("the Equity Team's requests (equityTasks)", () => {
+  const eq = requestTypesFor("equity");
+
+  it("is the firm's 35, in its order, each once", () => {
+    expect(eq).toHaveLength(35);
+    expect(new Set(eq.map((r) => r.label)).size).toBe(35);
+    expect(eq.slice(0, 6).map((r) => r.label)).toEqual([
+      "Account Transfer Cum Closure Request", "Address Change", "Authorisation to Place Instructions (API)",
+      "Bank Details Change & Add", "Broker Code Change", "BSDA",
+    ]);
+    expect(eq.at(-1)?.label).toBe("Unlisted Share Product");
+  });
+
+  it("is its own type of task, alone or several together", () => {
+    for (const r of eq) expect(categoryOfType(r.key), r.key).toBe("equity");
+    const two = taskTypeForLines([{ requestKey: "eq_ipo" }, { requestKey: "eq_bsda" }]);
+    expect(two).toBe("multi_equity");
+    expect(categoryOfType(two)).toBe("equity");
+    expect(taskTypeForLines([{ requestKey: "eq_ipo" }])).toBe("eq_ipo");
+  });
+
+  it("is in no other firm's lists", () => {
+    for (const c of ["financial", "non_financial", "insurance"] as const) {
+      for (const own of [false, true]) expect(requestTypesFor(c, true, own, own).some((r) => r.category === "equity"), c).toBe(false);
+    }
+  });
+
+  it("goes to Zoho under the same Request For", () => {
+    for (const r of eq) {
+      expect(requestFor({ type: r.key, title: "x", meta: { request: { lines: [{ requestKey: r.key }] } } } as never), r.key).toBe(r.label);
     }
   });
 });

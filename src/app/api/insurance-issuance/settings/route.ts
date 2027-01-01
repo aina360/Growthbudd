@@ -2,7 +2,7 @@
  * /api/insurance-issuance/settings — how the client's form and the insurer's
  * request go out, and the firm's changes to the forms (flag "insuranceIssuance").
  *   GET  anyone who sees insurance
- *   PUT  { autoForm, autoInsurer, linkDays } or { form: { key, change } } — owner only
+ *   PUT  { autoForm, autoRemind, autoInsurer, linkDays } or { form: { key, change } } — owner only
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -24,7 +24,7 @@ const Change = z.object({
 });
 const Body = z.union([
   z.object({ form: z.object({ key: key.refine((k) => !!FORMS[k]), change: Change }) }),
-  z.object({ autoForm: z.boolean(), autoInsurer: z.boolean(), linkDays: z.number().int().min(3).max(90) }),
+  z.object({ autoForm: z.boolean(), autoRemind: z.boolean().optional(), autoInsurer: z.boolean(), linkDays: z.number().int().min(3).max(90) }),
 ]);
 const NOT_FOUND = () => NextResponse.json({ error: "Not found" }, { status: 404 });
 

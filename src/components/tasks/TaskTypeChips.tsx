@@ -2,7 +2,7 @@
 
 /**
  * "What kind of task?" on the New task form — General · Financial ·
- * Non-financial · Insurance. Every type but General then lists its requests in
+ * Non-financial · Insurance, and Equity Team where the firm has it. Every type but General then lists its requests in
  * RequestTable.
  */
 
@@ -13,23 +13,27 @@ const CATEGORIES: Array<[TaskCategory, string]> = [
   ["financial", "Financial"],
   ["non_financial", "Non-financial"],
   ["insurance", "Insurance"],
+  ["equity", "Equity Team"],
 ];
 
 export function TaskTypeChips({
   category,
   onCategory,
   generalOnly = false,
+  equity = false,
 }: {
   category: TaskCategory;
   onCategory: (c: TaskCategory) => void;
   /** A task for a lead is a general task: the request types are for a client's account. */
   generalOnly?: boolean;
+  /** The firm's `equityTasks` flag: also offer Equity Team. */
+  equity?: boolean;
 }) {
   return (
     <div>
       <div className="mb-1 text-xs font-medium">Type of task</div>
-      <div className="inline-flex gap-0.5 rounded-lg border border-border bg-card p-0.5" role="radiogroup" aria-label="Type of task">
-        {CATEGORIES.map(([key, label]) => (
+      <div className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border border-border bg-card p-0.5" role="radiogroup" aria-label="Type of task">
+        {CATEGORIES.filter(([key]) => key !== "equity" || equity || category === "equity").map(([key, label]) => (
           <button
             key={key}
             type="button"

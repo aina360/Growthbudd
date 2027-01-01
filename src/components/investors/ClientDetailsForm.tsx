@@ -51,13 +51,14 @@ import { humanise } from "@/lib/format";
 import { formatINR } from "@/lib/utils";
 import type { Nominee } from "@/lib/investors/nominee";
 import {
-  TypeDetailsSchema, canNominate, cleanTypeDetails, clientTypeDef, clientTypeOptions, hasAdultDetails,
+  CLIENT_GSTIN_FLAG, TypeDetailsSchema, canNominate, cleanTypeDetails, clientTypeDef, clientTypeOptions, hasAdultDetails,
   hasPersonalDetails, majorityDate, singleHoldingOnly, CLIENT_TYPE_KEYS, type ClientTypeDetails,
   HOUSEHOLD_TYPES, INCOME_RANGES, MARITAL_STATUSES, defaultHouseholdType, defaultTaxStatus, taxStatusOptions, withCurrent,
   CONTACT_OWNERS, KRAS, OCCUPATIONS,
 } from "@/lib/investors/client-types";
 import { COUNTRIES, INDIAN_STATES, canonicalCountry, canonicalState, isIndianAddress } from "@/lib/geo/places";
 import { useMasterLabels } from "@/lib/masters/use-master-labels";
+import { useFirmFlag } from "@/components/common/FirmFlags";
 
 type Investor = Record<string, any>;
 
@@ -226,6 +227,7 @@ export function ClientDetailsForm({
   const [opened] = useState(() => ({ f, typeDetails, guardianId: guardianLink.id }));
 
   // The firm's own occupation list (Settings → Masters → Occupations).
+  const gstFirm = useFirmFlag(CLIENT_GSTIN_FLAG);
   const occupations = useMasterLabels("occupation", OCCUPATIONS);
 
   const hasContact = flags.showPhone || flags.showEmail || flags.showAddress;
@@ -345,7 +347,8 @@ export function ClientDetailsForm({
       kraName: f.kraName || null,
       fatcaStatus: inSet(f.fatcaStatus, ["pending", "verified", "expired"]) ?? null,
       investorCategory: inSet(f.investorCategory, [...CLIENT_TYPE_KEYS]),
-      typeDetails: details,
+      // The field is sent even when emptied: a save without it keeps the stored number.
+      typeDetails: gstFirm ? { ...details, gstin: details.gstin ?? "" } : details,
       segmentTag: inSet(f.segmentTag, ["HNI", "Affluent", "Retail", "NRI", "Corporate"]),
       ...(categoryAuto ? {} : { clientCategory: inSet(f.clientCategory, categoryOptions.map((c) => c.value)) ?? null }),
       // "days_<n>" → custom cadence; anything else → a preset. Exactly one of
@@ -429,6 +432,11 @@ export function ClientDetailsForm({
                 className={`${input} font-mono uppercase tracking-wide`}
               />
             )}
+          </Field>
+        )}
+        {gstFirm && flags.showPan && (
+          <Field label="GSTIN">
+            {(id) => <input id={id} value={typeDetails.gstin ?? ""} onChange={(e) => setTypeDetails({ ...typeDetails, gstin: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15) })} placeholder="24ABCDE1234F1Z5" autoComplete="off" spellCheck={false} className={`${input} font-mono uppercase tracking-wide`} />}
           </Field>
         )}
         <Field label={kind === "huf" ? "HUF name" : kind === "entity" ? "Entity name" : kind === "minor" ? "Minor's name" : "Name"} required>

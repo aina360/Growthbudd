@@ -58,7 +58,7 @@ import { useSearch } from "../search/api";
 import { useTeam } from "../team/api";
 import { useMeetings } from "../meetings/api";
 import {
-  REQUEST_TYPE_BY_KEY, REDEMPTION_ROUTE_CHECKLISTS, frequenciesFor, CATEGORY_LABEL, INSURANCE_TASKS_FLAG,
+  REQUEST_TYPE_BY_KEY, REDEMPTION_ROUTE_CHECKLISTS, frequenciesFor, CATEGORY_LABEL, EQUITY_TASKS_FLAG, INSURANCE_TASKS_FLAG,
   requestTypesFor, rowFieldLabel, fieldLabel, categoryOfType,
   type TaskCategory, type RequestType,
 } from "./request-types";
@@ -111,6 +111,7 @@ const CATEGORIES: Array<{ key: TaskCategory; label: string }> = [
   { key: "financial", label: "Financial" },
   { key: "non_financial", label: "Non-financial" },
   { key: "insurance", label: "Insurance" },
+  { key: "equity", label: "Equity Team" },
 ];
 
 let seq = 0;
@@ -141,6 +142,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
   /** A request brings no sub-tasks (the firm's `manualSubTasks` flag). */
   const manualSubTasks = me?.license?.featureFlags?.manualSubTasks === true;
   const insuranceTasks = me?.license?.featureFlags?.[INSURANCE_TASKS_FLAG] === true;
+  const equityTasks = me?.license?.featureFlags?.[EQUITY_TASKS_FLAG] === true;
   /** The firm's `taskRequestTable` flag: requests are rows — several per task, any family member. */
   const tableOn = me?.license?.featureFlags?.[TASK_REQUEST_TABLE_FLAG] === true;
   const transactionModes = me?.license?.featureFlags?.[TRANSACTION_MODE_FLAG] === true;
@@ -293,6 +295,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
     const r = restoreTaskPrefs(prefs, {
       prefilled: !!(params.title || params.description),
       insuranceAllowed: insuranceTasks,
+      equityAllowed: equityTasks,
       requestCategory: (k) => REQUEST_TYPE_BY_KEY[k]?.category ?? null,
     });
     if (templateId) return;
@@ -506,7 +509,7 @@ export function NewTaskScreen({ params }: { params: Record<string, string | unde
 
           <Text variant="label" tone="muted" style={{ marginBottom: spacing.xs }}>Type of task</Text>
           <CategoryPicker
-            options={CATEGORIES.filter((c) => c.key !== "insurance" || insuranceTasks || category === "insurance")}
+            options={CATEGORIES.filter((c) => (c.key !== "insurance" || insuranceTasks || category === "insurance") && (c.key !== "equity" || equityTasks || category === "equity"))}
             value={category}
             onChange={(c) => { typeTouched.current = true; changeCategory(c); }}
           />
