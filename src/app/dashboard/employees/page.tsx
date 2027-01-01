@@ -17,6 +17,9 @@ import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
+import { LINE_LABEL } from "@/lib/insurance/book";
+import { TEAM_LINES_FLAG } from "@/lib/insurance/staff-line";
+import { loadTenantLicense } from "@/lib/auth/license";
 
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-emerald-50 text-emerald-700",
@@ -37,6 +40,8 @@ export default async function EmployeesPage({
   const sp = await searchParams;
   const q = (sp.q ?? "").trim();
   const deptFilter = (sp.department ?? "").split(",").filter(Boolean);
+  const lines = (await loadTenantLicense(session.tenantId, session.roles)).featureFlags?.[TEAM_LINES_FLAG] === true;
+  const lineFilter = lines ? (sp.line ?? "").split(",").filter(Boolean) : [];
   const statusFilter = (sp.status ?? "").split(",").filter(Boolean);
   // Offboarded people are hidden unless asked for — by the "Show offboarded"
   // switch, or by filtering on that status directly.
@@ -58,6 +63,7 @@ export default async function EmployeesPage({
         sql`u.department IN (${sql.join(deptFilter.map((v) => sql`${v}`), sql`, `)})`
       );
     }
+    if (lineFilter.length) conds.push(sql`COALESCE(u.insurance_line, 'both') IN (${sql.join(lineFilter.map((v) => sql`${v}`), sql`, `)})`);
     if (statusFilter.length) {
       conds.push(
         sql`u.status IN (${sql.join(statusFilter.map((v) => sql`${v}`), sql`, `)})`
@@ -73,7 +79,7 @@ export default async function EmployeesPage({
 
     const employees = await tx.execute(sql`
       SELECT u.id, u.name, u.email, u.login_username, u.phone, u.roles, u.status,
-             u.department, u.joining_date, u.annual_target, u.sip_monthly_target,
+             u.department, u.insurance_line, u.joining_date, u.annual_target, u.sip_monthly_target,
              u.reporting_manager_id, mgr.name AS manager_name,
              u.euin, u.nism_expiry_at, u.last_login_at, u.created_at,
              (SELECT COUNT(*)::int FROM investors i WHERE i.rm_id = u.id AND i.status = 'active') AS assigned_clients,
@@ -181,6 +187,7 @@ export default async function EmployeesPage({
               { value: "leadership", label: "Leadership" },
             ],
           },
+          ...(lines ? [{ type: "multi" as const, key: "line", label: "Insurance line", options: [{ value: "personal", label: "Personal Lines" }, { value: "commercial", label: "Commercial Lines" }, { value: "both", label: "Both" }] }] : []),
           {
             type: "multi",
             key: "status",
@@ -230,6 +237,7 @@ export default async function EmployeesPage({
                 <tr>
                   <th className="text-left px-4 py-2 font-medium">Employee</th>
                   {hasDept && <th className="text-left py-2 font-medium">Department</th>}
+                  {lines && <th className="text-left py-2 font-medium">Insurance line</th>}
                   {hasManager && <th className="text-left py-2 font-medium">Manager</th>}
                   {hasJoined && <th className="text-left py-2 font-medium">Joined</th>}
                   <th className="text-left py-2 font-medium">Roles</th>
@@ -260,6 +268,7 @@ export default async function EmployeesPage({
                           {e.department ? e.department.replace(/_/g, " ") : ""}
                         </td>
                       )}
+                      {lines && <td className="py-3 text-xs">{e.insurance_line && !e.roles?.includes("owner") ? LINE_LABEL[e.insurance_line] : "Both"}</td>}
                       {hasManager && <td className="py-3 text-xs">{e.manager_name ?? ""}</td>}
                       {hasJoined && (
                         <td className="py-3 text-xs text-muted-foreground tabular-nums">

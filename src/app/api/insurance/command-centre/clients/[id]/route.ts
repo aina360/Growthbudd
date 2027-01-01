@@ -19,6 +19,7 @@ import { loadClientInsurance } from "@/lib/dashboard/insurance/detail";
 import { istToday } from "@/lib/dashboard/insurance/params";
 import { fyStartOf, yearBefore } from "@/lib/dashboard/insurance/window";
 import { mayUseRoleDashboard } from "@/lib/dashboards/open-system";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       async (tx) => {
         const t = await loadDashboardThresholds(tx);
         return loadClientInsurance(tx, {
-          tenantId: session.tenantId, userId: session.userId, scope: access.scope, filter: {},
+          tenantId: session.tenantId, userId: session.userId, scope: access.scope, filter: { line: staffLine(session) ?? undefined, oneLine: true },
           from: today, to: today, periodLabel: "Today", prevFrom: today, prevTo: today, prevLabel: "Today",
           fyStart: fy, pyFrom: yearBefore(fy), pyTo: yearBefore(today), today, t,
         }, id, { contacts: access.contacts, claims: can(session.roles, "insurance.claims.view", session.permissions) });

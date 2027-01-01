@@ -72,7 +72,7 @@ export async function commissionScopeSql(tx: Tx, session: SessionUser): Promise<
     ? sql`TRUE`
     : sql`(p.sold_by_user_id = ${session.userId}::uuid OR i.rm_id = ${session.userId}::uuid OR c.created_by = ${session.userId}::uuid)`;
   return sql`c.tenant_id = ${session.tenantId}::uuid AND ${own}
-    AND (c.policy_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`p.investor_id`)})`;
+    AND (c.policy_id IS NULL OR ${await insuranceClientScopeSql(tx, session, sql`p.investor_id`, sql`p.policy_type`)})`;
 }
 
 /** One commission in this person's scope, or null (→ 404). */

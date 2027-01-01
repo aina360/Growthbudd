@@ -16,6 +16,7 @@ import type { withTenant } from "@/db/client";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
 import { inList, typesOfGroups, typesOfLine } from "@/lib/insurance/book";
 import { CLAIM_VALUE_BANDS } from "@/lib/insurance/claims-book";
+import { ownClaimSql } from "@/lib/insurance/staff-line";
 
 export type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
 export type Row = Record<string, unknown>;
@@ -30,6 +31,8 @@ export type ClaimScope = { kind: "firm" } | { kind: "branch"; branchId: string }
 
 export type ClaimFilter = {
   line?: "personal" | "commercial";
+  /** `line` is the viewer's own (lib/insurance/staff-line.ts), not one they picked. */
+  oneLine?: boolean;
   groups?: string[];
   claimType?: string;
   statuses?: string[];
@@ -121,7 +124,9 @@ export function recordedWhere(w: ClaimWindow, a = "x"): SQL {
   const parts: SQL[] = [];
   if (w.scope.kind === "branch") parts.push(sql`${c("branch_id")} = ${w.scope.branchId}`);
   if (w.scope.kind === "self") parts.push(sql`(${c("client_rm_id")} = ${w.scope.userId} OR ${c("owner_id")} = ${w.scope.userId})`);
-  if (f.line) parts.push(sql`${c("policy_type")} IN (${inList(typesOfLine(f.line))})`);
+  // A viewer on one line counts what their claims list shows: theirs, and a claim whose line nobody recorded.
+  if (f.line && f.oneLine) parts.push(sql`EXISTS (SELECT 1 FROM insurance_claims own_c WHERE own_c.id::text = ${c("id")}::text AND ${ownClaimSql({ insuranceLine: f.line }, "own_c", w.tenantId)})`);
+  else if (f.line) parts.push(sql`${c("policy_type")} IN (${inList(typesOfLine(f.line))})`);
   if (f.groups?.length) parts.push(sql`${c("policy_type")} IN (${inList(typesOfGroups(f.groups))})`);
   if (f.claimType) parts.push(sql`${c("claim_type")} = ${f.claimType}`);
   if (f.statuses?.length) parts.push(sql`${c("status")} IN (${inList(f.statuses)})`);

@@ -66,6 +66,7 @@ import {
   MonthTargetPanel, ReviewPanel, RmPanel, TargetsPanel, TeamPanel,
 } from "./insurance";
 import type { Priority } from "./insurance/InsTop";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 /* ───────────────────────────── layout cells ───────────────────────────── */
 
@@ -114,7 +115,9 @@ export async function InsuranceCommandCentre({
 }) {
   const now = new Date();
   const access = insuranceAccess(session);
-  const filter = parseInsFilter(sp);
+  const filter = parseInsFilter(sp), own = staffLine(session);
+  // Someone on one insurance line: the whole page is that line's.
+  if (own) Object.assign(filter, { line: own, oneLine: true });
   const p = parseInsPeriod(sp, now);
   const today = istToday(now);
   const fyStart = fyStartOf(p.to);
@@ -282,7 +285,7 @@ export async function InsuranceCommandCentre({
   /* ── header ─────────────────────────────────────────────────────────── */
   const nameOf = (list: Array<{ id: string; name: string }> | null, id?: string) => list?.find((x) => x.id === id)?.name ?? "—";
   const chips: AppliedFilter[] = [];
-  if (filter.line) chips.push({ params: ["line"], label: "Business type", value: LINE_LABEL[filter.line] });
+  if (filter.line && !own) chips.push({ params: ["line"], label: "Business type", value: LINE_LABEL[filter.line] });
   if (filter.nature) chips.push({ params: ["nature"], label: "Nature", value: filter.nature === "new" ? "New business" : "Renewal" });
   if (filter.groups?.length) chips.push({ params: ["grp"], label: "Product", value: filter.groups.map((g) => GROUP_LABEL[g] ?? g).join(", ") });
   if (filter.branchId) chips.push({ params: ["branch"], label: "Branch", value: nameOf(meta.branches, filter.branchId) });
@@ -323,11 +326,11 @@ export async function InsuranceCommandCentre({
           }
           leading={<DashboardHeaderBar period={p.period} currentLabel={p.label} variant="light" />}
         >
-        <InsFilters
+        <InsFilters oneLine={!!own}
           branches={meta.branches ? meta.branches.map((b) => ({ value: b.id, label: b.name })) : null}
           owners={meta.owners.map((o) => ({ value: o.id, label: o.name }))}
           execs={meta.execs.map((o) => ({ value: o.id, label: o.name }))}
-          groups={PRODUCT_GROUPS.map((g) => ({ value: g.key, label: `${g.label} (${g.line === "personal" ? "Personal" : "Commercial"})` }))}
+          groups={PRODUCT_GROUPS.filter((g) => !own || g.line === own).map((g) => ({ value: g.key, label: `${g.label} (${g.line === "personal" ? "Personal" : "Commercial"})` }))}
           insurers={meta.insurers.map((i) => ({ value: i.k, label: i.name }))}
           sources={[...meta.sources.map((s) => ({ value: s, label: leadSourceLabel(s) })), { value: "none", label: "Source not recorded" }]}
           industries={meta.industries.length ? [...meta.industries.map((x) => ({ value: x.k, label: x.name })), { value: "none", label: "Industry not recorded" }] : []}

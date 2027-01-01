@@ -11,6 +11,7 @@ import { processFor, standing } from "../issuance/service";
 import { startingType, typeLabel } from "./core";
 import { LIST_MAX } from "./list";
 import type { QuotationOption, QuotationRow } from "./quotations-core";
+import { ownOpportunitySql } from "../staff-line";
 
 const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -29,7 +30,7 @@ function optionsOf(rfq: unknown, step: unknown): QuotationOption[] {
 
 /** `issuance`: the firm follows a quotation to its policy here too, so versions and the step it waits at are shown. */
 export async function loadQuotationRows(tx: Tx, s: SessionUser, issuance = false): Promise<QuotationRow[]> {
-  return quotationRows(tx, s.tenantId, sql`${await investorScopeSql(tx, s, "i")} AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, o.created_at) > now() - interval '1 year')`, issuance);
+  return quotationRows(tx, s.tenantId, sql`${await investorScopeSql(tx, s, "i")} AND ${ownOpportunitySql(s, "o")} AND (o.status = 'open' OR COALESCE(o.won_at, o.lost_at, o.created_at) > now() - interval '1 year')`, issuance);
 }
 
 /** Every quotation ever made for one client, whom the caller has already been allowed to open. */

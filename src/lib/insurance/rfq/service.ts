@@ -27,6 +27,7 @@ import { missingToSend } from "./client-core";
 import { clientDocument, requestDocument, requestFileName } from "./documents";
 import { cleanDetails, cleanSchedules, cleanTerms, type Priority, type Schedules } from "./form";
 import { istToday } from "./renewal-core";
+import { assertOwnType } from "../staff-line";
 
 export const fail = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const num = (v: string | null) => (v == null ? null : Number(v));
@@ -124,6 +125,7 @@ export type RfqInput = {
 /** Saves the request. An insurer that has answered stays even when it is left out of the list. */
 export async function saveRfq(tx: Tx, s: SessionUser, opp: ClientOpportunity, input: RfqInput): Promise<void> {
   if (!typesFor(sideOf(opp)).some(([k]) => k === input.policyType)) throw fail("Pick the policy type.");
+  assertOwnType(s, input.policyType);
   const wanted = new Map<string, { insurer: string; email: string | null }>();
   for (const x of input.insurers) {
     const insurer = x.insurer.trim();

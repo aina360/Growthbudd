@@ -16,6 +16,7 @@ import { productOfType, type Answers, type Schedules } from "./form";
 import { renewalDetails } from "./renewal-core";
 import { renewalRfqsOf, whyNotRenewable } from "./renewal";
 import { emailFor, fail, insurerEmails, quotableOpportunity, saveRfq, scope, type RfqInput } from "./service";
+import { ownTypeSql, worksOnType } from "../staff-line";
 
 export type NewClient = { name: string; mobile: string; email?: string | null };
 const digits = (v: string) => v.replace(/[^0-9]/g, "").slice(-10);
@@ -80,7 +81,7 @@ export async function findPolicies(tx: Tx, s: SessionUser, by: { investorId: str
   const rows = (await tx.execute(sql`
     SELECT p.id, p.investor_id, i.name AS client, p.policy_number, p.insurer, p.policy_type, p.next_premium_due_date::text AS due_on, p.details->>'vehicleRegNo' AS reg_no
       FROM insurance_policies p JOIN investors i ON i.id = p.investor_id AND i.tenant_id = p.tenant_id
-     WHERE p.tenant_id = ${s.tenantId}::uuid AND i.deleted_at IS NULL AND ${visible} AND ${which} AND p.status <> 'cancelled'
+     WHERE p.tenant_id = ${s.tenantId}::uuid AND i.deleted_at IS NULL AND ${visible} AND ${ownTypeSql(s, sql`p.policy_type`)} AND ${which} AND p.status <> 'cancelled'
      ORDER BY (p.status = 'active') DESC, p.next_premium_due_date DESC NULLS LAST LIMIT 50`)).rows as Array<Record<string, string | null>>;
   return rows.map((r) => ({ id: r.id!, investorId: r.investor_id!, client: r.client!, policyNumber: r.policy_number, insurer: r.insurer ?? "", policyType: r.policy_type!, dueOn: r.due_on, regNo: r.reg_no }));
 }
@@ -94,7 +95,7 @@ export type PolicyStart = {
 /** What the form starts with when it is about a policy on file. */
 export async function startFromPolicy(tx: Tx, s: SessionUser, policyId: string, nature: string): Promise<PolicyStart> {
   const [p] = await tx.select().from(insurancePolicies).where(and(eq(insurancePolicies.id, policyId), eq(insurancePolicies.tenantId, s.tenantId))).limit(1);
-  if (!p) throw fail("Not found", 404);
+  if (!p || !worksOnType(s, p.policyType)) throw fail("Not found", 404);
   const client = await loadViewableInvestor(tx, s, p.investorId);
   const claims = (await tx.execute(sql`
     SELECT COALESCE(intimation_date, (created_at AT TIME ZONE 'Asia/Kolkata')::date)::text AS "on", claim_status AS status, claimed_amount AS amount FROM insurance_claims

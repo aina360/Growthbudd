@@ -17,7 +17,7 @@ const key = (v: string) => v.toLowerCase().replace(/\s+/g, " ").trim();
 export async function importClaims(tx: Tx, s: SessionUser, rows: Array<Record<string, unknown>>, mapping: Record<string, string>): Promise<ImportResult> {
   const out: ImportResult = { inserted: 0, skipped: 0, errors: [] }, t = s.tenantId;
   const owners = new Map((await claimOwners(tx, t)).map((u) => [key(u.name ?? ""), u.id]));
-  const clientScope = await insuranceClientScopeSql(tx, s, sql`${investors.id}`), policyScope = await insuranceClientScopeSql(tx, s, sql`${insurancePolicies.investorId}`);
+  const clientScope = await insuranceClientScopeSql(tx, s, sql`${investors.id}`, null), policyScope = await insuranceClientScopeSql(tx, s, sql`${insurancePolicies.investorId}`, sql`${insurancePolicies.policyType}`);
   for (let i = 0; i < rows.length; i++) {
     // As the person sees it in the sheet: the first row under the headings is 2.
     const fail = (error: string) => out.errors.push({ rowIndex: i + 2, error });

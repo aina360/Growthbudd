@@ -12,6 +12,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { fyLabelOf } from "@/lib/dashboard/insurance/window";
 import { readInsQuery, runInsuranceReport } from "./engine";
 import { registerSeesAll } from "@/lib/insurance/register-access";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 export type TargetRow = {
   id: string; name: string;
@@ -76,9 +77,12 @@ export function withBookers<P extends { id: string; name: string }>(people: P[],
   return [...people, ...[...booked].filter(([id]) => !known.has(id)).map(([id, b]) => blank(id, b.name))];
 }
 
-/** Everyone this person may see: only themselves unless they see the whole register. `only` asks for one of them. */
+/** Someone on one line counts only that line's bookings, which would leave a colleague's target short. */
+export const seesEveryonesTargets = (s: SessionUser): boolean => registerSeesAll(s) && !staffLine(s);
+
+/** Everyone this person may see: only themselves unless they see the whole register, both lines of it. `only` asks for one of them. */
 export async function loadInsuranceTargets(tx: any, s: SessionUser, month: string, only?: string): Promise<TargetRow[]> {
-  const seesAll = registerSeesAll(s), one = seesAll ? only : s.userId, everyone = !one;
+  const seesAll = seesEveryonesTargets(s), one = seesAll ? only : s.userId, everyone = !one;
   if (only && one !== only) return [];
   const booked = async (from: string, to: string) => {
     const { groups } = await runInsuranceReport(tx, s, readInsQuery("business", { by: "owner", period: "custom", from, to, ...(only ? { rm: only } : {}) })!);

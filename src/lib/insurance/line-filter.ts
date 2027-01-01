@@ -25,9 +25,9 @@ export const policyLineSql = (policyType: SQL, line: Line | null): SQL => (line 
  * recorded under (details.line, from the old CRM), else null. `alias` is the
  * claims table's name in the query — a literal from the caller, never input.
  */
-export const claimLineKeySql = (alias: "c" | "insurance_claims", tenantId: string): SQL =>
+export const claimLineKeySql = (alias: string, tenantId: string): SQL =>
   sql`COALESCE((SELECT ${lineSql("line_p")} FROM insurance_policies line_p WHERE line_p.id = ${sql.raw(alias)}.policy_id AND line_p.tenant_id = ${tenantId}::uuid), ${sql.raw(alias)}.details->>'line')`;
-export const claimLineSql = (alias: "c" | "insurance_claims", tenantId: string, line: Line | null): SQL => (line ? sql`${claimLineKeySql(alias, tenantId)} = ${line}` : sql`TRUE`);
+export const claimLineSql = (alias: string, tenantId: string, line: Line | null): SQL => (line ? sql`${claimLineKeySql(alias, tenantId)} = ${line}` : sql`TRUE`);
 
 /** All lines · Personal Lines · Commercial Lines, from a count per line. */
 export function lineChips(byLine: Array<{ line: string | null; c: number }>): Array<{ value: string; label: string; count: number; tone: "slate" | "sky" | "amber" }> {

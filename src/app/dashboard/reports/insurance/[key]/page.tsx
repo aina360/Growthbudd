@@ -16,6 +16,7 @@ import { LINE_LABEL } from "@/lib/insurance/book";
 import { firmReports, readInsQuery, runEarlier, runInsuranceRecords, runInsuranceReport } from "@/lib/reports/insurance/engine";
 import { AHEAD_PERIODS, COMPARE, looksAhead, PAST_PERIODS, periodName } from "@/lib/reports/insurance/period";
 import type { RecordKind } from "@/lib/reports/insurance/specs";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -128,7 +129,7 @@ export default async function InsuranceReportPage({ params, searchParams }: { pa
         narrowed={["period", "rm", "branch", "line", "compare"].some((f) => !!sp[f])}
         picks={[
           { name: "by", label: "Group by", value: q.by, options: Object.entries(r.dims).map(([value, d]) => ({ value, label: d.label })) },
-          ...(r.line
+          ...(r.line && !staffLine(session)
             ? [{ name: "line", label: "Lines", value: q.line ?? "", blank: "All lines", options: [{ value: "personal", label: LINE_LABEL.personal }, { value: "commercial", label: LINE_LABEL.commercial }] }]
             : []),
           ...(data.people.length > 1 ? [{ name: "rm", label: "Team member", value: q.ownerId ?? "", blank: "Everyone", options: data.people }] : []),

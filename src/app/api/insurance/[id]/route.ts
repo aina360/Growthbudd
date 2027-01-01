@@ -27,6 +27,7 @@ import {
   PREMIUM_FREQUENCIES,
   users,
 } from "@/db/schema";
+import { assertOwnType } from "@/lib/insurance/staff-line";
 
 export const dynamic = "force-dynamic";
 
@@ -140,6 +141,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const before = await loadViewablePolicy(tx, session, id);
       if (!before) return null;
 
+      if (parse.data.policyType) assertOwnType(session, parse.data.policyType);
       const { investorId, renewedFromId, ...sent } = parse.data;
       if (investorId && investorId !== before.investorId) {
         throw Object.assign(new Error("A saved policy stays with its client. Cancel it and add it under the right client."), { status: 400 });

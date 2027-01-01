@@ -26,6 +26,7 @@ import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions, type FilterFieldOptions } from "@/lib/filter/options";
 
 import { BOARD_COLUMNS, OPEN_COLUMNS, columnOf, columnsFor, type BoardColumnKey } from "./board-columns";
+import { ownOpportunitySql } from "@/lib/insurance/staff-line";
 export { BOARD_COLUMNS, columnOf, type BoardColumnKey };
 
 export type BoardRow = {
@@ -113,6 +114,9 @@ const BOARD_TABLES = sql`client_opportunities o
         ON bi.tenant_id = o.tenant_id AND bi.subject_type = 'opportunity' AND bi.subject_id = o.id
       LEFT JOIN fu ON fu.oid = o.id::text`;
 
+/** Access follows the client, and the viewer's own insurance line. */
+const boardScope = async (tx: any, session: SessionUser): Promise<SQL> => sql`${await investorScopeSql(tx, session, "i")} AND ${ownOpportunitySql(session, "o")}`;
+
 /** The firm, the viewer's access, and what the filters narrow to. */
 const matching = (tenantId: string, scope: SQL, where: SQL[]) =>
   sql`o.tenant_id = ${tenantId}::uuid AND i.deleted_at IS NULL AND ${scope}
@@ -120,7 +124,7 @@ const matching = (tenantId: string, scope: SQL, where: SQL[]) =>
 
 /** The read every view shares; `where` narrows it, access always applies. */
 async function baseQuery(tx: any, session: SessionUser, where: SQL[], limit: number) {
-  const scope = await investorScopeSql(tx, session, "i");
+  const scope = await boardScope(tx, session);
   return tx.execute(sql`
     ${followUps(session.tenantId)}
     SELECT o.id, o.investor_id, i.name AS investor_name, o.product, o.pipeline, o.status,
@@ -216,7 +220,7 @@ export async function loadBoardRows(tx: any, session: SessionUser, f: BoardFilte
  * (lib/opportunities/team-strip.ts). Counted in full, not the board's first 500.
  */
 export async function loadBoardOwnerCounts(tx: any, session: SessionUser, f: BoardFilters): Promise<Map<string, number>> {
-  const scope = await investorScopeSql(tx, session, "i");
+  const scope = await boardScope(tx, session);
   const res = await tx.execute(sql`
     ${followUps(session.tenantId)}
     SELECT who.id::text AS id, count(DISTINCT o.id)::int AS n
@@ -235,7 +239,7 @@ export async function loadBoardOwnerCounts(tx: any, session: SessionUser, f: Boa
  * page's own filters.
  */
 export async function loadBoardAdvancedOptions(tx: any, session: SessionUser): Promise<FilterFieldOptions> {
-  const scope = await investorScopeSql(tx, session, "i");
+  const scope = await boardScope(tx, session);
   return loadAdvancedFilterOptions(
     tx, "opportunity", "o",
     sql`o.tenant_id = ${session.tenantId}::uuid AND o.investor_id IN (
@@ -248,7 +252,7 @@ export async function loadBoardAdvancedOptions(tx: any, session: SessionUser): P
  * page's filters do not change them — they say where the work is).
  */
 export async function loadBoardKpis(tx: any, session: SessionUser): Promise<BoardKpis> {
-  const scope = await investorScopeSql(tx, session, "i");
+  const scope = await boardScope(tx, session);
   const r = (await tx.execute(sql`
     WITH fu AS (
       SELECT meta ->> 'opportunityId' AS oid, min(due_at) AS due

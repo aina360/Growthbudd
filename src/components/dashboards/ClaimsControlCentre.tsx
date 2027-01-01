@@ -58,6 +58,7 @@ import { HighValuePanel, NoActionPanel, StalePanel } from "./claims/ClaimWatch";
 import { ClaimQuickActions } from "./claims/ClaimTop";
 import { FilterDisclosure } from "./FilterDisclosure";
 import type { Names } from "./claims/parts";
+import { staffLine } from "@/lib/insurance/staff-line";
 
 /* ───────────────────────────── layout cells ───────────────────────────── */
 
@@ -82,7 +83,9 @@ export async function ClaimsControlCentre({ session, sp, basePath }: {
 }) {
   const now = new Date();
   const access = claimsAccess(session);
-  const filter = parseClaimFilter(sp);
+  const filter = parseClaimFilter(sp), own = staffLine(session);
+  // Someone on one insurance line: the whole page is that line's.
+  if (own) Object.assign(filter, { line: own, oneLine: true });
   const p = parseInsPeriod(sp, now);
   const today = istToday(now);
 
@@ -129,7 +132,7 @@ export async function ClaimsControlCentre({ session, sp, basePath }: {
   /* ── header ── */
   const userName = (id?: string) => (id === "none" ? "Owner missing" : id ? meta.userName.get(id) ?? "Former user" : "");
   const chips: AppliedFilter[] = [];
-  if (filter.line) chips.push({ params: ["line"], label: "Business type", value: filter.line === "personal" ? "Personal Lines" : "Commercial Lines" });
+  if (filter.line && !own) chips.push({ params: ["line"], label: "Business type", value: filter.line === "personal" ? "Personal Lines" : "Commercial Lines" });
   if (filter.groups?.length) chips.push({ params: ["grp"], label: "Product", value: filter.groups.map((g) => GROUP_LABEL[g] ?? g).join(", ") });
   if (filter.claimType) chips.push({ params: ["ctyp"], label: "Claim type", value: claimTypeLabel(filter.claimType) });
   if (filter.statuses?.length) chips.push({ params: ["cst"], label: "Status", value: filter.statuses.length > 3 ? `${filter.statuses.length} statuses` : filter.statuses.map((x) => CLAIM_STATUS_LABEL[x] ?? x).join(", ") });
@@ -163,10 +166,10 @@ export async function ClaimsControlCentre({ session, sp, basePath }: {
           }
           leading={<DashboardHeaderBar period={p.period} currentLabel={p.label} variant="light" />}
         >
-        <ClaimFilters
+        <ClaimFilters oneLine={!!own}
           branches={access.scope.kind === "firm" ? meta.branches : null}
           staff={meta.staff}
-          groups={PRODUCT_GROUPS.map((g) => ({ value: g.key, label: `${g.label} (${g.line === "personal" ? "Personal" : "Commercial"})` }))}
+          groups={PRODUCT_GROUPS.filter((g) => !own || g.line === own).map((g) => ({ value: g.key, label: `${g.label} (${g.line === "personal" ? "Personal" : "Commercial"})` }))}
           insurers={meta.insurers}
           statuses={[{ value: "open", label: "Any open status" }, { value: "closed", label: "Any closed status" },
             ...Object.entries(CLAIM_STATUS_LABEL).map(([value, label]) => ({ value, label }))]}
