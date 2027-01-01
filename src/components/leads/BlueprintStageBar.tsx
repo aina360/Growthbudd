@@ -416,6 +416,7 @@ export function BlueprintStageBar({
           pipeline={data?.pipeline}
           flow={data?.flow}
           hideTip={quiet}
+          stepNames={phase === "lead" ? Object.fromEntries(allStages.map((s) => [s.key, s.name])) : undefined}
           onOpenDialog={(kind) => {
             // Bubble up to the page so the existing LeadActions dialogs
             // (LogActivity, LogPastMeeting, etc.) can open.

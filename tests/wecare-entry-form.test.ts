@@ -54,3 +54,11 @@ describe("Associate Name and Platform", () => {
     expect(head(null)).not.toHaveProperty("Associate_Name");
   });
 });
+
+describe("a new entry's status", () => {
+  it("is Confirmed at We Care and Draft elsewhere", async () => {
+    const { newEntryStatus } = await import("@/lib/business/entry-options");
+    expect(newEntryStatus(true)).toBe("confirmed");
+    expect(newEntryStatus(false)).toBe("draft");
+  });
+});

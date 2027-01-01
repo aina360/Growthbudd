@@ -98,6 +98,7 @@ import { MobileNav } from "@/components/layout/MobileNav";
 import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
+import { ENTRY_STATUS_FLAG } from "@/lib/business/entry-options";
 import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
 import { TASK_ALL_WORK_STATUS_FLAG, workScopeOf } from "@/lib/tasks/status-choices";
 import { TASK_ASSIGN_TO_FLAG, TASK_CLEAR_DESCRIPTION_FLAG } from "@/lib/tasks/form-layout";
@@ -149,7 +150,7 @@ type NavItem = {
   grant?: Capability[];
   /** As `grant`, but only when ticked for this person: a role's default does not count. */
   orTicked?: Capability;
-  /** `orTicked` counts only where this per-firm flag is on, and then shows the item outside "All modules" too. */
+  /** Where this per-firm flag is on, an item shown by `orTicked` is also outside "All modules". */
   orTickedFlag?: string;
   /** Always tag as Beta, regardless of the platform Module Controls setting. */
   beta?: boolean;
@@ -296,7 +297,7 @@ const NAV: NavSection[] = [
     title: "Insights",
     items: [
       { href: "/dashboard/reports", label: "Reports", icon: BarChart3, module: "reports", roles: ["owner", "branch_head", "compliance"],
-        // We Care (2027-01-01): someone given "Business reports" gets Reports, whatever their role.
+        // Someone given "Business reports" gets Reports, whatever their role. At We Care (2027-01-01) not behind "All modules".
         orTicked: "reports.business", orTickedFlag: "reportsOwnOnly" },
       { href: "/dashboard/portfolio-intelligence", label: "Portfolio Insights", icon: PieChart, roles: ["owner", "branch_head", "compliance", "rm", "back_office", "ops"] },
       // The firm's own P&L and salary ledger: owner-confidential, never an RM's.
@@ -736,7 +737,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const amounts = seesAmounts(session);
   const isTicked = (i: NavItem) =>
-    !!i.orTicked && !!session.permissions?.includes(i.orTicked) && (!i.orTickedFlag || license.featureFlags?.[i.orTickedFlag] === true);
+    !!i.orTicked && !!session.permissions?.includes(i.orTicked);
   const canSee = (i: NavItem) => {
     const key = i.accessKey ?? i.href;
     // Platform kill-switch — a globally-disabled sidebar item is hidden for
@@ -773,7 +774,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       beta: !!item.beta || moduleControls[item.accessKey ?? item.href] === "beta",
       ...(item.movedFrom ? { movedFrom: item.movedFrom } : {}),
       ...(item.replaces ? { replaces: item.replaces } : {}),
-      ...(shortSet && !shortSet.has(item.href) && !(item.orTickedFlag && isTicked(item)) ? { more: true } : {}),
+      ...(shortSet && !shortSet.has(item.href) && !(item.orTickedFlag && license.featureFlags?.[item.orTickedFlag] === true && isTicked(item)) ? { more: true } : {}),
     }))
   );
   // The palette searches the menu plus the pages that left it.
@@ -865,6 +866,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <CanDeleteProvider allowed={can(session.roles, "records.delete", session.permissions)}>
     <FirmFlagsProvider flags={{
       ...Object.fromEntries(TASK_FORM_FLAGS.map((k) => [k, license.featureFlags?.[k] === true])),
+      [ENTRY_STATUS_FLAG]: license.featureFlags?.[ENTRY_STATUS_FLAG] === true,
       [NOMINEE_IDENTITY_FLAG]: license.featureFlags?.[NOMINEE_IDENTITY_FLAG] === true,
       [TASK_ALL_WORK_STATUS_FLAG]: workScopeOf(license.featureFlags) === "all",
       [NOMINEE_FOUR_ID_TYPES_FLAG]: license.featureFlags?.[NOMINEE_FOUR_ID_TYPES_FLAG] === true,

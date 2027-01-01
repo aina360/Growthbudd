@@ -122,3 +122,32 @@ describe("We Care's Clients board", () => {
     expect(wcfwClientBoardColumn("insurance_quote")).toBe("add_in_review_sheet");
   });
 });
+
+describe("Skip on We Care's lead journey", () => {
+  it("starts on the step after the one being skipped", async () => {
+    const { wcfwSkipSteps } = await import("@/lib/blueprints/wcfw-flow");
+    expect(wcfwSkipSteps("new")?.start).toBe("meeting_scheduled");
+    expect(wcfwSkipSteps("call_not_connected")?.start).toBe("meeting_scheduled");
+    expect(wcfwSkipSteps("transaction_successful")).toEqual({ steps: ["won_lead"], start: "won_lead" });
+  });
+
+  it("offers only later lead steps, never a loop or a dead end", async () => {
+    const { WCFW_MAIN_LINE, wcfwIndex, wcfwSkipSteps } = await import("@/lib/blueprints/wcfw-flow");
+    for (const from of WCFW_ORDER.filter((k) => wcfwPhase(k) === "lead" && k !== "not_qualified")) {
+      for (const k of wcfwSkipSteps(from)?.steps ?? []) {
+        expect(wcfwIndex(k), `${from} → ${k}`).toBeGreaterThan(wcfwIndex(from));
+        expect(wcfwPhase(k)).toBe("lead");
+      }
+    }
+    expect(WCFW_MAIN_LINE).not.toContain("not_qualified");
+    expect(WCFW_MAIN_LINE).not.toContain("mandate_reject");
+  });
+
+  it("is not offered on a won, closed, insurance or converted lead", async () => {
+    const { wcfwSkipSteps } = await import("@/lib/blueprints/wcfw-flow");
+    expect(wcfwSkipSteps("won_lead")).toBeNull();
+    expect(wcfwSkipSteps("not_qualified")).toBeNull();
+    expect(wcfwSkipSteps("new", "insurance")).toBeNull();
+    expect(wcfwSkipSteps("family_mapping")).toBeNull();
+  });
+});

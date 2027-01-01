@@ -13,6 +13,8 @@ import { runDetailed, runMatrix, runSummary, type DetailedResult, type MatrixRes
 import { users, type SavedReport } from "@/db/schema";
 import { and, eq, inArray } from "drizzle-orm";
 import type { CategoryColumn } from "./categories";
+import type { FilterAST } from "@/lib/filter/ast";
+import { openingFilter } from "./view";
 import { sheetsToXlsx, fileSlug, reportSheets } from "./workbook";
 import { realEmail } from "@/lib/auth/username-login";
 
@@ -99,17 +101,18 @@ export async function renderReportEmail(
   const appUrl = `${process.env.APP_BASE_URL ?? ""}/dashboard/reports/custom/${report.id}`;
   const tenant = await loadTenant(tx, report.tenantId);
   const categories = report.categories as CategoryColumn[] | null;
+  const ast = openingFilter(report.subject, report.ast as FilterAST | null, report.chartOptions?.openPeriod);
   let inner: string;
   if (report.reportType === "matrix") {
-    const m = await runMatrix(tx, { subject: report.subject, ast: report.ast as any, matrix: report.matrix as any, tenantId: report.tenantId, categories });
+    const m = await runMatrix(tx, { subject: report.subject, ast: ast as any, matrix: report.matrix as any, tenantId: report.tenantId, categories });
     inner = matrixToHtml(m);
   } else if (report.reportType === "summary") {
-    const s = await runSummary(tx, { subject: report.subject, ast: report.ast as any, summary: report.summary as any, tenantId: report.tenantId, categories });
+    const s = await runSummary(tx, { subject: report.subject, ast: ast as any, summary: report.summary as any, tenantId: report.tenantId, categories });
     inner = summaryToHtml(s);
   } else {
     const d = await runDetailed(tx, {
       subject: report.subject,
-      ast: report.ast as any,
+      ast: ast as any,
       columns: report.columns as string[] | null,
       sort: report.sort as any,
       tenantId: report.tenantId,
@@ -153,7 +156,7 @@ export async function deliverReport(report: SavedReport): Promise<{ sent: number
     const rendered = await renderReportEmail(tx, report);
     // The Excel file is the full report (up to the file limit), not the email's first rows.
     const file = report.schedule?.attach
-      ? { filename: `${fileSlug(report.name)}.xlsx`, content: sheetsToXlsx(await reportSheets(tx, report, { tenantId: report.tenantId })) }
+      ? { filename: `${fileSlug(report.name)}.xlsx`, content: sheetsToXlsx(await reportSheets(tx, report, { tenantId: report.tenantId, extraAst: openingFilter(report.subject, null, report.chartOptions?.openPeriod) })) }
       : null;
     return { emails, ...rendered, file };
   });

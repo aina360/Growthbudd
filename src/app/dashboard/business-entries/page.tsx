@@ -11,9 +11,14 @@ import { businessEntries, users, investors } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { can } from "@/lib/auth/rbac";
-import { visibleClientOrOwnSql } from "@/lib/transactions/client-scope";
+import { visibleClientOrOwnSql, visibleClientSql } from "@/lib/transactions/client-scope";
 import { formatINR } from "@/lib/utils";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
+import { ColumnManager } from "@/components/common/ColumnManager";
+import { isFieldAllowed } from "@/lib/auth/field-gate";
+import { businessEntryExtraOptions, loadBusinessEntryExtra } from "@/lib/list-columns/business-entry-fields";
+import { EXTRA_PREFIX, orderKeys } from "@/lib/list-columns/prefs";
+import { readColumnPrefs } from "@/lib/list-columns/server";
 import { CustomViews } from "@/components/common/CustomViews";
 import { BusinessEntriesTable } from "@/components/business-entries/BusinessEntriesTable";
 import { BUSINESS_ENTRY_STATUSES, RTA_LINE_STATUSES } from "@/db/schema/business_entries";
@@ -43,7 +48,8 @@ export default async function BusinessEntriesPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await requireSession();
-  const flags = (await loadTenantLicense(session.tenantId)).featureFlags;
+  const license = await loadTenantLicense(session.tenantId);
+  const flags = license.featureFlags;
   const showLines = flags?.businessEntryPhysical === true;
   // Scheme names in the list, a business-date filter, no RM column or filter,
   // and the client-wise page (IO, 2026-12-11).
@@ -78,7 +84,24 @@ export default async function BusinessEntriesPage({
   // number of catalog-field conditions, AND/OR'd together.
   const advancedFilter = decodeAdvancedFilter(sp[ADVANCED_FILTER_PARAM]);
 
-  const { rows, kpi, rms, advancedOptions, productLabels } = await withTenant(session.tenantId, async (tx) => {
+  // "Manage columns": what this person shows, adds and in which order.
+  const columnDefs = [
+    { key: "date", label: "Date" },
+    { key: "client", label: "Client", required: true },
+    { key: "product", label: "Product" },
+    { key: "schemes", label: detail ? "Transaction" : showLines ? "Transactions" : "Schemes" },
+    { key: "amount", label: "Amount" },
+    ...(detail ? [] : [{ key: "rm", label: "RM" }]),
+    { key: "status", label: "Status" },
+    { key: "rta", label: "RTA" },
+  ];
+  const colPrefs = await readColumnPrefs("business-entries");
+  const extraOptions = businessEntryExtraOptions((f) => isFieldAllowed(license, "investor", f), (f) => flags?.[f] === true)
+    .filter((o) => !(detail && o.key === "client_rm")); // that firm's list carries no RM
+  const extraCols = colPrefs.extra.flatMap((k) => extraOptions.find((o) => o.key === k) ?? []);
+  const colOrder = orderKeys([...columnDefs.map((c) => c.key), ...extraCols.map((c) => EXTRA_PREFIX + c.key)], colPrefs.order, [], []);
+
+  const { rows, kpi, rms, advancedOptions, productLabels, extraValues } = await withTenant(session.tenantId, async (tx) => {
     const conds: any[] = [eq(businessEntries.tenantId, session.tenantId)];
     if (!seesAll) conds.push(eq(businessEntries.rmId, session.userId));
     // Viewer scope: their own bookings, or entries on clients they may see.
@@ -128,6 +151,7 @@ export default async function BusinessEntriesPage({
       .where(and(...conds))
       .orderBy(desc(businessEntries.businessDate), desc(businessEntries.createdAt))
       .limit(limit);
+    const extraValues = await loadBusinessEntryExtra(tx, rows.map((r) => r.id), extraCols.map((c) => c.key), await visibleClientSql(tx, session, "i"));
 
     const kpiRes = await tx.execute(sql`
       SELECT
@@ -150,7 +174,7 @@ export default async function BusinessEntriesPage({
     const productLabels = await loadProductLabels(tx);
     // The firm's own names (and added types) in the Product condition too.
     const withNames = { ...advancedOptions, product_type: Object.entries(productLabels).map(([value, label]) => ({ value, label })) };
-    return { rows, kpi, rms: rmRes.rows as any[], advancedOptions: withNames, productLabels };
+    return { rows, kpi, rms: rmRes.rows as any[], advancedOptions: withNames, productLabels, extraValues };
   });
 
   const rmOptions = rms.map((r) => ({ value: String(r.id), label: r.name ?? "—" }));
@@ -196,6 +220,7 @@ export default async function BusinessEntriesPage({
         rightSlot={
           <div className="flex items-center gap-2">
             <AdvancedFilterButton subject="business_entry" fieldOptions={advancedOptions} />
+            <ColumnManager dialog moduleKey="business-entries" columns={columnDefs} extraFields={extraOptions} prefs={colPrefs} />
             <CustomViews viewsKey="views:business-entries" />
           </div>
         }
@@ -219,7 +244,7 @@ export default async function BusinessEntriesPage({
         </div>
       ) : (
         <div className="card-surface">
-          <BusinessEntriesTable rows={rows as any} productLabels={productLabels} rmOptions={rmOptions} showLines={showLines} showSchemes={detail} hideRm={detail} />
+          <BusinessEntriesTable rows={rows.map((r) => ({ ...r, extra: extraValues[r.id] })) as any} colOrder={colOrder} extraCols={extraCols} productLabels={productLabels} rmOptions={rmOptions} showLines={showLines} showSchemes={detail} hideRm={detail} />
         </div>
       )}
     </div>

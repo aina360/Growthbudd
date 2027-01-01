@@ -60,7 +60,7 @@ function Builder() {
   const [matrix, setMatrix] = useState<{ groupBy: string; pivot: string; aggregate: Agg["fn"]; measure: string; rowSort: "key" | "total" }>({ groupBy: "", pivot: "", aggregate: "count", measure: "", rowSort: "key" });
   const [summary, setSummary] = useState<{ groupBy: string[]; columns: string[]; aggregates: Agg[]; showDetailRows: boolean; groupSort: "key" | "count" | "value" }>({ groupBy: [""], columns: [], aggregates: [{ fn: "count", field: "" }], showDetailRows: true, groupSort: "key" });
   const [categories, setCategories] = useState<CategoryColumn[]>([]);
-  const [chartOptions, setChartOptions] = useState({ target: "", limit: "" });
+  const [chartOptions, setChartOptions] = useState<{ target: string; limit: string; openPeriod?: string | null }>({ target: "", limit: "" });
   const [schedule, setSchedule] = useState({ enabled: false, freq: "weekly", hour: 9, day: 1, month: 4, emails: "", userIds: [] as string[], attach: true });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -106,7 +106,7 @@ function Builder() {
       setColumns(d.columns ?? []);
       setSort(d.sort ?? null);
       setCategories(d.categories ?? []);
-      setChartOptions({ target: d.chartOptions?.target != null ? String(d.chartOptions.target) : "", limit: d.chartOptions?.limit != null ? String(d.chartOptions.limit) : "" });
+      setChartOptions({ target: d.chartOptions?.target != null ? String(d.chartOptions.target) : "", limit: d.chartOptions?.limit != null ? String(d.chartOptions.limit) : "", openPeriod: d.chartOptions?.openPeriod });
       if (d.matrix) setMatrix({ groupBy: d.matrix.groupBy ?? "", pivot: d.matrix.pivot ?? "", aggregate: d.matrix.aggregate ?? "count", measure: d.matrix.measure ?? "", rowSort: d.matrix.rowSort ?? "key" });
       if (d.summary)
         setSummary({
@@ -158,7 +158,10 @@ function Builder() {
         sharedScope: form.sharedScope,
         folder: form.folder.trim() || null,
         chartType: form.reportType === "detailed" ? "none" : form.chartType,
-        chartOptions: charted && (target != null || limit != null) ? { target, limit } : null,
+        chartOptions:
+          chartOptions.openPeriod || (charted && (target != null || limit != null))
+            ? { ...(charted ? { target, limit } : {}), ...(chartOptions.openPeriod ? { openPeriod: chartOptions.openPeriod } : {}) }
+            : null,
         categories: categories.length ? categories : null,
         ast,
         columns: form.reportType === "detailed" ? columns : undefined,
