@@ -30,10 +30,12 @@
  */
 
 /** `insurance` is offered only to a firm with the `insuranceTasks` flag (Investment Options, 2026-11-20). */
-export type TaskCategory = "general" | "financial" | "non_financial" | "insurance";
+export type TaskCategory = "general" | "financial" | "non_financial" | "insurance" | "equity";
 
 /** The per-firm flag that adds the Insurance category to the New task form (config/feature-flags.ts). */
 export const INSURANCE_TASKS_FLAG = "insuranceTasks";
+/** Firm flag: adds Equity Team, with the firm's own request list (We Care Freedom Wealth, 2027-01-01). */
+export const EQUITY_TASKS_FLAG = "equityTasks";
 /** Firm flag: the longer list of service requests (mandate, SIP cancel, minor to major …). */
 export const MORE_SERVICE_TYPES_FLAG = "moreServiceTypes";
 
@@ -70,6 +72,45 @@ export type RequestType = {
 
 /** Insurance requests ask for the policy number in the folio slot and the premium (or claim) in the amount slot. */
 const POLICY = { folio: "Policy number" };
+
+/** The Equity Team's requests (flag `equityTasks`), worded and ordered as the firm gave them. */
+const EQUITY_REQUESTS: Array<[key: string, label: string]> = [
+  ["eq_account_transfer_closure", "Account Transfer Cum Closure Request"],
+  ["eq_address_change", "Address Change"],
+  ["eq_api_authorisation", "Authorisation to Place Instructions (API)"],
+  ["eq_bank_details", "Bank Details Change & Add"],
+  ["eq_broker_code", "Broker Code Change"],
+  ["eq_bsda", "BSDA"],
+  ["eq_cdsl_login", "CDSL Login (Off market Stock Transfer)"],
+  ["eq_cheque_revalidation", "Cheque Revalidation"],
+  ["eq_cms_cheque", "CMS Cheque Deposit"],
+  ["eq_courier", "Courier Details"],
+  ["eq_daily_work", "Daily work"],
+  ["eq_dividend_claim", "Dividend Claim"],
+  ["eq_dormant_activation", "Dormant Account Activation"],
+  ["eq_dp_holding", "DP Holding Statement"],
+  ["eq_family_declaration", "Family Declaration (One Mo & Email id in all family member)"],
+  ["eq_huf_demat", "HUF Demat A/c Open"],
+  ["eq_ipo", "IPO"],
+  ["eq_kyc_kra", "KYC & KRA"],
+  ["eq_ledger_report", "Ledger Report"],
+  ["eq_mobile_app", "Mobile Application"],
+  ["eq_name_change", "Name Change"],
+  ["eq_nomination", "Nomination"],
+  ["eq_nre_nro", "NRE/NRO A/c Open"],
+  ["eq_off_market_dis", "Off Market Stock Transfer DIS Slip"],
+  ["eq_online_closure", "Online Account Closure"],
+  ["eq_other", "Other"],
+  ["eq_pl_report", "P & L Report"],
+  ["eq_pan_aadhaar", "Pan & Adhar Linking"],
+  ["eq_physical_demat_open", "Physical Demat A/c Open"],
+  ["eq_dematerialisation", "Physical Share Dematerialization (DEMAT)"],
+  ["eq_segment_activation", "Segment Activation"],
+  ["eq_trading_demat_open", "Trading & Demat A/c Open"],
+  ["eq_transaction_statement", "Transaction Statement"],
+  ["eq_transmission_death", "Transmission Case (Death)"],
+  ["eq_unlisted_share", "Unlisted Share Product"],
+];
 
 const REQUEST_TYPE_LIST: RequestType[] = [
   // ── Financial ──
@@ -376,6 +417,9 @@ const REQUEST_TYPE_LIST: RequestType[] = [
     labels: POLICY,
     checklist: [],
   },
+
+  // ── Equity Team (firms with the equityTasks flag) ──
+  ...EQUITY_REQUESTS.map(([key, label]): RequestType => ({ key, label, category: "equity", fields: [], rowFields: [], own: true, checklist: [] })),
 ];
 
 /**
@@ -388,8 +432,8 @@ export const RTA_DATA_CHECK = "RTA data check";
 
 export const REQUEST_TYPES: RequestType[] = REQUEST_TYPE_LIST.map((r) => ({
   ...r,
-  // An insurance request has no registrar record to check.
-  checklist: r.category === "insurance" || r.checklist.includes(RTA_DATA_CHECK) ? r.checklist : [...r.checklist, RTA_DATA_CHECK],
+  // An insurance or demat request has no mutual-fund registrar record to check.
+  checklist: r.category === "insurance" || r.category === "equity" || r.checklist.includes(RTA_DATA_CHECK) ? r.checklist : [...r.checklist, RTA_DATA_CHECK],
 }));
 
 /**
@@ -443,15 +487,18 @@ export const TRIMMED_FINANCIAL_KEYS: readonly string[] = [
 ];
 
 export const requestTypesFor = (c: Exclude<TaskCategory, "general">, more = false, ownList = false, extraFinancial = false, trimmed = false) => {
+  if (c === "equity") return REQUEST_TYPES.filter((r) => r.category === c);
   if (ownList && c === "non_financial") return OWN_SERVICE_KEYS.map((k) => REQUEST_TYPE_BY_KEY[k]);
   const list = REQUEST_TYPES.filter((r) => r.category === c && !r.own && (more || !r.more) && !(trimmed && TRIMMED_FINANCIAL_KEYS.includes(r.key)));
   return extraFinancial && c === "financial" ? [...list, ...REQUEST_TYPES.filter((r) => r.own && r.category === c)] : list;
 };
 
 /** A task whose request table (lib/tasks/request-lines) holds different
- *  requests: any row moves money → multi_financial, else multi_service. */
+ *  requests: any row moves money → multi_financial; all Equity Team requests →
+ *  multi_equity; else multi_service. */
 export const MULTI_FINANCIAL = "multi_financial";
 export const MULTI_SERVICE = "multi_service";
+export const MULTI_EQUITY = "multi_equity";
 
 /** Which category a stored task type belongs to. `financial` / `non_financial`
  *  are the old bare category values the form used to save. */
@@ -459,6 +506,7 @@ export function categoryOfType(type: string | null | undefined): TaskCategory {
   if (!type) return "general";
   if (type === "financial" || type === MULTI_FINANCIAL) return "financial";
   if (type === "non_financial" || type === MULTI_SERVICE) return "non_financial";
+  if (type === MULTI_EQUITY) return "equity";
   return REQUEST_TYPE_BY_KEY[type]?.category ?? "general";
 }
 
@@ -484,6 +532,7 @@ export const CATEGORY_LABEL: Record<Exclude<TaskCategory, "general">, string> = 
   financial: "Financial",
   non_financial: "Non-financial",
   insurance: "Insurance",
+  equity: "Equity Team",
 };
 
 export function rowFieldLabel(f: RowField, req: RequestType): string {
