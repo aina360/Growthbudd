@@ -110,16 +110,16 @@ export function BrokerageImport({ onDone }: { onDone: () => void }) {
                 </p>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead><tr><th className="text-left">Date</th><th className="text-right">Report</th><th className="text-right">On the desk</th><th className="text-right">Clients</th></tr></thead>
+                    <thead><tr><th className="px-2 py-1.5 text-left">Date</th><th className="px-2 py-1.5 text-right">Report</th><th className="px-2 py-1.5 text-right">On the desk</th><th className="px-2 py-1.5 text-right">Clients</th></tr></thead>
                     <tbody>
                       {preview.days.map((d) => (
                         <tr key={d.date}>
-                          <td className="whitespace-nowrap">{formatDate(d.date)}</td>
-                          <td className="text-right tabular-nums">{rupees(d.brokerage)}</td>
-                          <td className={`text-right tabular-nums ${d.typed != null && differs(d.typed, d.brokerage) ? "font-semibold text-warning" : ""}`}>
+                          <td className="px-2 py-1.5 whitespace-nowrap">{formatDate(d.date)}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{rupees(d.brokerage)}</td>
+                          <td className={`px-2 py-1.5 text-right tabular-nums ${d.typed != null && differs(d.typed, d.brokerage) ? "font-semibold text-warning" : ""}`}>
                             {d.typed != null ? rupees(d.typed) : d.reported != null ? `${rupees(d.reported)} (earlier report)` : "—"}
                           </td>
-                          <td className="text-right tabular-nums">{d.clients}</td>
+                          <td className="px-2 py-1.5 text-right tabular-nums">{d.clients}</td>
                         </tr>
                       ))}
                     </tbody>

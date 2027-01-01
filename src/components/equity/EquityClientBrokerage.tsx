@@ -146,10 +146,10 @@ export function EquityClientBrokerage() {
           <div className="overflow-x-auto">
             {view === "rm" ? (
               <table className="w-full text-sm">
-                <thead><tr><th className="text-left">RM</th><th className="text-right">Clients</th><th className="text-right">Brokerage</th><th className="text-right">Turnover</th></tr></thead>
+                <thead><tr><th className="px-3 py-2 text-left">RM</th><th className="px-3 py-2 text-right">Clients</th><th className="px-3 py-2 text-right">Brokerage</th><th className="px-3 py-2 text-right">Turnover</th></tr></thead>
                 <tbody>
                   {byRm(rows).map((r) => (
-                    <tr key={r.name}><td>{r.name}</td><td className="text-right tabular-nums">{r.clients}</td><td className="text-right font-medium tabular-nums">{rupees(r.brokerage)}</td><td className="text-right tabular-nums">{rupees(r.turnover)}</td></tr>
+                    <tr key={r.name}><td className="px-3 py-2">{r.name}</td><td className="px-3 py-2 text-right tabular-nums">{r.clients}</td><td className="px-3 py-2 text-right font-medium tabular-nums">{rupees(r.brokerage)}</td><td className="px-3 py-2 text-right tabular-nums">{rupees(r.turnover)}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -157,27 +157,27 @@ export function EquityClientBrokerage() {
               <table className="w-full text-sm">
                 <thead>
                   <tr>
-                    <th className="text-left">Client</th><th className="text-left">RM</th><th className="text-right">Brokerage</th><th className="text-right">Cash</th><th className="text-right">F&amp;O</th>
-                    {hasOther && <th className="text-right">Other</th>}
-                    <th className="text-right">Turnover</th><th className="text-right">Days</th><th className="text-left">Last traded</th>
+                    <th className="px-3 py-2 text-left">Client</th><th className="px-3 py-2 text-left">RM</th><th className="px-3 py-2 text-right">Brokerage</th><th className="px-3 py-2 text-right">Cash</th><th className="px-3 py-2 text-right">F&amp;O</th>
+                    {hasOther && <th className="px-3 py-2 text-right">Other</th>}
+                    <th className="px-3 py-2 text-right">Turnover</th><th className="px-3 py-2 text-right">Days</th><th className="px-3 py-2 text-left">Last traded</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.key}>
-                      <td>
+                      <td className="px-3 py-2">
                         {r.investorId ? <Link href={`/dashboard/investors/${r.investorId}`} className="font-medium hover:underline">{r.name}</Link> : r.name && <span className="font-medium">{r.name}</span>}
                         <span className={`text-muted-foreground ${r.name ? "block text-xs" : ""}`}>{r.codes.join(", ")}</span>
-                        {!r.investorId && <Button variant="secondary" size="sm" className="mt-1" onClick={() => { setClient(null); setLinking(r.codes[0]); }}>Link client</Button>}
+                        {!r.investorId && <Button variant="secondary" size="sm" className={r.name ? "mt-1" : "ml-2"} onClick={() => { setClient(null); setLinking(r.codes[0]); }}>Link client</Button>}
                       </td>
-                      <td className="whitespace-nowrap text-muted-foreground">{r.rmName ?? "—"}</td>
-                      <td className="text-right font-medium tabular-nums">{rupees(r.brokerage)}</td>
-                      <td className="text-right tabular-nums">{rupees(r.cash)}</td>
-                      <td className="text-right tabular-nums">{rupees(r.fno)}</td>
-                      {hasOther && <td className="text-right tabular-nums">{rupees(r.other)}</td>}
-                      <td className="text-right tabular-nums">{rupees(r.turnover)}</td>
-                      <td className="text-right tabular-nums">{r.days}</td>
-                      <td className="whitespace-nowrap">{formatDate(r.lastTraded)}</td>
+                      <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">{r.rmName ?? "—"}</td>
+                      <td className="px-3 py-2 text-right font-medium tabular-nums">{rupees(r.brokerage)}</td>
+                      <td className={`px-3 py-2 text-right tabular-nums ${r.cash ? "" : "text-muted-foreground"}`}>{rupees(r.cash)}</td>
+                      <td className={`px-3 py-2 text-right tabular-nums ${r.fno ? "" : "text-muted-foreground"}`}>{rupees(r.fno)}</td>
+                      {hasOther && <td className={`px-3 py-2 text-right tabular-nums ${r.other ? "" : "text-muted-foreground"}`}>{rupees(r.other)}</td>}
+                      <td className="px-3 py-2 text-right tabular-nums">{rupees(r.turnover)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{r.days}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{formatDate(r.lastTraded)}</td>
                     </tr>
                   ))}
                 </tbody>
