@@ -1,4 +1,4 @@
-/** A person's insurance target for a month, and who may open which insurance report (migration 0479; lib/reports/insurance). */
+/** A person's insurance target for a month, and who may open which insurance report (migration 0481; lib/reports/insurance). */
 
 import { sql } from "drizzle-orm";
 import { date, integer, numeric, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
