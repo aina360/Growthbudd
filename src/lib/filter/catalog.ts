@@ -14,6 +14,7 @@
  */
 
 import { TASK_CATEGORIES, TASK_CATEGORY_NAME, taskCategorySql } from "@/lib/tasks/category-sql";
+import { TASK_STEP_VALUES, taskStatusMatchSql } from "@/lib/tasks/status-filter";
 import type { FilterOperator } from "./ast";
 import { CLIENT_TYPE_KEYS, clientTypeDef } from "@/lib/investors/client-types";
 import { COMMON_NUMBER_OPS, COMMON_STRING_OPS, COMMON_DATE_OPS, COMMON_ENUM_OPS } from "./field-ops";
@@ -66,6 +67,9 @@ export interface FieldDef {
   firmOnly?: true;
   /** No longer offered. A saved filter that already uses it still compiles. */
   retired?: true;
+  /** Choices that are not in the column itself (a task's work steps). When one is among the values of
+   *  "is" / "is not", `match` gives the whole condition; it writes only fixed values into the SQL. */
+  extra?: { values: readonly string[]; match: (values: string[]) => string };
 }
 
 export interface SubjectCatalog {
@@ -464,6 +468,8 @@ export const taskCatalog: SubjectCatalog = {
       sql: "tk.status",
       ops: COMMON_ENUM_OPS,
       enumValues: ["open", "in_progress", "blocked", "completed", "cancelled"],
+      // We Care's steps (lib/tasks/status-filter); offered only where the Tasks page loads them.
+      extra: { values: TASK_STEP_VALUES, match: (v) => taskStatusMatchSql(v, "tk") },
     },
     {
       key: "priority",

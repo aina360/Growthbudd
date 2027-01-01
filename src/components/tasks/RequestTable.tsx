@@ -27,7 +27,7 @@ import { formatMoney } from "@/lib/format";
 import { frequenciesFor, REQUEST_TYPE_BY_KEY, requestTypesFor, withSifRequests, type RequestType, type TaskCategory } from "@/lib/tasks/request-types";
 import { emptyLine, lineNum, type FamilyMember, type LineValues } from "@/lib/tasks/line-values";
 import { asksMode, lineColumnLabel, lineColumns, modeLabel, modeOptions, type ModeChoices } from "@/lib/tasks/request-lines";
-import { INSURANCE_TYPE_GROUPS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
+import { INSURANCE_TYPE_GROUPS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, txnStatusShown, hasTxnStatus, asksInsuranceType, asksOldNewDetails, asksPaymentMode, asksPlatform, asksStartDate, oldNewLabels, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
 
 export type RequestCategory = Exclude<TaskCategory, "general">;
 type LineColumn = ReturnType<typeof lineColumns> extends Set<infer C> ? C : never;
@@ -499,7 +499,7 @@ export function RequestTable({
                   {show.status && <td className="px-2 py-1.5">
                     {hasTxnStatus(l.requestKey, category, serviceStatus) ? (
                       <ThemeSelect
-                        value={l.txnStatus || "pending"}
+                        value={txnStatusShown(rowStatuses, l.txnStatus || "pending")}
                         onChange={(v) => setLine(i, { txnStatus: v === "pending" ? "" : (v as LineValues["txnStatus"]) })}
                         options={txnStatusChoices(rowStatuses, l.txnStatus || "pending")}
                         className={CELL}

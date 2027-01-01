@@ -1482,7 +1482,9 @@ Two per-firm switches, on for ARN-249212 by migration 0467 (which also puts MFU,
 
 **We Care's row statuses and Transact Through** (2026-12-31, ARN-249212, migration 0471): `taskRowWorkStatuses` adds Started, In
 Process, Link Sent, Link Approved, Link Not Approved and Not Solved to a row's Status. A row status never changes the task's own
-(unlike `taskFinancialWorkStatus`), and books like Pending. `taskTransactThrough` asks Transact Through (MFU, NSE, AMC, CAMS,
+(unlike `taskFinancialWorkStatus`), and books like Pending. There Started
+stands in for Pending (2027-01-01): Pending is not offered and a row with nothing stored reads Started, in the export too
+(`txnStatusShown`). `taskTransactThrough` asks Transact Through (MFU, NSE, AMC, CAMS,
 KFintech, Physical) on each Financial row, kept in the row's `platform`, so the booked entry takes it. Web only.
 
 **We Care's shorter Financial list** (2026-12-31): switch `trimmedFinancialList` (ARN-249212, migration 0471) leaves Purchase
@@ -2051,8 +2053,11 @@ We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for 
 
 We Care, 2027-01-01. Firm switch `taskAllWorkStatus` (on for ARN-249212 by migration 0482; needs `taskFinancialWorkStatus`): the
 Status box of a task that is not Financial offers Started, In Process, Link Sent, Link Approved, Link Not Approved and Not Solved
-beside Open, Completed and Cancelled (not Rejected). In Process replaces In Progress (an in-progress task reads In Process) and
-Blocked is not offered: it shows only where the CRM blocked the task (Need information). The list filter and board say the same. `statusBoxOf` (`lib/tasks/status-choices.ts`) is the one list for the task page, the Tasks
+beside Completed and Cancelled (not Rejected). Started replaces Open and In Process replaces In Progress (an open task reads
+Started, an in-progress one In Process) and
+Blocked is not offered: it shows only where the CRM blocked the task (Need information). The board says the same. The list's
+Status filter and the Advanced filter offer these choices (`lib/tasks/status-filter.ts`): a plain one matches the task's own
+status, a step the tasks whose box reads it, by a SQL twin of the box that a test holds to it. `statusBoxOf` (`lib/tasks/status-choices.ts`) is the one list for the task page, the Tasks
 list and Sheet view. On such a task a step shows only while the task's status is the step's own (`stepShown`); a plain status picked
 over a step is sent with `workStatus: null`. Zoho write-back sends what the box shows. Web only.
 

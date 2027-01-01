@@ -54,8 +54,9 @@ describe("the work steps on every task (taskAllWorkStatus)", () => {
     expect(workScopeOf({ taskFinancialWorkStatus: true })).toBe("financial");
     expect(workScopeOf({ taskFinancialWorkStatus: true, taskAllWorkStatus: true })).toBe("all");
   });
-  it("adds the six in place of In Progress and Blocked, and leaves a Financial task's box alone", () => {
-    expect(labels(task())).toEqual(["Open", "Completed", "Cancelled", ...ADDED]);
+  it("adds the six in place of Open, In Progress and Blocked, and leaves a Financial task's box alone", () => {
+    expect(labels(task())).toEqual([...ADDED, "Completed", "Cancelled"]);
+    expect(statusBoxOf(task(), "all").value).toBe("started");
     expect(labels(money())).toEqual(statusBoxOf(money(), "financial").options.map((o) => o.label));
   });
   it("reads a step only while the task's status is the step's own", () => {

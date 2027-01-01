@@ -14,13 +14,14 @@ import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { activityScopeSql } from "@/lib/activities/scope";
 import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
+import { hasStepValue, taskStatusMatchSql } from "@/lib/tasks/status-filter";
 import { taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { taskSearchSql } from "@/lib/tasks/search";
 import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
 import { overdueTaskSql, srOverdueSql, srWhere, staffWhere, taskAwaitingSql } from "@/lib/metrics";
 import { FINANCIAL_TASK_TYPES, taskInvestor, taskLead } from "@/lib/dashboard/my/window";
 import { REQUEST_TYPES } from "@/lib/tasks/request-types";
-import { PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
+import { ROW_STATUSES_FLAG, PAYMENT_MODE_OPTIONS } from "@/lib/tasks/request-table-rules";
 import { POLICY_TYPE_LABEL } from "@/lib/insurance/book";
 import { INFLOW_SOURCE_LABELS } from "@/db/schema";
 import { d, dIst, dt, inFilter, userName } from "../helpers";
@@ -112,7 +113,8 @@ export const tasksExport: ExportModule = {
       else if (tab) conds.push(OPEN_TASK);
       if (tab === "today") conds.push(sql`${DUE_DAY} = ${IST_TODAY}`);
       if (tab === "upcoming") conds.push(sql`${DUE_DAY} > ${IST_TODAY}`);
-      if (statusFilter.length) conds.push(...inFilter(statusFilter.join(","), sql`tasks.status`));
+      if (hasStepValue(statusFilter)) conds.push(sql.raw(taskStatusMatchSql(statusFilter, "tasks")));
+      else if (statusFilter.length) conds.push(...inFilter(statusFilter.join(","), sql`tasks.status`));
       else if (!tab && !approval && !state && !filterMentions(decodeAdvancedFilter(sp.af), "status")) conds.push(OPEN_TASK);
       if (!statusFilter.length) {
         if (state === "pending") conds.push(sql`tasks.status IN ('open', 'in_progress') AND NOT ${taskAwaitingSql("tasks")}`);
@@ -191,8 +193,8 @@ export const tasksExport: ExportModule = {
 
     { key: "req_schemes", label: "Schemes", group: "Request details", sql: sql`COALESCE((SELECT string_agg(r->>'schemeName', '; ') FROM jsonb_array_elements(${reqRows}) r), tasks.meta->'request'->>'scheme')` },
     { key: "req_insurance_type", label: "Insurance type", group: "Request details", sql: sql`(SELECT string_agg(DISTINCT ${labelled(sql`r->>'insuranceType'`, POLICY_TYPE_LABEL)}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'insuranceType' IS NOT NULL)` },
-    // In the order of "Schemes"; a row with nothing marked is Pending.
-    { key: "req_txn_status", label: "Transaction status", group: "Request details", sql: sql`(SELECT string_agg(initcap(replace(COALESCE(NULLIF(r->>'txnStatus', ''), 'pending'), '_', ' ')), '; ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'txnStatus', '') <> '' OR COALESCE(NULLIF(r->>'requestKey', ''), tasks.type) IN (${sql.join(FINANCIAL_KEYS.map((k) => sql`${k}`), sql`, `)}))` },
+    // In the order of "Schemes"; a row with nothing marked is Pending, or Started where the firm has the row steps.
+    { key: "req_txn_status", label: "Transaction status", group: "Request details", sql: sql`(SELECT string_agg(initcap(replace(COALESCE(NULLIF(r->>'txnStatus', ''), CASE WHEN EXISTS (SELECT 1 FROM subscriptions fs WHERE fs.tenant_id = tasks.tenant_id AND fs.feature_flags_override->>'${sql.raw(ROW_STATUSES_FLAG)}' = 'true') THEN 'started' ELSE 'pending' END), '_', ' ')), '; ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'txnStatus', '') <> '' OR COALESCE(NULLIF(r->>'requestKey', ''), tasks.type) IN (${sql.join(FINANCIAL_KEYS.map((k) => sql`${k}`), sql`, `)}))` },
     { key: "req_from", label: "From scheme (switch / STP)", group: "Request details", sql: sql`(SELECT string_agg(r->>'fromSchemeName', '; ') FROM jsonb_array_elements(${reqRows}) r WHERE r->>'fromSchemeName' IS NOT NULL)` },
     { key: "req_amount", label: "Amount", group: "Request details", sql: sql`tasks.meta->>'boValue'`, kind: "money" },
     { key: "req_mode", label: "Mode", group: "Request details", sql: sql`COALESCE((SELECT string_agg(DISTINCT ${labelled(sql`r->>'mode'`, { nse: "NSE", cams: "CAMS" })}, ', ') FROM jsonb_array_elements(${reqRows}) r WHERE COALESCE(r->>'mode', '') <> ''), ${human(sql`tasks.meta->>'boChannel'`)})` },

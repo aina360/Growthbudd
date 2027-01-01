@@ -89,9 +89,12 @@ export const TXN_STATUS_KEYS = ALL_TXN_STATUSES.map(([k]) => k) as [TxnStatus, .
 export const STORED_TXN_STATUS_KEYS = TXN_STATUS_KEYS.filter((k) => k !== "pending") as [StoredTxnStatus, ...StoredTxnStatus[]];
 export const txnStatusOf = (l: { txnStatus?: unknown }): TxnStatus => TXN_STATUS_KEYS.find((k) => k === l.txnStatus) ?? "pending";
 export const txnStatusLabel = (s: TxnStatus) => ALL_TXN_STATUSES.find(([k]) => k === s)![1];
+/** With those steps on, Started stands in for Pending (We Care, 2027-01-01): Pending is not offered,
+ *  and a row with nothing stored reads Started. */
+export const txnStatusShown = (more: boolean, held: TxnStatus): TxnStatus => (more && held === "pending" ? "started" : held);
 /** What the dropdown offers. A status the row already holds stays on offer. */
 export const txnStatusChoices = (more: boolean, held: TxnStatus): [TxnStatus, string][] =>
-  more ? ALL_TXN_STATUSES : TXN_STATUSES.some(([k]) => k === held) ? TXN_STATUSES : [...TXN_STATUSES, [held, txnStatusLabel(held)]];
+  more ? ALL_TXN_STATUSES.filter(([k]) => k !== "pending") : TXN_STATUSES.some(([k]) => k === held) ? TXN_STATUSES : [...TXN_STATUSES, [held, txnStatusLabel(held)]];
 /** A Financial request has one, and a Non-financial one where the firm has it so (`service`, flag
  *  taskServiceRowStatus); a row with no request chosen goes by the task's type. */
 export const hasTxnStatus = (requestKey: string | undefined, taskCategory: string, service = false) => {
