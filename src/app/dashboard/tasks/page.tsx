@@ -51,6 +51,7 @@ import { SHEET_PAGE_SIZE, canUseSheet, sheetPageKey, taskSheet } from "@/lib/she
 import { indiaToday } from "@/lib/sheet/core";
 import { TASK_LIST_STATUS_FLAG, TASK_SHEET_FLAG } from "@/lib/tasks/status-choices";
 import { workScopeOf } from "@/lib/tasks/status-choices";
+import { TASK_STATUS_FILTER_OPTIONS, hasStepValue, taskStatusMatchSql } from "@/lib/tasks/status-filter";
 import { AdvancedFilterButton } from "@/components/filter/AdvancedFilterButton";
 import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter, filterMentions, legacyFilterHref } from "@/lib/filter/url-ast";
 import { astExistsCondition } from "@/lib/filter/embed";
@@ -234,7 +235,8 @@ export default async function TasksPage({
     const listConds: any[] = [];
     if (!isKanban) {
       if (statusFilter.length) {
-        listConds.push(inArray(tasks.status, statusFilter as any));
+        // A work step (We Care) is matched by what the Status box reads (lib/tasks/status-filter).
+        listConds.push(hasStepValue(statusFilter) ? sql.raw(taskStatusMatchSql(statusFilter, "tasks")) : inArray(tasks.status, statusFilter as any));
         if (tab) listConds.push(tabCond[tab]);
       } else {
         listConds.push(tabCond[tab]);
@@ -495,15 +497,16 @@ export default async function TasksPage({
                 type: "multi" as const,
                 key: "status",
                 label: "Status",
-                options: [
-                  { value: "open", label: "Open" },
-                  // We Care: In Process stands for In Progress, and Blocked is not offered.
-                  ...(workScopeOf(tenantFlags) === "all"
-                    ? [{ value: "in_progress", label: "In Process" }]
-                    : [{ value: "in_progress", label: "In progress" }, { value: "blocked", label: "Blocked" }]),
-                  { value: "completed", label: "Completed" },
-                  { value: "cancelled", label: "Cancelled" },
-                ],
+                // We Care filters by the same statuses a task's Status box offers.
+                options: workScopeOf(tenantFlags) === "all"
+                  ? TASK_STATUS_FILTER_OPTIONS
+                  : [
+                      { value: "open", label: "Open" },
+                      { value: "in_progress", label: "In progress" },
+                      { value: "blocked", label: "Blocked" },
+                      { value: "completed", label: "Completed" },
+                      { value: "cancelled", label: "Cancelled" },
+                    ],
               }]
             : []),
           {
@@ -572,7 +575,7 @@ export default async function TasksPage({
           {!isKanban && !isSheet && (
             <ColumnManager dialog moduleKey="tasks" columns={columnDefs} extraFields={extraOptions} prefs={colPrefs} pinFirst={pinned} />
           )}
-          <AdvancedFilterButton subject="task" fieldOptions={result.advancedOptions} />
+          <AdvancedFilterButton subject="task" fieldOptions={workScopeOf(tenantFlags) === "all" ? { ...result.advancedOptions, status: TASK_STATUS_FILTER_OPTIONS } : result.advancedOptions} />
           <CustomViews
             compact
             viewsKey="views:tasks"

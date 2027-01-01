@@ -18,7 +18,7 @@ describe("Tasks tab counts", () => {
   });
 
   it("leaves the Status and Due filters out of the other tabs' counts, since clicking a tab clears them", () => {
-    expect(page).toContain("listConds.push(inArray(tasks.status, statusFilter as any));");
+    expect(page).toContain('listConds.push(hasStepValue(statusFilter) ? sql.raw(taskStatusMatchSql(statusFilter, "tasks")) : inArray(tasks.status, statusFilter as any));');
     expect(page).toContain("listConds.push(dueConds.length === 1 ? dueConds[0] : or(...dueConds)!);");
     expect(page).toContain("if (!isKanban) tabCounts[tab] = total;");
   });

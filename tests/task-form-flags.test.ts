@@ -21,6 +21,6 @@ describe("the task forms' switches", () => {
     expect(read("src/app/dashboard/tasks/new/page.tsx")).not.toContain("license?.featureFlags");
   });
   it("a row's status offers every step", () => {
-    expect(txnStatusChoices(true, "started").map(([, l]) => l)).toEqual(["Pending", "Started", "In Process", "Link Sent", "Link Approved", "Link Not Approved", "Not Solved", "Completed", "Rejected"]);
+    expect(txnStatusChoices(true, "started").map(([, l]) => l)).toEqual(["Started", "In Process", "Link Sent", "Link Approved", "Link Not Approved", "Not Solved", "Completed", "Rejected"]);
   });
 });

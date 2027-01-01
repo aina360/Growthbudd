@@ -169,7 +169,7 @@ export function TaskRequestEditor({
   if (!open) {
     return (
       <div className="space-y-2">
-        <TaskRequestSummary type={task.type} meta={task.meta} status={mayEdit ? { set: setStatus, picked, saving: marking, more: on(ROW_STATUSES_FLAG) } : undefined} platformLabel={transactThrough ? "Transact Through" : undefined} serviceStatus={on(SERVICE_ROW_STATUS_FLAG)} />
+        <TaskRequestSummary type={task.type} meta={task.meta} status={mayEdit ? { set: setStatus, picked, saving: marking } : undefined} platformLabel={transactThrough ? "Transact Through" : undefined} serviceStatus={on(SERVICE_ROW_STATUS_FLAG)} />
         {mayEdit &&
           (clientId || forLead ? (
             <Button size="sm" variant="secondary" icon={<Pencil className="size-3.5" aria-hidden />} onClick={start}>

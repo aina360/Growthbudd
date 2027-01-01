@@ -26,8 +26,9 @@ import {
   type RequestRow,
 } from "@/lib/tasks/request-types";
 import { modeLabel } from "@/lib/tasks/request-lines";
-import { hasTxnStatus, paymentModeLabel, txnStatusChoices, txnStatusLabel, txnStatusOf, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
+import { ROW_STATUSES_FLAG, hasTxnStatus, paymentModeLabel, txnStatusChoices, txnStatusLabel, txnStatusOf, txnStatusShown, type TableLine, type TxnStatus } from "@/lib/tasks/request-table-rules";
 import { policyTypeLabel } from "@/lib/insurance/book";
+import { useFirmFlag } from "@/components/common/FirmFlags";
 
 
 function legacyRow(r: RequestDetails, amount: number | null): RequestRow | null {
@@ -49,24 +50,23 @@ export type RowStatusControl = {
   /** Chosen and not yet reloaded. */
   picked: Record<number, TxnStatus>;
   saving: boolean;
-  /** The firm's `taskRowWorkStatuses` flag. */
-  more: boolean;
 };
 
 const TXN_TONE = { pending: "neutral", started: "info", in_process: "info", link_sent: "info", link_approved: "info", link_not_approved: "warning", not_solved: "warning", completed: "success", rejected: "danger" } as const;
 const TXN_TEXT: Partial<Record<TxnStatus, string>> = { completed: "text-success", rejected: "text-destructive" };
 
 function TxnCell({ row, stored, control }: { row: number; stored: TxnStatus; control?: RowStatusControl }) {
-  const value = control?.picked[row] ?? stored;
+  const more = useFirmFlag(ROW_STATUSES_FLAG);
+  const value = txnStatusShown(more, control?.picked[row] ?? stored);
   if (!control) return <Badge tone={TXN_TONE[value]}>{txnStatusLabel(value)}</Badge>;
   return (
     <ThemeSelect
       value={value}
       onChange={(v) => control.set(row, v as TxnStatus)}
-      options={txnStatusChoices(control.more, value)}
+      options={txnStatusChoices(more, value)}
       disabled={control.saving}
       className={`h-7 py-0 text-xs ${TXN_TEXT[value] ?? ""}`}
-      wrapperClassName={control.more ? "w-44" : "w-32"}
+      wrapperClassName={more ? "w-44" : "w-32"}
       aria-label={`Row ${row + 1} transaction status`}
     />
   );

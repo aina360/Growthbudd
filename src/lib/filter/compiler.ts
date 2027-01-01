@@ -110,6 +110,14 @@ class Compiler {
       throw new Error(`Operator '${node.op}' not allowed for field '${def.key}'`);
     }
 
+    if (def.extra && (node.op === "eq" || node.op === "ne" || node.op === "in" || node.op === "not_in")) {
+      const picked = (Array.isArray(node.value) ? node.value : [node.value]).map(String);
+      if (picked.some((v) => def.extra!.values.includes(v))) {
+        const any = def.extra.match(picked);
+        return node.op === "eq" || node.op === "in" ? any : `NOT ${any}`;
+      }
+    }
+
     // A field holding several answers (tags, a custom multi-select — a jsonb
     // array): "is" means the row holds any of those picked, "is not" none.
     const array = def.listSql ?? (def.type === "multi_enum" ? fieldSql : null);

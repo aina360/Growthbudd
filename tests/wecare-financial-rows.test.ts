@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bookableLines, STORED_TXN_STATUS_KEYS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, txnStatusOf } from "@/lib/tasks/request-table-rules";
+import { bookableLines, STORED_TXN_STATUS_KEYS, TRANSACT_THROUGH_OPTIONS, txnStatusChoices, txnStatusOf, txnStatusShown } from "@/lib/tasks/request-table-rules";
 import { RequestLineInput, RowStatus } from "@/lib/tasks/request-line-input";
 
 const labels = (more: boolean, held: Parameters<typeof txnStatusChoices>[1]) => txnStatusChoices(more, held).map(([, label]) => label);
@@ -7,7 +7,13 @@ const labels = (more: boolean, held: Parameters<typeof txnStatusChoices>[1]) => 
 describe("a Financial row's extra statuses", () => {
   it("are offered only with the switch on", () => {
     expect(labels(false, "pending")).toEqual(["Pending", "Completed", "Rejected"]);
-    expect(labels(true, "pending")).toEqual(["Pending", "Started", "In Process", "Link Sent", "Link Approved", "Link Not Approved", "Not Solved", "Completed", "Rejected"]);
+    expect(labels(true, "pending")).toEqual(["Started", "In Process", "Link Sent", "Link Approved", "Link Not Approved", "Not Solved", "Completed", "Rejected"]);
+  });
+
+  it("read Started where nothing is stored, with no Pending to pick", () => {
+    expect(txnStatusShown(true, txnStatusOf({}))).toBe("started");
+    expect(txnStatusShown(false, txnStatusOf({}))).toBe("pending");
+    expect(txnStatusShown(true, "completed")).toBe("completed");
   });
 
   it("keep showing on a row that holds one after the switch goes off", () => {
