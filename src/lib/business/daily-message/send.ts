@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { withSystem, withTenant } from "@/db/client";
 import { loadTenantLicense } from "@/lib/auth/license";
 import { getDayMfBusiness } from "@/lib/metrics/entries";
+import { hasBirthdaySql } from "@/lib/investors/type-rules";
 import { aliveClient } from "@/lib/metrics/scope";
 import { indiaDay } from "@/lib/tasks/daily-report/core";
 import { safeWorkflowHttp } from "@/lib/workflow/safe-http";
@@ -19,13 +20,13 @@ export function buildDay(tenantId: string, day: string): Promise<DayBusiness> {
   return withTenant(tenantId, async (tx) => dayBusiness(day, await getDayMfBusiness(tx, tenantId, day)));
 }
 
-/** Every live client whose birthday it is, a dormant one too: the firm's old list had them. */
+/** Every live person whose birthday it is, a dormant client too: the firm's old list had them. An HUF or a society has none. */
 export function buildBirthdays(tenantId: string, day: string): Promise<Named[]> {
   return withTenant(tenantId, async (tx) => {
     const r = await tx.execute(sql`
       SELECT i.name, u.name AS rm FROM investors i
         LEFT JOIN users u ON u.id = i.rm_id AND u.tenant_id = i.tenant_id
-       WHERE i.tenant_id = ${tenantId}::uuid AND ${aliveClient("i")}
+       WHERE i.tenant_id = ${tenantId}::uuid AND ${aliveClient("i")} AND ${hasBirthdaySql("i")}
          AND i.dob IS NOT NULL AND to_char(i.dob, 'MM-DD') = ${day.slice(5)}
        ORDER BY upper(i.name), i.id
     `);

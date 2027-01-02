@@ -103,16 +103,18 @@ describe.skipIf(!TEST_DB)("Daily business message — database", () => {
   });
 
   it("posts the day's birthdays from live clients only, apart from the business message", async () => {
-    const person = async (tenant: string, name: string, dob: string | null, status = "active", gone = false, rm: string | null = null) => {
+    const person = async (tenant: string, name: string, dob: string | null, status = "active", gone = false, rm: string | null = null, more: { pan?: string; type?: string } = {}) => {
       const id = randomUUID();
-      await q(sql`INSERT INTO investors (id, tenant_id, name, pan, dob, status, deleted_at, rm_id)
-                  VALUES (${id}::uuid, ${tenant}::uuid, ${name}, ${"BD" + id.slice(0, 8)}, ${dob}::date, ${status}, ${gone ? "2026-12-01" : null}::timestamptz, ${rm}::uuid)`);
+      await q(sql`INSERT INTO investors (id, tenant_id, name, pan, dob, status, deleted_at, rm_id, investor_category)
+                  VALUES (${id}::uuid, ${tenant}::uuid, ${name}, ${more.pan ?? "BD" + id.slice(0, 8)}, ${dob}::date, ${status}, ${gone ? "2026-12-01" : null}::timestamptz, ${rm}::uuid, ${more.type ?? "individual"})`);
     };
-    await person(on, "zoya", "1990-12-30", "active", false, a);
+    await person(on, "zoya", "1990-12-30", "active", false, a, { pan: "AAAPB1234C" });
     await person(on, "Arun", "2015-12-30", "dormant");
     await person(on, "Other day", "1990-12-31");
     await person(on, "Left", "1990-12-30", "exited");
     await person(on, "Trashed", "1990-12-30", "active", true);
+    await person(on, "An HUF by PAN", "1990-12-30", "active", false, a, { pan: "AAAHB1234C" });
+    await person(on, "An HUF by type", "1990-12-30", "active", false, a, { type: "huf" });
     await person(off, "Another firm", "1990-12-30");
     await setUp(on, { doneFor: DAY });
     await db.withTenant(on, (tx) => store.saveDailyMessage(tx, on, "birthday", { url: "https://n8n.firm.in/b", sendAt: "09:00" }));
