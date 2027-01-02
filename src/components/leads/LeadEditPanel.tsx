@@ -292,6 +292,7 @@ export function LeadEditPanel({ lead, ownerName = null, canReassign = false, kee
           <Row label="Mobile">
             {editing ? (
               <input
+                type="tel"
                 value={form.phone}
                 onChange={(e) => set("phone", e.target.value)}
                 placeholder="+91…"
@@ -362,6 +363,7 @@ export function LeadEditPanel({ lead, ownerName = null, canReassign = false, kee
           <Row label="Intended amount">
             {editing ? (
               <input
+                inputMode="decimal"
                 value={form.intendedAmount}
                 onChange={(e) => set("intendedAmount", e.target.value)}
                 placeholder="500000"

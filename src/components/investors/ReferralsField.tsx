@@ -154,6 +154,7 @@ export function ReferralsField({
                   />
                 </div>
                 <Inp
+                  type="tel"
                   label="Mobile number"
                   value={n.refId ? (card?.mobile ?? n.mobile ?? "") : (n.mobile ?? "")}
                   // A picked person's number is theirs, from their record; a typed person's is typed.
@@ -191,6 +192,7 @@ export function ReferralsField({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {name}
                 <Inp
+                  type="tel"
                   label="Mobile no"
                   value={n.mobile ?? ""}
                   readOnly={!!n.refId}

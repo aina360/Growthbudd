@@ -1735,7 +1735,7 @@ function NewInsuranceForm() {
         )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Email ID" type="email" placeholder="" value={d("email")} setValue={(v) => setD("email", v)} />
-          <Field label="Mobile no" placeholder="" value={d("mobile")} setValue={(v) => setD("mobile", v)} />
+          <Field type="tel" label="Mobile no" placeholder="" value={d("mobile")} setValue={(v) => setD("mobile", v)} />
         </div>
         <Field label="Address — street / line 1" placeholder="" value={d("addressLine1")} setValue={(v) => setD("addressLine1", v)} />
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

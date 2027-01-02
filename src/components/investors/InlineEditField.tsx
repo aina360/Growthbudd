@@ -124,6 +124,7 @@ export function InlineEditField({ spec, display }: { spec: InlineEditSpec; displ
           autoFocus
           disabled={busy}
           type={spec.type === "email" ? "email" : spec.type === "tel" ? "tel" : "text"}
+          inputMode={spec.addressKey === "pincode" ? "numeric" : undefined}
           value={val}
           maxLength={spec.maxLength}
           placeholder={spec.placeholder}

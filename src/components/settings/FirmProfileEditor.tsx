@@ -461,6 +461,7 @@ export function FirmProfileEditor({ tenant }: { tenant: Tenant }) {
           </Field>
           <Field label="Phone">
             <input
+              type="tel"
               value={v.authorizedSignatory?.phone ?? ""}
               onChange={(e) => setSig("phone", e.target.value)}
               className="input-base text-sm w-full"
@@ -576,6 +577,7 @@ export function FirmProfileEditor({ tenant }: { tenant: Tenant }) {
           </Field>
           <Field label="Phone">
             <input
+              type="tel"
               value={v.dataProtectionOfficer?.phone ?? ""}
               onChange={(e) => setDpo("phone", e.target.value)}
               className="input-base text-sm w-full"

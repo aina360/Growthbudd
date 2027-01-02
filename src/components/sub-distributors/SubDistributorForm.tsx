@@ -254,6 +254,7 @@ export function SubDistributorForm({
           </Field>
           <Field label="Mobile">
             <input
+              type="tel"
               value={v.mobile ?? ""}
               onChange={(e) => field("mobile", e.target.value || null)}
               className="input-base text-sm w-full"

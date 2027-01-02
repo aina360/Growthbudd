@@ -163,7 +163,7 @@ function InsurerDialog({ row, firm, onSaved, onClose }: { row: InsurerRow | null
         <div className="mt-4 space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Insurer" required>{(id) => <InsurerField id={id} value={insurer} sections={["general"]} onChange={setInsurer} />}</Field>
-            <Field label="Phone">{(id, d) => <input id={id} aria-describedby={d} className="input-base" value={phone} onChange={(e) => setPhone(e.target.value)} />}</Field>
+            <Field label="Phone">{(id, d) => <input id={id} aria-describedby={d} type="tel" className="input-base" value={phone} onChange={(e) => setPhone(e.target.value)} />}</Field>
             <Field label="Claims email" hint="Separate two with a comma." className="sm:col-span-2">{(id, d) => <input id={id} aria-describedby={d} className="input-base" value={claimEmail} onChange={(e) => setEmail(e.target.value)} />}</Field>
           </div>
           <fieldset><legend className="mb-2 text-sm font-medium">Its own reply times</legend><TimeFields value={times} blank={firm} onChange={setTimes} /></fieldset>

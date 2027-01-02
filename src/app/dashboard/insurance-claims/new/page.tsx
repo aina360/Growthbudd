@@ -195,7 +195,7 @@ function ClaimForm() {
           </Field>
           <Field label="Contact person"><input value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} className="input-base" /></Field>
           <Field label="Email"><input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} className="input-base" /></Field>
-          <Field label="Phone"><input value={form.phone} onChange={(e) => set("phone", e.target.value)} className="input-base" /></Field>
+          <Field label="Phone"><input type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} className="input-base" /></Field>
         </div>
         <Field label="Policy details">
           <textarea value={form.policyDetails} onChange={(e) => set("policyDetails", e.target.value)} rows={2} placeholder="Cover, sum insured, notes…" className="input-base" />

@@ -426,9 +426,9 @@ function NewInvestorPageInner() {
         <Section title="Contact">
           <Field label="Email" type="email" value={form.email} onChange={(v) => set("email", v)} />
           <SelectField label="Email belongs to" value={form.emailRelation} onChange={(v) => set("emailRelation", v)} options={["", ...withCurrent(CONTACT_OWNERS, form.emailRelation)]} />
-          <Field label="Mobile" value={form.phone} onChange={(v) => set("phone", v)} placeholder="+919XXXXXXXXX" />
+          <Field type="tel" label="Mobile" value={form.phone} onChange={(v) => set("phone", v)} placeholder="+919XXXXXXXXX" />
           <SelectField label="Mobile belongs to" value={form.mobileRelation} onChange={(v) => set("mobileRelation", v)} options={["", ...withCurrent(CONTACT_OWNERS, form.mobileRelation)]} />
-          <Field label="WhatsApp" value={form.whatsappPhone} onChange={(v) => set("whatsappPhone", v)} placeholder="Same as mobile if blank" />
+          <Field type="tel" label="WhatsApp" value={form.whatsappPhone} onChange={(v) => set("whatsappPhone", v)} placeholder="Same as mobile if blank" />
         </Section>
 
         {/* Mailing address */}

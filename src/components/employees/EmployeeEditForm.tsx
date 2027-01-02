@@ -496,7 +496,7 @@ export function EmployeeEditForm({
               <input value={v.email} disabled className="input-base text-sm w-full bg-secondary/50" />
             </Field>
             <Field label="Mobile">
-              <input value={v.phone} onChange={(e) => update("phone", e.target.value)} className="input-base text-sm w-full" placeholder="+91 9xxxxxxxxx" />
+              <input type="tel" value={v.phone} onChange={(e) => update("phone", e.target.value)} className="input-base text-sm w-full" placeholder="+91 9xxxxxxxxx" />
             </Field>
             <Field label="Status">
               <SelectField value={v.status} onChange={(e) => update("status", e.target.value)} size="sm" className="w-full">

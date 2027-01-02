@@ -5222,6 +5222,16 @@ opts out with `className="table-raw"` on the `<table>`. Author classes on
 without migrating them; `<DataTable>` is still the right choice for NEW lists
 because it also hides empty columns and renders the standard empty state.
 
+### Number fields take no letters
+
+`NumbersOnlyGuard` (root layout, rules in `lib/forms/numbers-only.ts`) stops
+letters in every field marked as a number: `type="number"` / `"tel"`, or
+`inputMode="decimal"` / `"numeric"` / `"tel"`. So a new amount, count, pincode
+or phone field only needs that mark. Pasting "Rs. 5,000/-" gives 5,000; a paste
+with words ("5 lakh") is refused, never cut down to 5. A field that shows the
+number keypad but takes letters (a date typed "5 Jan", a 2FA backup code)
+opts out with `data-letters="ok"`.
+
 ### Hit targets
 
 Nothing interactive under 24px. `.btn-icon` is 32px; native checkboxes and

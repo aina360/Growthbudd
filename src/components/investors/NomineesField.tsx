@@ -97,6 +97,7 @@ export function NomineesField({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <Inp label="Name" value={n.name ?? ""} onChange={(v) => update(i, { name: v })} />
             <Inp
+              type="tel"
               label="Mobile no"
               value={n.mobile ?? ""}
               onChange={(v) => update(i, { mobile: v })}

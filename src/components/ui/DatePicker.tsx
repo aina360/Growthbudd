@@ -250,6 +250,7 @@ export function DatePicker({
               id={id}
               type="text"
               inputMode="numeric"
+              data-letters="ok"
               autoComplete="off"
               spellCheck={false}
               value={text}
