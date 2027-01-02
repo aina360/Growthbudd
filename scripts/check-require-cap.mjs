@@ -104,6 +104,7 @@ const SKIP_FILES = new Set([
   // someone it is shared with. System dashboards refuse both.
   "dashboards/[id]/route.ts",
   "devices/route.ts",                          // own device registration
+  "devices/test/route.ts",                     // one test alert to the caller's own registered device
   "me/devices/[id]/route.ts",                  // own device
   "me/session/register/route.ts",              // own session
   "me/sign-out-everywhere/route.ts",           // own sessions
