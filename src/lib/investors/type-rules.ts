@@ -53,6 +53,14 @@ export function missingDobSql(alias = "i"): SQL {
   return sql`(${inTypes(alias, DOB_TYPES)} AND ${colOf(alias)("dob")} IS NULL)`;
 }
 
+/**
+ * A person, who has a birthday. An imported HUF or society can still be typed
+ * "individual", so the PAN decides too: its fourth letter is P for a person.
+ */
+export function hasBirthdaySql(alias = "i"): SQL {
+  return sql`(${inTypes(alias, DOB_TYPES)} AND upper(COALESCE(${colOf(alias)("pan")}, '')) !~ '^[A-Z]{3}[^P][A-Z][0-9]{4}[A-Z]$')`;
+}
+
 /** An adult individual whose PAN is not (known to be) linked to Aadhaar. */
 export function panAadhaarGapSql(alias = "i"): SQL {
   const c = colOf(alias)("pan_aadhaar_link_status");
