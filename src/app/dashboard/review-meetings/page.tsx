@@ -34,6 +34,8 @@ import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-as
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { rowsPerPage } from "@/lib/list-rows/server";
+import { meetingTeam, meetingTeamOptions } from "@/lib/review-meetings/team";
+import { MeetingTeamSelect } from "@/components/review-meetings/MeetingTeamSelect";
 
 const MEETINGS_COLUMNS = [
   { key: "date", label: "Date", required: true },
@@ -129,6 +131,9 @@ export default async function ReviewMeetingsPage({
     // — same rule as the API. Without it the page lists every meeting, as before.
     const scope = (await dataWallApplies(tx, session)) ? await meetingScopeSql(tx, session, "m") : sql`TRUE`;
     const filters: any[] = [sql`m.tenant_id = ${session.tenantId}::uuid`, scope];
+    // A branch head's Team dropdown (We Care): one member, or the whole branch team.
+    const team = await meetingTeam(tx, session, sp.team);
+    if (team) filters.push(team.cond);
     if (q) {
       filters.push(
         sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR m.with_name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`
@@ -276,6 +281,7 @@ export default async function ReviewMeetingsPage({
     const booking = canHaveBookingPage(session) ? await loadMyBookingPage(tx, session.tenantId, session.userId) : null;
     return {
       booking,
+      team: team ? { ...(await meetingTeamOptions(tx, session, team, scope)), selected: team.selected, ids: team.people.map((p) => p.id) } : null,
       advancedOptions,
       kanban: kanbanRows as unknown as MeetingRow[],
       upcoming: upcomingRows as unknown as MeetingRow[],
@@ -287,6 +293,9 @@ export default async function ReviewMeetingsPage({
   });
 
   const rmOptions = (data.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
+
+  // With the Team dropdown, the RM filter offers the same people.
+  const rmFilterOptions = data.team ? rmOptions.filter((o) => data.team!.ids.includes(o.value)) : rmOptions;
 
   const upcoming = data.upcoming;
   const past = data.past;
@@ -306,6 +315,7 @@ export default async function ReviewMeetingsPage({
   return (
     <div className="space-y-6 max-w-7xl">
       <PageHeaderCard title={<><Calendar className="size-6 text-muted-foreground" /> Meetings</>} actions={<><div className="flex items-center gap-2 flex-wrap">
+          {data.team && <MeetingTeamSelect members={data.team.members} total={data.team.total} selected={data.team.selected} me={session.userId} />}
           <div className="inline-flex rounded-lg border border-border overflow-hidden text-xs">
             <Link
               href={viewHref("table")}
@@ -435,7 +445,7 @@ export default async function ReviewMeetingsPage({
                   label: "Agenda",
                   options: Object.entries(TYPE_LABEL).map(([value, label]) => ({ value, label })),
                 },
-                ...(rmOptions.length ? [{ type: "multi" as const, key: "rm", label: "RM", options: rmOptions }] : []),
+                ...(rmFilterOptions.length ? [{ type: "multi" as const, key: "rm", label: "RM", options: rmFilterOptions }] : []),
                 { type: "date_range" as const, key: "meeting", label: "Meeting date" },
               ]}
               rightSlot={
