@@ -25,6 +25,7 @@ import { RmSelector } from "@/components/common/RmSelector";
 import { LEAD_EDIT_EVENT } from "@/components/leads/LeadEditAssign";
 import { ProductOptions } from "@/components/leads/insurance/ProductOptions";
 import { INSURANCE_LEADS_FLAG, POLICY_NATURES } from "@/lib/insurance/leads/core";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 /** "Existing Client Reference" was a second Client Referral; an old lead opens as Client Referral. */
 const editableSource = (s: string | null | undefined) => (s === "existing_client" ? "referral" : s ?? "manual");
@@ -291,13 +292,7 @@ export function LeadEditPanel({ lead, ownerName = null, canReassign = false, kee
 
           <Row label="Mobile">
             {editing ? (
-              <input
-                type="tel"
-                value={form.phone}
-                onChange={(e) => set("phone", e.target.value)}
-                placeholder="+91…"
-                className="w-full border rounded-md px-2 py-1 text-sm bg-background"
-              />
+              <PhoneField size="sm" value={form.phone} onChange={(v) => set("phone", v)} />
             ) : (
               <span>{lead.phone ?? "—"}</span>
             )}

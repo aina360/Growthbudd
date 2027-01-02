@@ -12,6 +12,7 @@ import { SelectField } from "@/components/ui/SelectField";
 import { DateField } from "@/components/ui/DateField";
 import { CLAIM_EXTRA_FIELDS, INSURANCE_EXTRA_FIELDS_FLAG } from "@/lib/insurance/extra-fields";
 import { parseSegment, segmentOfType, withSegment } from "@/lib/insurance/segment";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 const CLAIM_STATUSES: [string, string][] = [
   ["empty", "Empty"], ["claim_intimated", "Claim Intimated"], ["file_awaited", "File Awaited"], ["file_received", "File Received"],
@@ -195,7 +196,7 @@ function ClaimForm() {
           </Field>
           <Field label="Contact person"><input value={form.contactPerson} onChange={(e) => set("contactPerson", e.target.value)} className="input-base" /></Field>
           <Field label="Email"><input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} className="input-base" /></Field>
-          <Field label="Phone"><input type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} className="input-base" /></Field>
+          <Field label="Phone"><PhoneField value={form.phone} onChange={(v) => set("phone", v)} /></Field>
         </div>
         <Field label="Policy details">
           <textarea value={form.policyDetails} onChange={(e) => set("policyDetails", e.target.value)} rows={2} placeholder="Cover, sum insured, notes…" className="input-base" />

@@ -16,6 +16,7 @@ import { useState, type ReactNode } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 
 import { PrivacyNoticeLink } from "@/components/privacy/PrivacyNoticeLink";
+import { PhoneField } from "@/components/ui/PhoneField";
 type Firm = { name: string; logoUrl: string | null; primaryColor: string | null; arn: string | null; tenantId?: string };
 type Opened = { serviceId: string; service: string; alreadyOpen: boolean };
 
@@ -152,7 +153,7 @@ export function PublicServiceRequestForm({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="sf-phone" label="Mobile">
-            <input id="sf-phone" type="tel" inputMode="tel" className={INPUT} value={f.phone} onChange={set("phone")} autoComplete="tel" />
+            <PhoneField id="sf-phone" value={f.phone} onChange={(phone) => setF((s) => ({ ...s, phone }))} autoComplete="tel" />
           </Field>
           <Field id="sf-email" label="Email">
             <input id="sf-email" type="email" className={INPUT} value={f.email} onChange={set("email")} autoComplete="email" />

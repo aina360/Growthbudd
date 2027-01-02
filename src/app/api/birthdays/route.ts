@@ -14,6 +14,7 @@ import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { BIRTHDAY_PAST_DAYS, birthdayClient } from "@/lib/investors/birthdays";
 import { INDIA_TODAY } from "@/lib/metrics/scope";
+import { intlDigits } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
 
@@ -25,10 +26,7 @@ type Item = { id: string; name: string; dob: string; turning: number | null; waP
  * rule as the portfolio-link share.
  */
 function waPhone(raw: string | null | undefined): string | null {
-  const digits = (raw ?? "").replace(/\D+/g, "");
-  if (!digits) return null;
-  if (digits.length === 10 && /^[6-9]/.test(digits)) return `91${digits}`;
-  return digits;
+  return intlDigits(raw) || null;
 }
 
 export async function GET() {

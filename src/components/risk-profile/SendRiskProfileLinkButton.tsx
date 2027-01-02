@@ -23,15 +23,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link2, MessageCircle, Mail, Copy, Check, Loader2 } from "lucide-react";
 import { buttonClass } from "@/components/ui/button-class";
+import { intlDigits } from "@/lib/phone";
 
 type LinkInfo = { url: string; investorName: string; phone: string | null; email: string | null };
 
 /** Keep digits only; assume a bare 10-digit number is Indian (+91) for wa.me. */
 function waNumber(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length === 10) return `91${digits}`;
-  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
-  return digits;
+  return intlDigits(phone);
 }
 
 /**

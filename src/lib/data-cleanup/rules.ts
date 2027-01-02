@@ -108,7 +108,10 @@ export function cleanPhone(raw: string | null | undefined): Suggestion {
   if (/^[^0-9]*$/.test(t)) return { flag: raw, why: "No digits in the number" };
 
   let ten: string | null = null;
-  if (digitsAll.length === 10) ten = digitsAll;
+  // "+65 8123 4567" is ten digits too, with its country code.
+  const foreign = t.startsWith("+") && !digitsAll.startsWith("91");
+  if (foreign) ten = null;
+  else if (digitsAll.length === 10) ten = digitsAll;
   else if (digitsAll.length === 12 && digitsAll.startsWith("91")) ten = digitsAll.slice(2);
   else if (digitsAll.length === 11 && digitsAll.startsWith("0")) ten = digitsAll.slice(1);
   else if (digitsAll.length === 13 && digitsAll.startsWith("091")) ten = digitsAll.slice(3);

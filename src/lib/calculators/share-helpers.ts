@@ -4,6 +4,7 @@
 
 import fs from "fs";
 import path from "path";
+import { intlDigits } from "@/lib/phone";
 
 /** pdf-lib can only embed PNG or JPEG — validate by magic bytes (more reliable
  *  than trusting a Content-Type header) and enforce a sane size cap. */
@@ -61,9 +62,6 @@ export async function fetchBrandLogoBytes(
 /** Normalise an Indian-or-international phone to digits with country code for
  *  a wa.me link (defaults to +91 when a bare 10-digit number is given). */
 export function normalizeWaPhone(raw: string): string | null {
-  const digits = (raw ?? "").replace(/[^\d]/g, "");
-  if (!digits) return null;
-  if (digits.length === 10) return `91${digits}`;
-  if (digits.length >= 11 && digits.length <= 15) return digits;
-  return null;
+  const digits = intlDigits(raw);
+  return digits.length >= 10 && digits.length <= 15 ? digits : null;
 }

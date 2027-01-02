@@ -9,6 +9,7 @@
  */
 
 import type { DiscoveryData } from "./calc";
+import { phoneProblem } from "@/lib/phone";
 
 export type DiscoveryErrors = Record<string, string>;
 
@@ -30,10 +31,9 @@ function indiaToday(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 }
 
-/** Indian mobile: 10 digits starting 6–9, with an optional +91 / 0 prefix. */
+/** A mobile number that fits its country: ten digits for India, or "+" and another country's own length. */
 export function validMobile(v: string): boolean {
-  const d = v.replace(/[\s\-()]/g, "").replace(/^(\+?91|0)(?=\d{10}$)/, "");
-  return /^[6-9]\d{9}$/.test(d);
+  return !!v.trim() && phoneProblem(v) === null;
 }
 
 const MONEY_LISTS: Record<string, string[]> = {
@@ -53,7 +53,7 @@ export function checkDiscovery(d: DiscoveryData, opts?: { today?: string }): Dis
   if (pan && !masked(pan) && !PAN_RX.test(pan)) e["identification.pan"] = "PAN looks wrong — 5 letters, 4 digits, 1 letter";
 
   const mobile = str(id.mobile);
-  if (mobile && !masked(mobile) && !validMobile(mobile)) e["identification.mobile"] = "Enter a 10-digit mobile number";
+  if (mobile && !masked(mobile) && !validMobile(mobile)) e["identification.mobile"] = phoneProblem(mobile) ?? "Enter a mobile number";
 
   const email = str(id.email);
   if (email && !EMAIL_RX.test(email)) e["identification.email"] = "Enter a valid email";

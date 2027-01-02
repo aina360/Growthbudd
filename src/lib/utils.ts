@@ -7,6 +7,7 @@ import {
   formatRelative as formatRelativeBase,
   type DateStyle,
 } from "@/lib/format";
+import { parsePhone } from "@/lib/phone";
 
 export * from "@/lib/format";
 
@@ -41,7 +42,7 @@ export function formatINRShort(amount: number | string | null | undefined): stri
  * spacing/punctuation. Used for display formatting + validity flagging.
  */
 export function indianMobile10(raw: string | null | undefined): string | null {
-  if (!raw) return null;
+  if (!raw || /^\s*\+(?!\s*91)/.test(String(raw))) return null;
   let d = String(raw).replace(/\D/g, "");
   if (d.length === 12 && d.startsWith("91")) d = d.slice(2);
   else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
@@ -63,6 +64,8 @@ export function formatPhone(raw: string | null | undefined): string {
   if (!raw) return "";
   const m = indianMobile10(raw);
   if (m) return `+91 ${m.slice(0, 5)} ${m.slice(5)}`;
+  const p = parsePhone(raw);
+  if (p.dial !== "91") return `+${p.dial} ${p.national}`;
   return String(raw).trim();
 }
 

@@ -5232,6 +5232,18 @@ with words ("5 lakh") is refused, never cut down to 5. A field that shows the
 number keypad but takes letters (a date typed "5 Jan", a 2FA backup code)
 opts out with `data-letters="ok"`.
 
+### Mobile numbers: country code, then the number
+
+`PhoneField` (`components/ui/PhoneField.tsx`, rules in `lib/phone`) is the
+mobile box everywhere: a country code (India first), then only as many digits
+as that country has. `value` / `onChange` carry the stored form: **an Indian
+number is its ten digits, any other is "+" and the full number**
+(`+971501234567`), so bare digits are always Indian. For a wa.me link or the
+SMS gateway use `intlDigits()`; never strip the "+" and count ten digits (a
+Singapore number is ten digits WITH its 65). Office phones (firm, branch,
+insurer helpline) stay plain `type="tel"`: they can be landlines or 1800
+numbers. The client login, the pricing page and NSE's own forms stay Indian.
+
 ### Hit targets
 
 Nothing interactive under 24px. `.btn-icon` is 32px; native checkboxes and

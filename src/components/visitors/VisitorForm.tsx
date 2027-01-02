@@ -14,6 +14,7 @@ import { useToast } from "@/components/ui/Toast";
 import {
   EXIT_BEFORE_ENTRY, VISITOR_LABELS, VISITOR_LIMITS, VisitorCreateBody, exitBeforeEntry, type VisitorField,
 } from "@/lib/visitors/entry";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 export type VisitorFormValues = Record<VisitorField, string>;
 
@@ -74,7 +75,9 @@ export function VisitorForm({
 
   const text = (field: VisitorField, type: "text" | "email" | "tel" | "time", opts: { required?: boolean; maxLength?: number } = {}) => (
     <Field label={VISITOR_LABELS[field]} required={opts.required} error={errors[field]}>
-      {(inputId, describedBy, invalid) => (
+      {(inputId, describedBy, invalid) => type === "tel" ? (
+        <PhoneField id={inputId} value={values[field]} onChange={(v) => set(field, v)} required={opts.required} aria-describedby={describedBy} aria-invalid={invalid} />
+      ) : (
         <input
           id={inputId}
           type={type}

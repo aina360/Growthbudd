@@ -33,6 +33,7 @@ import {
   canNominate, clientTypeDef, majorityDate, type ClientTypeDetails,
 } from "@/lib/investors/client-types";
 import { COUNTRIES, canonicalCountry } from "@/lib/geo/places";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 const input = "input-base w-full";
 const panInput = `${input} font-mono uppercase tracking-wide`;
@@ -119,7 +120,7 @@ export function ClientTypeSections({
             {(id) => <DateField id={id} value={value.guardian?.dob ?? ""} onChange={(e) => sub("guardian", { dob: e.target.value })} className="w-full" />}
           </Field>
           <Field label="Guardian's mobile">
-            {(id) => <input id={id} value={value.guardian?.mobile ?? ""} onChange={(e) => sub("guardian", { mobile: e.target.value })} inputMode="tel" className={input} />}
+            {(id) => <PhoneField id={id} value={value.guardian?.mobile ?? ""} onChange={(mobile) => sub("guardian", { mobile })} />}
           </Field>
           <Field label="Guardian's email">
             {(id) => <input id={id} value={value.guardian?.email ?? ""} onChange={(e) => sub("guardian", { email: e.target.value })} inputMode="email" className={input} />}
@@ -148,7 +149,7 @@ export function ClientTypeSections({
               {(id) => <DateField id={id} value={value.entity?.formedOn ?? ""} onChange={(e) => sub("entity", { formedOn: e.target.value })} className="w-full" />}
             </Field>
             <Field label="Karta's mobile">
-              {(id) => <input id={id} value={value.karta?.mobile ?? ""} onChange={(e) => sub("karta", { mobile: e.target.value })} inputMode="tel" className={input} />}
+              {(id) => <PhoneField id={id} value={value.karta?.mobile ?? ""} onChange={(mobile) => sub("karta", { mobile })} />}
             </Field>
             <Field label="Karta's email">
               {(id) => <input id={id} value={value.karta?.email ?? ""} onChange={(e) => sub("karta", { email: e.target.value })} inputMode="email" className={input} />}

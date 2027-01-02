@@ -21,6 +21,7 @@ import {
   COURIER_CATEGORIES, COURIER_LABELS, COURIER_LIMITS, COURIER_STATUSES, COURIER_TYPES, CourierBody, DEFAULT_STATUS,
   PAYMENT_MODES, optionLabel, type CourierField, type CourierType, type Option,
 } from "@/lib/couriers/entry";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 export type CourierFormValues = Record<CourierField, string>;
 
@@ -126,7 +127,9 @@ export function CourierForm({
 
   const text = (field: CourierField, kind: "text" | "email" | "tel" = "text", opts: { required?: boolean; maxLength?: number; inputMode?: "decimal" } = {}) => (
     <Field label={COURIER_LABELS[field]} required={opts.required} error={errors[field]}>
-      {(inputId, describedBy, invalid) => (
+      {(inputId, describedBy, invalid) => kind === "tel" ? (
+        <PhoneField id={inputId} value={values[field]} onChange={(v) => set(field, v)} required={opts.required} aria-describedby={describedBy} aria-invalid={invalid} />
+      ) : (
         <input
           id={inputId}
           type={kind}

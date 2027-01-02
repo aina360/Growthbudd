@@ -16,6 +16,7 @@ import Link from "next/link";
 import { ExternalLink, Loader2, Plus, Search, Trash2, UserCheck, UserPlus, X } from "lucide-react";
 import { relationChoices } from "@/lib/investors/referral-relations";
 import { newLeadKey, type ReferralDraft } from "./referral-leads";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Hit = {
   kind: "client" | "lead";
@@ -475,6 +476,9 @@ function Inp({
   return (
     <label className="block">
       <div className="text-xs font-medium mb-1">{label}</div>
+      {type === "tel" ? (
+        <PhoneField value={value} onChange={onChange} readOnly={readOnly} title={readOnly ? "From their record in the CRM" : undefined} />
+      ) : (
       <input
         type={type}
         value={value}
@@ -484,6 +488,7 @@ function Inp({
         title={readOnly ? "From their record in the CRM" : undefined}
         className={`w-full border rounded-md px-2.5 py-1.5 text-sm ${readOnly ? "bg-secondary/40" : "bg-background"}`}
       />
+      )}
     </label>
   );
 }

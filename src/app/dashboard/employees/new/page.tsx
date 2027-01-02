@@ -7,6 +7,7 @@ import { Copy, RefreshCw } from "lucide-react";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { generatePassword, passwordProblem } from "@/lib/auth/password-gen";
 import { usernameProblem } from "@/lib/auth/username-login";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 const ROLES = [
   { key: "rm", label: "Relationship Manager" },
@@ -167,7 +168,7 @@ export default function AddTeamMemberPage() {
               </div>
               <label className="block">
                 <div className="text-xs font-medium mb-1">Mobile (optional)</div>
-                <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} maxLength={20} className={input} />
+                <PhoneField value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />
               </label>
               <p className="rounded-md border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
                 Without an email address they get no CRM emails (reminders, reports) and cannot reset a forgotten password themselves — you set a new one from the team list. In-app notifications still reach them.

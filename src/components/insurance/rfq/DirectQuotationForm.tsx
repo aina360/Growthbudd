@@ -25,6 +25,7 @@ import { categoryOfLead, MAX_OPTIONS, repeated, suggested, VALID_DAYS, type Dire
 import { categoryOf, FILE_ACCEPT, isLifeType, quoteTermsFor, RFQ_CATEGORIES, type Answers } from "@/lib/insurance/rfq/form";
 import { addDays, istToday } from "@/lib/insurance/rfq/renewal-core";
 import { cn } from "@/lib/utils";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Person = { id: string; name: string };
 /** `phone` / `email`: what is on file, which this form does not change. */
@@ -194,7 +195,7 @@ export function DirectQuotationForm({ me, saved, client }: {
                 </div>
               ))}
             </Field>
-            <Field label="Mobile" required={!who}>{(id, d) => <input id={id} aria-describedby={d} className="input-base" inputMode="tel" disabled={phoneOnFile} value={mobile} onChange={(e) => setMobile(e.target.value)} />}</Field>
+            <Field label="Mobile" required={!who}>{(id, d) => <PhoneField id={id} aria-describedby={d} disabled={phoneOnFile} value={mobile} onChange={setMobile} />}</Field>
             <Field label="Email">{(id, d) => <input id={id} aria-describedby={d} type="email" className="input-base" disabled={emailOnFile} value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
           </>)}
           <Field label="Category" required error={tried && !picked ? "Choose the category" : null}>

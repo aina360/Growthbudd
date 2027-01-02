@@ -17,6 +17,7 @@ import { SelectField } from "@/components/ui/SelectField";
 import { NOMINEE_RELATIONS, withCurrent } from "@/lib/investors/client-types";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { NOMINEE_FOUR_ID_TYPES_FLAG, NOMINEE_IDENTITY_FLAG, nomineeIdTypes, nomineeWords } from "@/lib/investors/nominee-identity";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 export function NomineesField({
   value,
@@ -240,6 +241,8 @@ function Inp({
       <div className="text-xs font-medium mb-1">{label}</div>
       {type === "date" ? (
         <DateField value={value} onChange={(e) => onChange(e.target.value)} max={new Date().toISOString().slice(0, 10)} />
+      ) : type === "tel" ? (
+        <PhoneField value={value} onChange={onChange} />
       ) : (
         <input
           type={type}

@@ -15,6 +15,7 @@ import { AllocationCard, CardFlow, FundChips, TotalsTiles, ValueHistoryCard } fr
 import { FamilyHome, WhoseSwitch } from "@/components/client-portal/FamilyHome";
 import { loadGoalGps } from "@/lib/client-portal/goal-gps-data";
 import { STATE, stateBadge } from "@/components/client-portal/gps/look";
+import { intlDigits } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
 
@@ -132,7 +133,7 @@ export default async function ClientHome({ searchParams }: { searchParams: Promi
               </div>
               <div className="flex flex-wrap gap-2">
                 {profile.rm.phone && <a className={buttonClass("secondary", "sm")} href={`tel:${profile.rm.phone}`}>Call</a>}
-                {profile.rm.phone && <a className={buttonClass("secondary", "sm")} href={`https://wa.me/${profile.rm.phone.replace(/\D/g, "").replace(/^(\d{10})$/, "91$1")}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+                {profile.rm.phone && <a className={buttonClass("secondary", "sm")} href={`https://wa.me/${intlDigits(profile.rm.phone)}`} target="_blank" rel="noreferrer">WhatsApp</a>}
                 {profile.rm.email && <a className={buttonClass("secondary", "sm")} href={`mailto:${profile.rm.email}`}>Email</a>}
               </div>
             </CardBody>

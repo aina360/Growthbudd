@@ -13,10 +13,10 @@ import { ExternalLink, MessageCircle } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/Sheet";
 import { WhatsAppRelatedList } from "./WhatsAppRelatedList";
 import { OPEN_WA_CHAT_EVENT, type WaChatTarget } from "@/lib/comms/whatsapp-chat-open";
+import { intlDigits } from "@/lib/phone";
 
 function waMe(phone: string): string {
-  const d = phone.replace(/\D/g, "");
-  return d.length === 10 ? `91${d}` : d.length === 11 && d.startsWith("0") ? `91${d.slice(1)}` : d;
+  return intlDigits(phone);
 }
 
 export function WhatsAppChatHost() {

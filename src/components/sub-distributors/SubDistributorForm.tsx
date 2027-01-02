@@ -11,6 +11,7 @@ import { Save, Loader2, Trash2 } from "lucide-react";
 import { ThemeSelect } from "@/components/ui/ThemeSelect";
 import { ThemeDate } from "@/components/ui/ThemeDate";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 const ASSOCIATIONS: Array<{ value: string; label: string }> = [
   { value: "individual", label: "Individual" },
@@ -253,12 +254,7 @@ export function SubDistributorForm({
             />
           </Field>
           <Field label="Mobile">
-            <input
-              type="tel"
-              value={v.mobile ?? ""}
-              onChange={(e) => field("mobile", e.target.value || null)}
-              className="input-base text-sm w-full"
-            />
+            <PhoneField value={v.mobile} onChange={(x) => field("mobile", x || null)} />
           </Field>
           <Field label="PAN">
             <input

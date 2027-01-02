@@ -13,6 +13,7 @@ import { CheckCircle2, Loader2 } from "lucide-react";
 import { formatDate } from "@/lib/format";
 
 import { PrivacyNoticeLink } from "@/components/privacy/PrivacyNoticeLink";
+import { PhoneField } from "@/components/ui/PhoneField";
 type Firm = { name: string; logoUrl: string | null; primaryColor: string | null; arn: string | null; tenantId?: string };
 
 const INPUT =
@@ -123,7 +124,7 @@ export function PublicComplaintForm({
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field id="cf-phone" label="Mobile">
-            <input id="cf-phone" type="tel" inputMode="tel" className={INPUT} value={f.phone} onChange={set("phone")} autoComplete="tel" />
+            <PhoneField id="cf-phone" value={f.phone} onChange={(phone) => setF((s) => ({ ...s, phone }))} autoComplete="tel" />
           </Field>
           <Field id="cf-email" label="Email">
             <input id="cf-email" type="email" className={INPUT} value={f.email} onChange={set("email")} autoComplete="email" />

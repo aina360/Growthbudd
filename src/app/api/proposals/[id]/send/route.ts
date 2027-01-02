@@ -62,6 +62,7 @@ import { nfoClosed } from "@/lib/mf/nfo-core";
 import { uploadedPdfBytes } from "@/lib/proposals/uploaded-pdf";
 import { uploadedPdfOf } from "@/lib/proposals/uploaded-pdf-core";
 import { withCurrentContact } from "@/lib/proposals/contact";
+import { intlDigits } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
 
@@ -263,12 +264,7 @@ function buildWhatsAppText(args: { tenant: any; proposal: any; publicUrl: string
 
 /** Normalize +91XXXXXXXXXX or 9XXXXXXXXX to a wa.me-friendly digits-only string. */
 function normalizePhone(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const digits = raw.replace(/\D+/g, "");
-  if (!digits) return null;
-  // If 10 digits and starts with 6-9, assume India and prepend 91
-  if (digits.length === 10 && /^[6-9]/.test(digits)) return `91${digits}`;
-  return digits;
+  return intlDigits(raw) || null;
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

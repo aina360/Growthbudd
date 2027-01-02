@@ -16,6 +16,7 @@ import { FormActions } from "@/components/ui/FormActions";
 import { DateField } from "@/components/ui/DateField";
 import { notify } from "@/components/ui/Toast";
 import { REQUEST_CHANNELS, REQUEST_TYPES, RESPONSE_DAYS, type RequestChannel, type RequestType } from "@/lib/privacy/requests-core";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Hit = { type: "investor" | "lead"; id: string; name: string; email: string | null; phone: string | null };
 
@@ -135,7 +136,7 @@ export function NewPrivacyRequestForm({ today }: { today: string }) {
           {(id, d) => <input id={id} aria-describedby={d} type="email" className="input-base w-full" value={email} onChange={(e) => setEmail(e.target.value)} />}
         </Field>
         <Field label="Phone" optional>
-          {(id, d) => <input id={id} aria-describedby={d} type="tel" className="input-base w-full" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} />}
+          {(id, d) => <PhoneField id={id} aria-describedby={d} value={phone} onChange={setPhone} />}
         </Field>
       </FieldSection>
 

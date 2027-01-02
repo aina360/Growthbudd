@@ -44,7 +44,7 @@ export function parseBookingSubmission(body: unknown): BookingParse {
 
   const phone = line(b.phone);
   const digits = phone.replace(/[^0-9]/g, "");
-  if (digits.length < 10 || digits.length > 13 || phone.length > 30) {
+  if (digits.length < 10 || digits.length > 15 || phone.length > 30) {
     return { kind: "invalid", error: "Please enter a 10-digit mobile number." };
   }
 
