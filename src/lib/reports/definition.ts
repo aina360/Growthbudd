@@ -41,6 +41,9 @@ export const ChartOptionsSchema = z.object({
   openPeriod: z.enum(OPEN_PERIODS).nullable().optional(),
 });
 
+/** A firm with this switch is offered "Everyone in the team" on a report's email schedule. */
+export const REPORT_EVERYONE_FLAG = "reportsToEveryone";
+
 export const ScheduleSchema = z.object({
   freq: z.enum(["daily", "weekly", "monthly", "yearly"]),
   hour: z.number().int().min(0).max(23),
@@ -50,6 +53,8 @@ export const ScheduleSchema = z.object({
   month: z.number().int().min(1).max(12).optional(),
   /** Team members — each gets it at their own email; checked against the firm's users. */
   userIds: z.array(z.string().uuid()).max(50).optional(),
+  /** Every active team member with an email, as they are when it is sent. */
+  everyone: z.boolean().optional(),
   /** Anyone else, typed (Zoho's "additional recipients"). */
   emails: z.array(z.string().email()).max(50),
   /** Attach the report as an Excel file (the email body always shows the first rows). */

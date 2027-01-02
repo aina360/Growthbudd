@@ -1,5 +1,6 @@
 /**
- * Report scheduler — ticks hourly, finds saved reports whose email schedule is
+ * Report scheduler — ticks every five minutes (so a report goes at the start of
+ * its hour, and a restart cannot skip it), finds saved reports whose email schedule is
  * due this hour (daily / weekly-on-day / monthly-on-date / yearly-on-date),
  * renders + emails each to its recipients, and stamps last_sent_at so it fires
  * at most once per occurrence.
@@ -37,7 +38,8 @@ export async function runReportScheduler(): Promise<{ due: number; delivered: nu
         AND (schedule->>'hour')::int = ${hour}
         AND deleted_at IS NULL
         AND (jsonb_array_length(COALESCE(schedule->'emails', '[]'::jsonb)) > 0
-             OR jsonb_array_length(COALESCE(schedule->'userIds', '[]'::jsonb)) > 0)
+             OR jsonb_array_length(COALESCE(schedule->'userIds', '[]'::jsonb)) > 0
+             OR schedule->>'everyone' = 'true')
         AND (last_sent_at IS NULL
              OR last_sent_at < (date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'))
         AND (
@@ -51,6 +53,16 @@ export async function runReportScheduler(): Promise<{ due: number; delivered: nu
 
   let delivered = 0;
   for (const report of due) {
+    // Claimed before sending: a tick that overlaps a long send sends nothing twice, and a broken
+    // recipient does not make us retry all hour.
+    const claimed = await withSystem(async (tx) => tx.execute(sql`
+      UPDATE saved_reports SET last_sent_at = now()
+       WHERE id = ${report.id}::uuid
+         AND (last_sent_at IS NULL
+              OR last_sent_at < (date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'))
+      RETURNING id
+    `));
+    if (!claimed.rows.length) continue;
     try {
       const r = await deliverReport(report as any);
       delivered += r.sent;
@@ -58,8 +70,6 @@ export async function runReportScheduler(): Promise<{ due: number; delivered: nu
     } catch (e: any) {
       console.error("[report-scheduler] deliver failed", report.id, e?.message ?? e);
     }
-    // Stamp regardless — a broken recipient shouldn't make us retry hourly.
-    await withSystem(async (tx) => tx.execute(sql`UPDATE saved_reports SET last_sent_at = now() WHERE id = ${report.id}::uuid`));
   }
   return { due: due.length, delivered };
 }
@@ -73,9 +83,9 @@ export function startReportSchedulerWorker(): () => void {
       console.error("[report-scheduler] tick failed", e?.message ?? e);
     }
   };
-  const interval = setInterval(tick, 60 * 60 * 1000); // hourly
+  const interval = setInterval(tick, 5 * 60 * 1000);
   interval.unref?.();
-  if (process.env.REPORT_SCHEDULER_ON_BOOT === "1") void tick();
-  console.log("[report-scheduler] armed — hourly");
+  void tick();
+  console.log("[report-scheduler] armed — every 5 minutes");
   return () => clearInterval(interval);
 }

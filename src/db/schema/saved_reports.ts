@@ -129,6 +129,8 @@ export const savedReports = pgTable(
       month?: number;
       /** Team members, sent to at their own email (resolved at send time). */
       userIds?: string[];
+      /** Every active team member with an email, as they are when it is sent. */
+      everyone?: boolean;
       emails: string[];
       /** Attach the report as an Excel file. */
       attach?: boolean;

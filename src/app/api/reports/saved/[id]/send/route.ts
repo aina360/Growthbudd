@@ -50,6 +50,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         ...(report.schedule ?? {}),
         emails: picked ? (parse.data.emails ?? []) : (report.schedule?.emails ?? []),
         userIds: picked ? (parse.data.userIds ?? []) : (report.schedule?.userIds ?? []),
+        everyone: picked ? false : report.schedule?.everyone,
         ...(parse.data.attach !== undefined ? { attach: parse.data.attach } : {}),
       };
       const emails = await reportRecipients(tx, { tenantId: report.tenantId, schedule });

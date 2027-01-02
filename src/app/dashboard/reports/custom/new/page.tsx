@@ -1,5 +1,7 @@
 "use client";
 
+import { useFirmFlag } from "@/components/common/FirmFlags";
+import { REPORT_EVERYONE_FLAG } from "@/lib/reports/definition";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -61,7 +63,8 @@ function Builder() {
   const [summary, setSummary] = useState<{ groupBy: string[]; columns: string[]; aggregates: Agg[]; showDetailRows: boolean; groupSort: "key" | "count" | "value" }>({ groupBy: [""], columns: [], aggregates: [{ fn: "count", field: "" }], showDetailRows: true, groupSort: "key" });
   const [categories, setCategories] = useState<CategoryColumn[]>([]);
   const [chartOptions, setChartOptions] = useState<{ target: string; limit: string; openPeriod?: string | null }>({ target: "", limit: "" });
-  const [schedule, setSchedule] = useState({ enabled: false, freq: "weekly", hour: 9, day: 1, month: 4, emails: "", userIds: [] as string[], attach: true });
+  const [schedule, setSchedule] = useState({ enabled: false, freq: "weekly", hour: 9, day: 1, month: 4, emails: "", userIds: [] as string[], everyone: false, attach: true });
+  const everyoneFirm = useFirmFlag(REPORT_EVERYONE_FLAG);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // Meetings as a module: only for a firm with the Zoho import flag (We Care).
@@ -125,6 +128,7 @@ function Builder() {
           month: d.schedule.month ?? 4,
           emails: (d.schedule.emails ?? []).join(", "),
           userIds: d.schedule.userIds ?? [],
+          everyone: d.schedule.everyone === true,
           attach: d.schedule.attach ?? false,
         });
     })();
@@ -181,7 +185,7 @@ function Builder() {
               }
             : undefined,
         schedule:
-          schedule.enabled && (emailList.length || schedule.userIds.length)
+          schedule.enabled && (schedule.everyone || emailList.length || schedule.userIds.length)
             ? {
                 freq: schedule.freq,
                 hour: Number(schedule.hour),
@@ -189,6 +193,7 @@ function Builder() {
                 month: schedule.freq === "yearly" ? Number(schedule.month) : undefined,
                 emails: emailList,
                 userIds: schedule.userIds,
+                everyone: schedule.everyone || undefined,
                 attach: schedule.attach,
                 enabled: true,
               }
@@ -483,7 +488,15 @@ function Builder() {
             </Field>
             <div className="sm:col-span-2 space-y-1">
               <div className="text-xs font-medium">Team members</div>
-              <TeamMultiSelect value={schedule.userIds} onChange={(ids) => setSchedule({ ...schedule, userIds: ids })} max={50} placeholder="+ Add a team member" />
+              {(everyoneFirm || schedule.everyone) && (
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input type="checkbox" checked={schedule.everyone} onChange={(e) => setSchedule({ ...schedule, everyone: e.target.checked })} />
+                  Everyone in the team, each at their own email
+                </label>
+              )}
+              {!schedule.everyone && (
+                <TeamMultiSelect value={schedule.userIds} onChange={(ids) => setSchedule({ ...schedule, userIds: ids })} max={50} placeholder="+ Add a team member" />
+              )}
             </div>
             <div className="sm:col-span-2">
               <Field label="Other recipients — comma-separated emails">

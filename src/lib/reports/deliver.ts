@@ -85,7 +85,7 @@ function wrapHtml(name: string, inner: string, tenant: any, appUrl: string): str
   const sig = [tenant?.legalName, tenant?.arn ? `ARN-${tenant.arn}` : ""].filter(Boolean).join(" · ");
   return `<div style="font-family:Arial,Helvetica,sans-serif;color:#0f172a;max-width:760px;margin:0 auto">
   <h2 style="font-size:18px;margin:0 0 4px">${esc(name)}</h2>
-  <p style="font-size:12px;color:#6b7280;margin:0 0 16px">Scheduled report · generated ${new Date().toLocaleString("en-IN")}</p>
+  <p style="font-size:12px;color:#6b7280;margin:0 0 16px">Scheduled report · generated ${new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</p>
   ${inner}
   <p style="margin-top:20px"><a href="${appUrl}" style="font-size:13px;color:#0ea5e9">Open in the CRM →</a></p>
   <hr style="border:none;border-top:1px solid #e5e7eb;margin:18px 0"/>
@@ -131,20 +131,26 @@ export async function renderReportEmail(
 
 /**
  * Who a report goes to: its typed emails plus the CURRENT email of each team
- * member picked (an active user of the same firm — a departed one is skipped).
+ * member picked, or of every team member (`everyone`). Active users of the same
+ * firm only; a departed one is skipped.
  */
 export async function reportRecipients(
   tx: Parameters<typeof loadTenant>[0],
   report: Pick<SavedReport, "tenantId" | "schedule">,
 ): Promise<string[]> {
   const out = new Set((report.schedule?.emails ?? []).map((e) => e.trim().toLowerCase()).filter(Boolean));
+  const everyone = report.schedule?.everyone === true;
   const ids = report.schedule?.userIds ?? [];
-  if (ids.length) {
+  if (everyone || ids.length) {
     const rows = await tx
-      .select({ email: users.email })
+      .select({ email: users.email, roles: users.roles })
       .from(users)
-      .where(and(eq(users.tenantId, report.tenantId), inArray(users.id, ids), eq(users.status, "active")));
-    for (const r of rows) if (realEmail(r.email)) out.add(r.email.trim().toLowerCase());
+      .where(and(eq(users.tenantId, report.tenantId), everyone ? undefined : inArray(users.id, ids), eq(users.status, "active")));
+    for (const r of rows) {
+      // A client's own login is not a team member, nor is AINA's support login.
+      if (everyone && (r.roles?.includes("platform_admin") || r.roles?.every((role) => role === "investor"))) continue;
+      if (realEmail(r.email)) out.add(r.email.trim().toLowerCase());
+    }
   }
   return [...out];
 }

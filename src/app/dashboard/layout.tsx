@@ -97,6 +97,7 @@ import ProductTour from "@/components/layout/ProductTour";
 import { MobileNav } from "@/components/layout/MobileNav";
 import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
+import { REPORT_EVERYONE_FLAG } from "@/lib/reports/definition";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
 import { ENTRY_STATUS_FLAG } from "@/lib/business/entry-options";
 import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
@@ -873,6 +874,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [COMMISSION_FLOW_FLAG]: license.featureFlags?.[COMMISSION_FLOW_FLAG] === true,
       [POLICY_CARE_FLAG]: license.featureFlags?.[POLICY_CARE_FLAG] === true,
       [INSURANCE_LEADS_FLAG]: license.featureFlags?.[INSURANCE_LEADS_FLAG] === true,
+      [REPORT_EVERYONE_FLAG]: license.featureFlags?.[REPORT_EVERYONE_FLAG] === true,
       insuranceBin: license.featureFlags?.insuranceBin === true,
       [PREMIUM_YEARS_FLAG]: license.featureFlags?.[PREMIUM_YEARS_FLAG] === true,
       [POLICY_BASIS_FLAG]: license.featureFlags?.[POLICY_BASIS_FLAG] === true,
