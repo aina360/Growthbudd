@@ -34,7 +34,7 @@ import { ADVANCED_FILTER_PARAM, decodeAdvancedFilter } from "@/lib/filter/url-as
 import { astExistsCondition } from "@/lib/filter/embed";
 import { loadAdvancedFilterOptions } from "@/lib/filter/options";
 import { rowsPerPage } from "@/lib/list-rows/server";
-import { meetingTeam, meetingTeamOptions } from "@/lib/review-meetings/team";
+import { meetingTeam, meetingTeamOptions, onlyTeamPeople } from "@/lib/review-meetings/team";
 import { MeetingTeamSelect } from "@/components/review-meetings/MeetingTeamSelect";
 
 const MEETINGS_COLUMNS = [
@@ -276,13 +276,13 @@ export default async function ReviewMeetingsPage({
         : await loadMeetingExtra(tx, [...upcomingRows, ...pastRows].map((r) => String((r as { id: unknown }).id)), extraKeys, extraAllowed);
     const advancedOptions = await loadAdvancedFilterOptions(
       tx, "review_meeting", "m",
-      sql`m.tenant_id = ${session.tenantId}::uuid AND ${scope}`,
+      sql`m.tenant_id = ${session.tenantId}::uuid AND ${scope} AND ${team ? team.teamCond : sql`TRUE`}`,
     );
     const booking = canHaveBookingPage(session) ? await loadMyBookingPage(tx, session.tenantId, session.userId) : null;
     return {
       booking,
       team: team ? { ...(await meetingTeamOptions(tx, session, team, scope)), selected: team.selected, ids: team.people.map((p) => p.id) } : null,
-      advancedOptions,
+      advancedOptions: team ? onlyTeamPeople(advancedOptions, team.people) : advancedOptions,
       kanban: kanbanRows as unknown as MeetingRow[],
       upcoming: upcomingRows as unknown as MeetingRow[],
       past: pastRows as unknown as MeetingRow[],
@@ -294,8 +294,8 @@ export default async function ReviewMeetingsPage({
 
   const rmOptions = (data.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
 
-  // With the Team dropdown, the RM filter offers the same people.
-  const rmFilterOptions = data.team ? rmOptions.filter((o) => data.team!.ids.includes(o.value)) : rmOptions;
+  // With the Team dropdown, the RM filter and Reassign RM offer the same people.
+  const teamRmOptions = data.team ? rmOptions.filter((o) => data.team!.ids.includes(o.value)) : rmOptions;
 
   const upcoming = data.upcoming;
   const past = data.past;
@@ -389,7 +389,7 @@ export default async function ReviewMeetingsPage({
           upcomingPage={data.upcomingPage}
           pastPage={data.pastPage}
           pageSize={MEETINGS_PAGE_SIZE}
-          rmOptions={rmOptions}
+          rmOptions={teamRmOptions}
           colOrder={colOrder}
           extraCols={extraCols}
           toolbar={
@@ -445,7 +445,7 @@ export default async function ReviewMeetingsPage({
                   label: "Agenda",
                   options: Object.entries(TYPE_LABEL).map(([value, label]) => ({ value, label })),
                 },
-                ...(rmFilterOptions.length ? [{ type: "multi" as const, key: "rm", label: "RM", options: rmFilterOptions }] : []),
+                ...(teamRmOptions.length ? [{ type: "multi" as const, key: "rm", label: "RM", options: teamRmOptions }] : []),
                 { type: "date_range" as const, key: "meeting", label: "Meeting date" },
               ]}
               rightSlot={
