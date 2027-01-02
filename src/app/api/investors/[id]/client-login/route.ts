@@ -18,6 +18,7 @@ import { sendCodeEmail } from "@/lib/comms/send-with-fallback";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import { emailLogoHeaderHtml } from "@/lib/comms/email-logo";
 import { clientLoginStatus, firmLoginLink, markInvited, setClientDisabled } from "@/lib/client-portal/staff";
+import { intlDigits } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
 
@@ -96,9 +97,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         return NextResponse.json({ error: `The email could not be sent: ${String((e as Error)?.message ?? e).slice(0, 120)}` }, { status: 502 });
       }
     } else if (channel === "whatsapp") {
-      const phone = String(ctx.inv?.whatsapp_phone || ctx.inv?.phone || "").replace(/\D/g, "");
+      const phone = intlDigits(String(ctx.inv?.whatsapp_phone || ctx.inv?.phone || ""));
       if (phone.length < 10) return NextResponse.json({ error: "No mobile on file for this client." }, { status: 400 });
-      waMeUrl = `https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(text)}`;
+      waMeUrl = `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
     }
 
     await withTenant(session.tenantId, async (tx) => {

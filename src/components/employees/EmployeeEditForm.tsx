@@ -33,6 +33,7 @@ import { DownloadButton } from "@/components/common/SecureLinkButtons";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { AmcMultiSelect } from "@/components/mf/AmcSelect";
 import { INSURANCE_DESK_FLAG, startingPermissions } from "@/lib/auth/insurance-desk";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 const DEPARTMENTS = [
   { value: "sales", label: "Sales" },
@@ -496,7 +497,7 @@ export function EmployeeEditForm({
               <input value={v.email} disabled className="input-base text-sm w-full bg-secondary/50" />
             </Field>
             <Field label="Mobile">
-              <input value={v.phone} onChange={(e) => update("phone", e.target.value)} className="input-base text-sm w-full" placeholder="+91 9xxxxxxxxx" />
+              <PhoneField value={v.phone} onChange={(x) => update("phone", x)} />
             </Field>
             <Field label="Status">
               <SelectField value={v.status} onChange={(e) => update("status", e.target.value)} size="sm" className="w-full">

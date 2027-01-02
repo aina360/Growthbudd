@@ -12,6 +12,7 @@ import { useState } from "react";
 import { MessageCircle, Mail, Copy, Check, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/Toast";
+import { intlDigits } from "@/lib/phone";
 
 export function GoalShareActions({
   goalId,
@@ -41,7 +42,7 @@ export function GoalShareActions({
       `Open this report:\n${printUrl}\n\nLet me know a good time to discuss.`
   );
   const waHref = investorPhone
-    ? `https://wa.me/${investorPhone.replace(/[^\d]/g, "")}?text=${waMsg}`
+    ? `https://wa.me/${intlDigits(investorPhone)}?text=${waMsg}`
     : `https://wa.me/?text=${waMsg}`;
 
   function copy() {

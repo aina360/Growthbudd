@@ -15,6 +15,7 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { PrivacyConsentCheckbox } from "@/components/privacy/PrivacyConsentCheckbox";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Field = {
   key: string;
@@ -185,12 +186,7 @@ export function LeadCaptureFormClient({
               />
             </Field>
             <Field label="Phone">
-              <input
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2"
-              />
+              <PhoneField value={phone} onChange={setPhone} autoComplete="tel" />
             </Field>
 
             {(form.fields ?? []).map((f) => (
@@ -222,6 +218,8 @@ export function LeadCaptureFormClient({
                       </option>
                     ))}
                   </select>
+                ) : f.type === "tel" ? (
+                  <PhoneField value={extras[f.key] ?? ""} onChange={(v) => setExtras((s) => ({ ...s, [f.key]: v }))} required={f.required} />
                 ) : (
                   <input
                     type={f.type}

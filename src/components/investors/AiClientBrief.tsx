@@ -11,12 +11,12 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles, X, Loader2, MessageCircle, Copy, Lightbulb, ListChecks, AlertTriangle } from "lucide-react";
+import { intlDigits } from "@/lib/phone";
 
 type Brief = { summary: string; talkingPoints: string[]; recommendedActions: string[]; suggestedOpener: string; watchouts: string[] };
 
 function waNumber(phone?: string | null): string {
-  const d = (phone ?? "").replace(/\D/g, "");
-  return d.length === 10 ? `91${d}` : d;
+  return intlDigits(phone);
 }
 
 export function AiClientBrief({

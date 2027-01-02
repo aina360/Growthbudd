@@ -9,6 +9,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/ui/Field";
 import { DEPARTMENT_SUGGESTIONS, LIMITS } from "@/lib/company-master/entry";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 const FIELDS = [
   { key: "name", label: "Employee name", type: "text", max: LIMITS.line },
@@ -49,7 +50,9 @@ export function PeopleRows({ rows, onChange }: { rows: PersonDraft[]; onChange: 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {FIELDS.map((f) => (
               <Field key={f.key} label={f.label}>
-                {(id) => (
+                {(id) => f.key === "mobile" ? (
+                  <PhoneField id={id} value={row.mobile} onChange={(v) => set(row.key, "mobile", v)} />
+                ) : (
                   <input
                     id={id}
                     type={f.type}

@@ -185,7 +185,7 @@ export function OrganisationProfileForm({
       <Section title="Contact">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Row label="Email" value={form.email} onChange={(v) => set("email", v)} type="email" />
-          <Row label="Mobile / phone" value={form.phone} onChange={(v) => set("phone", v)} placeholder="+91…" />
+          <Row type="tel" label="Mobile / phone" value={form.phone} onChange={(v) => set("phone", v)} placeholder="+91…" />
           <Row label="Website" value={form.website} onChange={(v) => set("website", v)} placeholder="https://" />
         </div>
       </Section>
@@ -201,7 +201,7 @@ export function OrganisationProfileForm({
             <input value={form.state} onChange={(e) => set("state", e.target.value)} className="w-full border rounded-md px-3 py-2 text-sm bg-background" />
           </Field>
           <Field label="Pincode">
-            <input value={form.pincode} onChange={(e) => set("pincode", e.target.value)} className="w-full border rounded-md px-3 py-2 text-sm bg-background" />
+            <input inputMode="numeric" value={form.pincode} onChange={(e) => set("pincode", e.target.value)} className="w-full border rounded-md px-3 py-2 text-sm bg-background" />
           </Field>
         </div>
       </Section>

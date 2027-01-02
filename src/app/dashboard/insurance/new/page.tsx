@@ -84,6 +84,7 @@ import { OptionalCoversMatrix } from "@/components/insurance/OptionalCoversMatri
 import { formatINR } from "@/lib/utils";
 import { annualFrom, eachPeriod, installmentOf, premiumFieldLabel } from "@/lib/insurance/premium";
 import type { InsuranceExtraction, InsuranceCategory } from "@/lib/ai/assistant";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 const POLICY_TYPES: [string, string][] = [
   ["term", "Term Life"],
@@ -1735,7 +1736,7 @@ function NewInsuranceForm() {
         )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Email ID" type="email" placeholder="" value={d("email")} setValue={(v) => setD("email", v)} />
-          <Field label="Mobile no" placeholder="" value={d("mobile")} setValue={(v) => setD("mobile", v)} />
+          <Field type="tel" label="Mobile no" placeholder="" value={d("mobile")} setValue={(v) => setD("mobile", v)} />
         </div>
         <Field label="Address — street / line 1" placeholder="" value={d("addressLine1")} setValue={(v) => setD("addressLine1", v)} />
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1997,6 +1998,7 @@ function Field({
   return (
     <label className="block">
       <div className="text-xs font-medium mb-1">{label}</div>
+      {type === "tel" ? <PhoneField value={value} onChange={setValue} /> : (
       <input
         type={type}
         value={value}
@@ -2004,6 +2006,7 @@ function Field({
         placeholder={placeholder}
         className="input-base"
       />
+      )}
     </label>
   );
 }

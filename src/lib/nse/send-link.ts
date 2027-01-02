@@ -20,6 +20,7 @@ import { dispatchFailureMessage } from "@/lib/comms/dispatch-messages";
 import { nameAndLinkVariables, pickTemplateRow } from "@/lib/comms/template-variables";
 import { ensureStarterTemplate } from "@/lib/templates/ensure";
 import { mandateLink } from "./service";
+import { intlDigits } from "@/lib/phone";
 
 export type NseLinkTarget = { kind: "order" | "mandate" | "ucc"; id: string };
 export type NseLinkResult =
@@ -87,8 +88,8 @@ export async function sendNseLink(
       if (!c) return { ok: false, error: "Client not found", status: 404 };
       const firstName = c.name.split(/\s+/)[0] ?? c.name;
       const waText = `Hi ${firstName}, please authorise your ${what} on NSE: ${link}`;
-      const phone = (c.whatsappPhone || c.phone || "").replace(/[^\d]/g, "");
-      const waMeUrl = phone ? `https://wa.me/${phone.length === 10 ? `91${phone}` : phone}?text=${encodeURIComponent(waText)}` : null;
+      const phone = intlDigits(c.whatsappPhone || c.phone);
+      const waMeUrl = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(waText)}` : null;
 
       const key = `nse-link:${target.kind}:${target.id}:${link.slice(-24)}`;
       let r;

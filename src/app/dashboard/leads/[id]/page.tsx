@@ -67,6 +67,7 @@ import { RecordPager } from "@/components/common/RecordPager";
 import { TagsEditor } from "@/components/tags/TagsEditor";
 import { readTags } from "@/lib/tags/core";
 import { mayTagRecord } from "@/lib/tags/server";
+import { intlDigits } from "@/lib/phone";
 
 /**
  * Related-list sections on the Lead detail page. Order = default page
@@ -290,7 +291,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
               {l.phone && (
                 <WhatsAppChatLink
                   target={{ type: "lead", id: l.id, name: l.name, phone: l.phone }}
-                  fallbackHref={`https://wa.me/${l.phone.replace(/[^\d]/g, "")}`}
+                  fallbackHref={`https://wa.me/${intlDigits(l.phone)}`}
                   fallbackAttrs={logAttrs}
                   title="WhatsApp"
                   className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground"

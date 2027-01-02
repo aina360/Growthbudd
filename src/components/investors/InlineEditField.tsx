@@ -17,6 +17,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Check, X, Loader2 } from "lucide-react";
 import { DateField } from "@/components/ui/DateField";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 export type InlineEditSpec = {
   /** Investor id. */
@@ -119,11 +120,14 @@ export function InlineEditField({ spec, display }: { spec: InlineEditSpec; displ
         </select>
       ) : spec.type === "date" ? (
         <DateField value={val} onChange={(e) => setVal(e.target.value)} disabled={busy} size="sm" className="w-full max-w-60" />
+      ) : spec.type === "tel" ? (
+        <PhoneField autoFocus size="sm" className="w-full max-w-60" disabled={busy} value={val} onChange={setVal} onEnter={() => void commit(val)} onEscape={() => { setEditing(false); setErr(null); }} />
       ) : (
         <input
           autoFocus
           disabled={busy}
-          type={spec.type === "email" ? "email" : spec.type === "tel" ? "tel" : "text"}
+          type={spec.type === "email" ? "email" : "text"}
+          inputMode={spec.addressKey === "pincode" ? "numeric" : undefined}
           value={val}
           maxLength={spec.maxLength}
           placeholder={spec.placeholder}

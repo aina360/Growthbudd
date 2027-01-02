@@ -14,6 +14,7 @@ import { ArrowLeft, ExternalLink, MessageCircle, Search } from "lucide-react";
 import { WhatsAppRelatedList } from "./WhatsAppRelatedList";
 import { InlineEmpty } from "@/components/common/EmptyState";
 import type { WaChatList, WaChatRow } from "@/lib/comms/whatsapp-inbox";
+import { intlDigits } from "@/lib/phone";
 
 const IST = "Asia/Kolkata";
 
@@ -34,8 +35,7 @@ function initials(name: string): string {
 }
 
 function waMe(phone: string): string {
-  const d = phone.replace(/\D/g, "");
-  return d.length === 10 ? `91${d}` : d.length === 11 && d.startsWith("0") ? `91${d.slice(1)}` : d;
+  return intlDigits(phone);
 }
 
 const keyOf = (c: Pick<WaChatRow, "type" | "id">) => `${c.type}:${c.id}`;

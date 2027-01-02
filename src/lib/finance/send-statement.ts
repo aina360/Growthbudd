@@ -25,6 +25,7 @@ import { translateText } from "@/lib/comms/translate";
 import { gateClientSend } from "@/lib/comms/guarded-send";
 import { resolveEmailSender } from "@/lib/comms/sender";
 import { formatINR } from "@/lib/utils";
+import { intlDigits } from "@/lib/phone";
 
 export type StatementChannel = "email" | "whatsapp";
 
@@ -42,11 +43,7 @@ function getResend(): Resend | null {
 }
 
 function normalizePhone(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const digits = raw.replace(/\D+/g, "");
-  if (!digits) return null;
-  if (digits.length === 10 && /^[6-9]/.test(digits)) return `91${digits}`;
-  return digits;
+  return intlDigits(raw) || null;
 }
 
 function escapeHtml(s: string): string {

@@ -16,6 +16,7 @@ import { BOOKING_MODE_LABEL, type BookingMode } from "@/lib/booking/settings";
 import type { BookingDay } from "@/lib/booking/slots";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Firm = { tenantId: string; name: string; logoUrl: string | null; primaryColor: string | null; arn: string | null };
 
@@ -205,7 +206,7 @@ export function PublicBookingPage({
             </Field>
             <Field label="Mobile" required>
               {(id) => (
-                <input id={id} type="tel" inputMode="tel" className={INPUT} value={f.phone} onChange={set("phone")} autoComplete="tel" maxLength={30} required />
+                <PhoneField id={id} value={f.phone} onChange={(phone) => setF((s) => ({ ...s, phone }))} autoComplete="tel" required />
               )}
             </Field>
             {mode === "client_place" && (

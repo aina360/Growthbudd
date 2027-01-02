@@ -5,15 +5,14 @@ import { useRouter } from "next/navigation";
 import { Link2, Check, Copy, Loader2, Mail, MessageCircle } from "lucide-react";
 import { DiscoveryForm } from "./DiscoveryForm";
 import type { DiscoveryData } from "@/lib/discovery/calc";
+import { intlDigits } from "@/lib/phone";
 
 type Recipient = { name: string | null; phone: string | null; email: string | null };
 
 /** wa.me wants the number with its country code and nothing else. */
 function waNumber(phone: string | null): string | null {
-  const d = String(phone ?? "").replace(/\D/g, "");
-  if (d.length === 10) return `91${d}`;
-  if (d.length === 12 && d.startsWith("91")) return d;
-  return null;
+  const d = intlDigits(phone);
+  return d.length >= 10 ? d : null;
 }
 
 /**

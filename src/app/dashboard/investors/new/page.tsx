@@ -47,6 +47,7 @@ import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { INSURANCE_LEADS_FLAG } from "@/lib/insurance/leads/core";
 import { contactToCheck, sameContactMessage } from "@/lib/investors/same-contact";
 import { useClientCategoryOptions, useCategoryAuto } from "@/lib/investors/use-client-categories";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 function NewInvestorPageInner() {
   const router = useRouter();
@@ -426,9 +427,9 @@ function NewInvestorPageInner() {
         <Section title="Contact">
           <Field label="Email" type="email" value={form.email} onChange={(v) => set("email", v)} />
           <SelectField label="Email belongs to" value={form.emailRelation} onChange={(v) => set("emailRelation", v)} options={["", ...withCurrent(CONTACT_OWNERS, form.emailRelation)]} />
-          <Field label="Mobile" value={form.phone} onChange={(v) => set("phone", v)} placeholder="+919XXXXXXXXX" />
+          <Field type="tel" label="Mobile" value={form.phone} onChange={(v) => set("phone", v)} />
           <SelectField label="Mobile belongs to" value={form.mobileRelation} onChange={(v) => set("mobileRelation", v)} options={["", ...withCurrent(CONTACT_OWNERS, form.mobileRelation)]} />
-          <Field label="WhatsApp" value={form.whatsappPhone} onChange={(v) => set("whatsappPhone", v)} placeholder="Same as mobile if blank" />
+          <Field type="tel" label="WhatsApp" value={form.whatsappPhone} onChange={(v) => set("whatsappPhone", v)} placeholder="Same as mobile if blank" />
         </Section>
 
         {/* Mailing address */}
@@ -609,6 +610,8 @@ function Field({
       </div>
       {type === "date" ? (
         <DateField value={value} onChange={(e) => onChange(e.target.value)} max={future ? undefined : today} required={required} className="w-full" />
+      ) : type === "tel" ? (
+        <PhoneField value={value} onChange={onChange} placeholder={placeholder} required={required} />
       ) : (
         <input
           type={type}

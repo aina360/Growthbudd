@@ -59,6 +59,7 @@ import {
 import { COUNTRIES, INDIAN_STATES, canonicalCountry, canonicalState, isIndianAddress } from "@/lib/geo/places";
 import { useMasterLabels } from "@/lib/masters/use-master-labels";
 import { useFirmFlag } from "@/components/common/FirmFlags";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Investor = Record<string, any>;
 
@@ -505,9 +506,9 @@ export function ClientDetailsForm({
         <FieldSection title="Contact">
           {flags.showPhone && (
             <>
-              <Field label="Mobile">{(id) => <input id={id} value={f.phone} onChange={(e) => set("phone", e.target.value)} inputMode="tel" className={input} />}</Field>
-              <Field label="Alternate mobile">{(id) => <input id={id} value={f.alternatePhone} onChange={(e) => set("alternatePhone", e.target.value)} inputMode="tel" className={input} />}</Field>
-              <Field label="WhatsApp">{(id) => <input id={id} value={f.whatsappPhone} onChange={(e) => set("whatsappPhone", e.target.value)} inputMode="tel" className={input} />}</Field>
+              <Field label="Mobile">{(id) => <PhoneField id={id} value={f.phone} onChange={(v) => set("phone", v)} />}</Field>
+              <Field label="Alternate mobile">{(id) => <PhoneField id={id} value={f.alternatePhone} onChange={(v) => set("alternatePhone", v)} />}</Field>
+              <Field label="WhatsApp">{(id) => <PhoneField id={id} value={f.whatsappPhone} onChange={(v) => set("whatsappPhone", v)} />}</Field>
             </>
           )}
           {flags.showEmail && (

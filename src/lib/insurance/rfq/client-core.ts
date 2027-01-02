@@ -2,6 +2,7 @@
 
 import { received, typeLabel, type RfqView } from "./core";
 import { papersFor } from "./form";
+import { intlDigits } from "@/lib/phone";
 
 /** Insurers do not price these without their first paper. */
 const PAPER_NEEDED = new Set(["group_personal_accident", "group_health", "health", "fire", "home", "marine", "general_other:Engineering", "general_other:Liability", "life_other:Group Term Life"]);
@@ -38,6 +39,6 @@ export function whatsappMessages(rfq: RfqView, client: string, chosen: Chosen): 
 
 /** The number as WhatsApp wants it: with the country code, digits only. */
 export function whatsappNumber(raw: string | null | undefined): string | null {
-  const d = (raw ?? "").replace(/[^0-9]/g, "").replace(/^0+/, "");
-  return d.length < 10 ? null : d.length === 10 ? `91${d}` : d;
+  const d = intlDigits(raw);
+  return d.length < 10 ? null : d;
 }

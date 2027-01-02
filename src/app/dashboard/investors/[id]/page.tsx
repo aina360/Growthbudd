@@ -39,7 +39,7 @@ import {
 } from "@/db/schema";
 import { requireSession } from "@/lib/auth/session";
 import { loadViewableInvestor } from "@/lib/investors/access";
-import { formatINR, formatDate, formatRelative, formatPhone, isValidIndianMobile } from "@/lib/utils";
+import { formatINR, formatDate, formatRelative, formatPhone } from "@/lib/utils";
 import { formatMoney, formatPercent } from "@/lib/format";
 import { fromActivities, fromCommunications, fromMeetings, fromServiceRequests, fromTasks, mergeTimeline } from "@/lib/timeline";
 import { TASK_DEAD } from "@/lib/metrics/tasks";
@@ -164,6 +164,7 @@ import { ClientRelatedList } from "@/components/investors/ClientRelatedList";
 import { ClientRelatedPanels } from "@/components/investors/ClientRelatedPanels";
 import { WhatsAppChatLink } from "@/components/comms/WhatsAppChatLink";
 import { reviewCountedSql } from "@/lib/investors/review-clients";
+import { phoneProblem } from "@/lib/phone";
 
 /**
  * The Related List's counts, loaded once and streamed into both the side
@@ -787,8 +788,8 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
                 <li>
                   <a {...logAttrs} href={`tel:${inv.phone}`} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
                     <Phone className="size-4 shrink-0" aria-hidden /> {formatPhone(inv.phone)}
-                    {!isValidIndianMobile(inv.phone) && (
-                      <span title="This doesn't look like a valid 10-digit Indian mobile number" className="text-warning-foreground">
+                    {phoneProblem(inv.phone) && (
+                      <span title={phoneProblem(inv.phone) ?? undefined} className="text-warning-foreground">
                         <AlertTriangle className="size-3.5" />
                       </span>
                     )}

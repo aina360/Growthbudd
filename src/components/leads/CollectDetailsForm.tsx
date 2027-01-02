@@ -23,6 +23,7 @@ import { DateField } from "@/components/ui/DateField";
 import { notify } from "@/components/ui/Toast";
 import { isFieldVisible, validateNomineeAllocations, type KycField } from "@/lib/onboarding/kyc-fields";
 import { withCurrent } from "@/lib/investors/client-types";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 export function CollectDetailsForm({ leadId, backHref, mode = "documents" }: { leadId: string; backHref: string; mode?: "documents" | "update" }) {
   const router = useRouter();
@@ -181,9 +182,11 @@ function CollectField({ field, value, onChange }: { field: KycField; value: stri
         </select>
       ) : field.type === "date" ? (
         <DateField value={value} onChange={(e) => onChange(e.target.value)} />
+      ) : field.type === "tel" ? (
+        <PhoneField value={value} onChange={onChange} />
       ) : (
         <input
-          type={field.type === "tel" ? "tel" : field.type === "email" ? "email" : field.type === "number" ? "number" : "text"}
+          type={field.type === "email" ? "email" : field.type === "number" ? "number" : "text"}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={field.placeholder ?? ""}

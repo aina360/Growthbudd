@@ -19,6 +19,7 @@ import { panProblem } from "@/lib/leads/pan-field";
 import { useFirmFlag } from "@/components/common/FirmFlags";
 import { ProductOptions } from "@/components/leads/insurance/ProductOptions";
 import { INSURANCE_LEADS_FLAG, POLICY_NATURES } from "@/lib/insurance/leads/core";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type DupMatch = {
   id: string;
@@ -284,7 +285,7 @@ export default function NewLeadPage() {
           label="Phone"
           value={form.phone}
           setValue={(v) => set("phone", v)}
-        // placeholder="+919XXXXXXXXX"
+          type="tel"
         />
         <Row
           label="Email"
@@ -621,7 +622,7 @@ export default function NewLeadPage() {
 
         <Row label="Occupation" value={form.occupation} setValue={(v) => set("occupation", v)} />
         <div className="sm:col-span-2 grid grid-cols-2 gap-3">
-          <Row label="Alternate phone" value={form.altPhone} setValue={(v) => set("altPhone", v)} placeholder="Secondary number" />
+          <Row label="Alternate phone" type="tel" value={form.altPhone} setValue={(v) => set("altPhone", v)} />
           <Row label="Alternate email" value={form.altEmail} setValue={(v) => set("altEmail", v)} type="email" placeholder="Secondary email" />
         </div>
 
@@ -703,6 +704,7 @@ function Row({
         {label}
         {required && <span className="text-rose-600 ml-0.5">*</span>}
       </div>
+      {type === "tel" ? <PhoneField value={value} onChange={setValue} required={required} /> : (
       <input
         type={type}
         value={value}
@@ -711,6 +713,7 @@ function Row({
         required={required}
         className="input-base"
       />
+      )}
     </label>
   );
 }

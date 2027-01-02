@@ -25,13 +25,11 @@ import { useEffect, useState } from "react";
 import { MessageCircle, MessageSquare, Mail, Phone } from "lucide-react";
 import { openWhatsAppChat, whatsappChatEnabled } from "@/lib/comms/whatsapp-chat-open";
 import { contactLogAttrs, type ContactLogSubject } from "@/lib/activities/contact-log";
+import { intlDigits } from "@/lib/phone";
 
 /** Keep digits only; assume a bare 10-digit number is Indian (+91) for wa.me. */
 function waNumber(phone: string): string {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length === 10) return `91${digits}`;
-  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
-  return digits;
+  return intlDigits(phone);
 }
 
 export function ContactQuickActions({

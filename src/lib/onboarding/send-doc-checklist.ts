@@ -32,6 +32,7 @@ import { getFieldChecklist } from "@/lib/onboarding/kyc-fields";
 import { ensureDocCollectionTemplate } from "@/lib/onboarding/doc-template";
 import { BANK_PROOF_FLAG, docsLine } from "@/lib/onboarding/doc-rules";
 import { loadTenantLicense } from "@/lib/auth/license";
+import { intlDigits } from "@/lib/phone";
 
 export const CLIENT_TYPES = ["individual", "huf", "nri", "minor", "company", "trust"] as const;
 
@@ -208,7 +209,7 @@ export async function sendDocChecklist(opts: {
     else if (prov.status === "approved") templateNote = null;
   }
 
-  const waMeUrl = phone ? `https://wa.me/${phone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(waText)}` : null;
+  const waMeUrl = phone ? `https://wa.me/${intlDigits(phone)}?text=${encodeURIComponent(waText)}` : null;
   const ok = emailed || whatsapped;
   const summary = [
     emailed ? "📧 Email sent" : `📧 Email — ${emailError ?? "not sent"}`,

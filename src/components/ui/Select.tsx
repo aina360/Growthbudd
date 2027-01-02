@@ -49,6 +49,7 @@ export function Select({
   searchPlaceholder = "Search…",
   leadingIcon,
   menuMaxWidth = 320,
+  triggerText,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -72,6 +73,8 @@ export function Select({
    * trade-off for a menu whose whole job is showing full file names.
    */
   menuMaxWidth?: number;
+  /** What the closed control says, when the option's own label is too long for it ("+91" for "India (+91)"). */
+  triggerText?: string;
 }) {
   const searchable = searchableProp ?? options.length > SEARCH_ABOVE;
   const [open, setOpen] = useState(false);
@@ -249,7 +252,7 @@ export function Select({
         <span className="inline-flex items-center gap-1.5 min-w-0">
           {leadingIcon}
           <span className={`truncate ${selected ? "text-foreground" : "text-muted-foreground"}`}>
-            {selected ? selected.label : placeholder}
+            {selected ? triggerText ?? selected.label : placeholder}
           </span>
         </span>
         <ChevronDown

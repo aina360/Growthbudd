@@ -24,6 +24,7 @@ import { useMemo, useState } from "react";
 import { CheckCircle2, Download, Eye, Loader2, MessageSquareHeart } from "lucide-react";
 import { DownloadButton, OpenDocButton } from "@/components/common/SecureLinkButtons";
 import { FEEDBACK_QUESTIONS, NPS_QUESTION_KEY } from "@/lib/support/feedback-questions";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 /**
  * 0–6 detractor, 7–8 passive, 9–10 promoter (standard NPS bands).
@@ -269,14 +270,7 @@ export function PublicFeedbackForm({
             <span className="text-sm font-medium">
               Mobile <span className="font-normal text-muted-foreground">(optional)</span>
             </span>
-            <input
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              maxLength={30}
-              autoComplete="tel"
-              className="mt-1.5 w-full rounded-lg border border-border p-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-cyan/40"
-            />
+            <PhoneField value={phone} onChange={setPhone} autoComplete="tel" className="mt-1.5" />
           </label>
           {/* Honeypot: hidden from people, filled in by bots. */}
           <input

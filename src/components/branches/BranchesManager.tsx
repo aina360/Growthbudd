@@ -346,6 +346,7 @@ export function BranchesManager({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Field label="Phone">
                   <input
+                    type="tel"
                     className="input-base"
                     value={form.phone}
                     onChange={(e) => set("phone", e.target.value)}
@@ -388,6 +389,7 @@ export function BranchesManager({
                 </Field>
                 <Field label="Pincode">
                   <input
+                    inputMode="numeric"
                     className="input-base"
                     value={form.pincode}
                     onChange={(e) => set("pincode", e.target.value)}

@@ -13,6 +13,7 @@ import { SelectField } from "@/components/ui/SelectField";
 import { useToast } from "@/components/ui/Toast";
 import { PeopleRows, blankPerson, filledPeople, shownNumbers } from "@/components/company-master/PeopleRows";
 import { DEPARTMENT_SUGGESTIONS, LIMITS, MoveBody, PeopleBody, companyTypeLabel, firstProblem } from "@/lib/company-master/entry";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Values = Record<string, string>;
 
@@ -105,7 +106,9 @@ const input = (
   opts: { type?: string; required?: boolean; maxLength?: number; list?: string } = {},
 ) => (
   <Field label={label} required={opts.required}>
-    {(id) => (
+    {(id) => opts.type === "tel" ? (
+      <PhoneField id={id} value={v[key] ?? ""} onChange={(value) => set(key, value)} required={opts.required} />
+    ) : (
       <input
         id={id}
         type={opts.type ?? "text"}

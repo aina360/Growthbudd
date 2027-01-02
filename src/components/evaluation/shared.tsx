@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { toNumber } from "@/lib/evaluation/format";
 import type { PdfPayload } from "@/lib/evaluation/pdf-blocks";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 export type Prepared = { name: string; arn: string; mobile: string };
 
@@ -69,13 +70,17 @@ export function TextInput({ label, value, onChange, placeholder }: { label: stri
 }
 
 export function PreparedBy({ value, onChange }: { value: Prepared; onChange: (p: Prepared) => void }) {
+  const mobileId = useId();
   return (
     <div className="card-surface p-4">
       <p className="text-2xs uppercase tracking-wide text-muted-foreground font-semibold mb-3">Prepared by</p>
       <div className="grid gap-3 sm:grid-cols-3">
         <TextInput label="Name" value={value.name} onChange={(name) => onChange({ ...value, name })} />
         <TextInput label="ARN" value={value.arn} onChange={(arn) => onChange({ ...value, arn })} placeholder="ARN-123456" />
-        <TextInput label="Mobile" value={value.mobile} onChange={(mobile) => onChange({ ...value, mobile })} />
+        <div>
+          <label htmlFor={mobileId} className={FIELD_LABEL}>Mobile</label>
+          <PhoneField id={mobileId} value={value.mobile} onChange={(mobile) => onChange({ ...value, mobile })} />
+        </div>
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { PrivacyConsentCheckbox } from "@/components/privacy/PrivacyConsentCheck
 import { CheckCircle2, FileText, Loader2, Upload, X, PenLine, ImageUp, Save, Check, ArrowLeft, ArrowRight, ScanText } from "lucide-react";
 import { isFieldVisible, validateNomineeAllocations, type KycField } from "@/lib/onboarding/kyc-fields";
 import { DateField } from "@/components/ui/DateField";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type RequiredDoc = { key: string; label: string; required?: boolean };
 
@@ -633,9 +634,11 @@ function FieldRow({ field, value, onChange, source }: { field: KycField; value: 
         </select>
       ) : field.type === "date" ? (
         <DateField value={value} onChange={(e) => onChange(e.target.value)} />
+      ) : field.type === "tel" ? (
+        <PhoneField value={value} onChange={onChange} />
       ) : (
         <input
-          type={field.type === "tel" ? "tel" : field.type === "email" ? "email" : field.type === "number" ? "number" : "text"}
+          type={field.type === "email" ? "email" : field.type === "number" ? "number" : "text"}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={field.placeholder ?? ""}

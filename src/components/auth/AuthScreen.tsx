@@ -344,6 +344,7 @@ export function AuthScreen({
                 <FieldShell label="Authentication code">
                   <input
                     inputMode="numeric"
+                    data-letters="ok"
                     autoComplete="one-time-code"
                     autoFocus
                     value={twoFaCode}

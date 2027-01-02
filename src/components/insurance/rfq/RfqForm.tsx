@@ -27,6 +27,7 @@ import {
 } from "@/lib/insurance/rfq/form";
 import type { InsurerEmails } from "@/lib/insurance/rfq/service";
 import { Chips } from "./Chips";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Person = { id: string; name: string };
 type Insurer = { insurer: string; email: string; fixed: boolean };
@@ -206,7 +207,7 @@ export function RfqForm({ rfq, opportunityId, client: startClient, journey, star
         <Section title="Client">
           {person ? (<>
             <Field label="Client name" required error={missing && !person.name.trim() ? "Enter the name" : null}>{(id, d, bad) => <input id={id} aria-describedby={d} aria-invalid={bad} className="input-base" value={person.name} onChange={(e) => setPerson({ ...person, name: e.target.value })} />}</Field>
-            <Field label="Mobile" required error={missing && !person.mobile.trim() ? "Enter the mobile number" : null}>{(id, d, bad) => <input id={id} aria-describedby={d} aria-invalid={bad} className="input-base" inputMode="tel" value={person.mobile} onChange={(e) => setPerson({ ...person, mobile: e.target.value })} />}</Field>
+            <Field label="Mobile" required error={missing && !person.mobile.trim() ? "Enter the mobile number" : null}>{(id, d, bad) => <PhoneField id={id} aria-describedby={d} aria-invalid={bad} value={person.mobile} onChange={(mobile) => setPerson({ ...person, mobile })} />}</Field>
             <Field label="Email">{(id, d) => <input id={id} aria-describedby={d} type="email" className="input-base" value={person.email} onChange={(e) => setPerson({ ...person, email: e.target.value })} />}</Field>
             <div><Button size="sm" variant="ghost" onClick={() => setPerson(null)}>Pick an existing client</Button></div>
           </>) : (<>

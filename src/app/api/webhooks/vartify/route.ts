@@ -46,6 +46,7 @@ import { conversationPhone, findMessage, vartifyConfigFor } from "@/lib/comms/va
 import { chatMessageSummary, phoneKey, toChatMessage, vartifyExternalId, type ChatMessage } from "@/lib/comms/vartify-chat-core";
 import { markClientContacted } from "@/lib/investors/client-page-tidy";
 import { refreshWhatsappForMessage } from "@/lib/data-cleanup/whatsapp";
+import { intlDigits } from "@/lib/phone";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -584,8 +585,5 @@ async function handleInbound(msg: {
 }
 
 function normalizePhone(num: string): string {
-  let n = (num ?? "").replace(/[^\d+]/g, "");
-  if (n.startsWith("+")) n = n.slice(1);
-  if (n.length === 10) n = `91${n}`;
-  return n;
+  return intlDigits(num);
 }

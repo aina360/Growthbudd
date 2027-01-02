@@ -28,6 +28,7 @@ import { RISK_QUESTIONS } from "@/lib/discovery/risk";
 import { HealthSnapshot } from "./HealthSnapshot";
 import * as O from "@/lib/discovery/options";
 import { DateField } from "@/components/ui/DateField";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type ColType = "text" | "num" | "money" | { select: readonly string[] };
 type Col = { key: string; label: string; type: ColType; w?: string };
@@ -516,6 +517,7 @@ function ReadOut({ label, value, source }: { label: string; value: string; sourc
   );
 }
 function T({ v, on, mono, inputMode }: { v: any; on: (x: string) => void; mono?: boolean; inputMode?: "tel" | "email" }) {
+  if (inputMode === "tel") return <PhoneField value={v} onChange={on} />;
   return <input className={`input-base text-sm w-full ${mono ? "font-mono" : ""}`} inputMode={inputMode} value={v ?? ""} onChange={(e) => on(e.target.value)} />;
 }
 function N({ v, on, money }: { v: any; on: (x: string) => void; money?: boolean }) {

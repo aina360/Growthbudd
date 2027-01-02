@@ -12,6 +12,7 @@ import { SlidersHorizontal } from "lucide-react";
 import { DateField } from "@/components/ui/DateField";
 import { FamilyFieldPicker } from "@/components/common/FamilyFieldPicker";
 import { shownFields, type ShowWhen } from "@/lib/custom-fields/visibility";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 export { missingRequired } from "@/lib/custom-fields/visibility";
 
@@ -142,7 +143,7 @@ function Field({ d, value, onChange }: { d: CustomFieldDef; value: any; onChange
     case "email":
       return <input type="email" value={value ?? ""} onChange={(e) => onChange(e.target.value)} placeholder="name@example.com" className="input-base text-sm w-full" />;
     case "phone":
-      return <input type="tel" value={value ?? ""} onChange={(e) => onChange(e.target.value)} placeholder="+91 98765 43210" className="input-base text-sm w-full" />;
+      return <PhoneField value={value ?? ""} onChange={onChange} />;
     case "family":
       return <FamilyFieldPicker value={typeof value === "string" ? value : ""} onChange={onChange} />;
     case "url":

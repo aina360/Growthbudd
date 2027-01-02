@@ -15,15 +15,12 @@ import { requireAmounts } from "@/lib/investors/amounts";
 import { requireAny } from "@/lib/auth/rbac";
 import { investors, tenants } from "@/db/schema";
 import { createShareToken } from "@/lib/share-tokens";
+import { intlDigits } from "@/lib/phone";
 
 export const dynamic = "force-dynamic";
 
 function normalizePhone(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const digits = raw.replace(/\D+/g, "");
-  if (!digits) return null;
-  if (digits.length === 10 && /^[6-9]/.test(digits)) return `91${digits}`;
-  return digits;
+  return intlDigits(raw) || null;
 }
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

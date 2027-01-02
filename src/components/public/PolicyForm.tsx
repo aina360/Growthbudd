@@ -16,6 +16,7 @@ import { type Answers, bmi, checkAnswers, fieldShown, type FileCount, type Probl
 import type { FormField, FormSection } from "@/lib/insurance/issuance/forms";
 import { cn } from "@/lib/utils";
 import { PublicLinkMessage } from "./PublicLinkShell";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Open = Extract<PublicForm, { state: "open" }>;
 type Files = Record<string, File[]>;
@@ -184,7 +185,8 @@ function Control({ f, id, value, msg, onChange }: { f: FormField; id: string; va
         ) : f.type === "select" ? <select {...same} className="input-base w-full" value={v} onChange={(e) => onChange(e.target.value)}><option value="">Choose</option>{f.options!.map((o) => <option key={o}>{o}</option>)}</select>
           : f.type === "textarea" ? <textarea {...same} rows={3} maxLength={4000} className="input-base w-full" value={v} onChange={(e) => onChange(e.target.value)} />
           : f.type === "date" ? <DateField id={at} aria-describedby={note} value={v} onChange={(e) => onChange(e.target.value)} />
-          : <input {...same} className="input-base w-full" value={v} maxLength={300} type={f.type === "email" ? "email" : f.type === "tel" ? "tel" : "text"} inputMode={f.type === "number" ? "decimal" : f.type === "tel" || f.pattern === "aadhaar" || f.pattern === "pincode" ? "numeric" : undefined}
+          : f.type === "tel" ? <PhoneField {...same} value={v} onChange={onChange} autoComplete="tel" />
+          : <input {...same} className="input-base w-full" value={v} maxLength={300} type={f.type === "email" ? "email" : "text"} inputMode={f.type === "number" ? "decimal" : f.pattern === "aadhaar" || f.pattern === "pincode" ? "numeric" : undefined}
               autoComplete={f.pattern ? "off" : undefined} autoCapitalize={f.pattern === "pan" || f.pattern === "gstin" ? "characters" : undefined} onChange={(e) => onChange(e.target.value)} />}
       </div>
       {f.help && <p id={`${at}-help`} className="mt-1 text-xs text-muted-foreground">{f.help}</p>}

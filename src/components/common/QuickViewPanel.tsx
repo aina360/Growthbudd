@@ -24,6 +24,7 @@ import { contactLogAttrs } from "@/lib/activities/contact-log";
 import { formatDate } from "@/lib/format";
 import { recordHref, type ListNavModule } from "@/lib/list-nav/core";
 import type { QuickView } from "@/lib/quick-view/load";
+import { intlDigits } from "@/lib/phone";
 
 export type QuickViewTab = "overview" | "notes" | "tasks";
 export type QuickViewSteps = { position: number; count: number; onPrev?: () => void; onNext?: () => void };
@@ -146,7 +147,7 @@ export function QuickViewPanel({
             {phone && digits && (
               <WhatsAppChatLink
                 target={{ type, id, name, phone }}
-                fallbackHref={`https://wa.me/${digits.length === 10 ? `91${digits}` : digits}`}
+                fallbackHref={`https://wa.me/${intlDigits(phone)}`}
                 fallbackAttrs={log}
                 title="WhatsApp"
                 className={act}

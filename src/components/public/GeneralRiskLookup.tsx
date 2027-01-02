@@ -12,6 +12,7 @@ import { useState, type ReactNode } from "react";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { PrivacyNoticeLink } from "@/components/privacy/PrivacyNoticeLink";
 import { formatDate } from "@/lib/format";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 type Firm = { name: string; logoUrl: string | null; primaryColor: string | null; arn: string | null; tenantId: string };
 
@@ -125,18 +126,7 @@ export function GeneralRiskLookup({ token, firm }: { token: string; firm: Firm }
               />
             </Field>
             <Field id="rp-mobile" label="Mobile number" required>
-              <input
-                id="rp-mobile"
-                type="tel"
-                inputMode="tel"
-                className={INPUT}
-                value={mobile}
-                onChange={(e) => setMobile(e.target.value)}
-                maxLength={20}
-                placeholder="98765 43210"
-                autoComplete="tel"
-                required
-              />
+              <PhoneField id="rp-mobile" value={mobile} onChange={setMobile} autoComplete="tel" required />
             </Field>
 
             {err && (

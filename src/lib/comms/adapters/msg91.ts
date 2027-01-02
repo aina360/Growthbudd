@@ -6,6 +6,7 @@
 
 import axios from "axios";
 import type { TemplateVersion } from "@/db/schema";
+import { intlDigits } from "@/lib/phone";
 
 export interface SendSmsArgs {
   tenantId: string;
@@ -88,8 +89,5 @@ export const smsAdapter = {
 };
 
 function normalizeMobile(num: string): string {
-  let n = num.replace(/[^\d+]/g, "");
-  if (n.startsWith("+")) n = n.slice(1);
-  if (n.length === 10) n = `91${n}`;
-  return n;
+  return intlDigits(num);
 }

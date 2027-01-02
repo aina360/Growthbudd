@@ -76,7 +76,7 @@ export function parseServiceSubmission(body: unknown): ServiceParse {
   let phoneLast10: string | null = null;
   if (phone) {
     const digits = phone.replace(/[^0-9]/g, "");
-    if (digits.length < 10 || digits.length > 13) return { kind: "invalid", error: "That mobile number doesn't look right." };
+    if (digits.length < 10 || digits.length > 15) return { kind: "invalid", error: "That mobile number doesn't look right." };
     phoneLast10 = digits.slice(-10);
   }
   if (!email && !phone) {

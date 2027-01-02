@@ -31,6 +31,7 @@ import {
   ClipboardList,
 } from "lucide-react";
 import { InfoTip } from "@/components/dashboards/my/Shared";
+import { intlDigits } from "@/lib/phone";
 
 type Action = "risk_profile" | "document_collection" | "proposal_approval" | "onboarding_progress";
 
@@ -232,7 +233,7 @@ function LinkPanel({
 
   const m = messages[link.kind];
   const waUrl = leadPhone
-    ? `https://wa.me/${leadPhone.replace(/[^\d]/g, "")}?text=${encodeURIComponent(m.wa)}`
+    ? `https://wa.me/${intlDigits(leadPhone)}?text=${encodeURIComponent(m.wa)}`
     : null;
   const mailUrl = leadEmail ? `mailto:${leadEmail}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.email)}` : null;
 

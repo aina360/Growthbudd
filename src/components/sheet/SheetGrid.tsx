@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/Dialog";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
 import { notify } from "@/components/ui/Toast";
+import { numberKind, takes } from "@/lib/forms/numbers-only";
 import { LOST_STAGE, rowColumn, showMoney, showValue, type SheetColumn, type SheetModule, type SheetOption, type SheetRow } from "@/lib/sheet/core";
 import { SheetModel, type Row } from "@/lib/sheet/model";
 import { saveRows } from "@/lib/sheet/save";
@@ -31,6 +32,7 @@ const NOUN: Record<SheetModule, [string, string]> = { leads: ["lead", "leads"], 
 const TITLE: Record<SheetModule, string> = { leads: "Leads", clients: "Clients", tasks: "Tasks", entries: "Business Entries" };
 const cellId = (row: Row, col: SheetColumn) => `sheet-${row.id}-${col.key}`;
 const isNum = (c: SheetColumn) => c.kind === "money" || c.kind === "number";
+const inputModeOf = (c: SheetColumn | undefined) => (c?.kind === "phone" ? "tel" : c && isNum(c) ? "decimal" : undefined);
 const plural = (n: number, [one, many]: [string, string]) => `${n} ${n === 1 ? one : many}`;
 
 /** Unsaved work left by a step the page could not ask about (the Back button), by viewer and sheet. */
@@ -510,7 +512,11 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
     }
     if (k === "Enter" || k === "F2") { stop(); open(); return; }
     if (k === "Delete" || k === "Backspace") { stop(); change(() => model.clear()); return; }
-    if (k.length === 1 && !ctrl && !e.altKey) { stop(); open(k); }
+    if (k.length === 1 && !ctrl && !e.altKey) {
+      stop();
+      const numbers = numberKind({ type: "text", inputMode: inputModeOf(activeCol) ?? "" });
+      if (!numbers || takes(numbers, k)) open(k);
+    }
   }
 
   // ── Fixing and saving ─────────────────────────────────────────────────
@@ -681,7 +687,7 @@ export function SheetGrid({ module, columns, rows, pageKey, today, viewer, below
           <textarea ref={field} className={css.editor} aria-label={edit.col.title} value={edit.text} placeholder={edit.many ? "Same for all" : undefined}
             onChange={(e) => setEdit({ ...edit, text: e.target.value, typed: true })} onKeyDown={onFieldKey} />
         ) : (
-          <input ref={field} className={css.editor} aria-label={edit.col.title} value={edit.text} autoComplete="off" spellCheck={false}
+          <input ref={field} className={css.editor} aria-label={edit.col.title} inputMode={inputModeOf(edit.col)} value={edit.text} autoComplete="off" spellCheck={false}
             placeholder={edit.many ? "Same for all" : edit.col.kind === "pan" ? "Type the new PAN" : undefined}
             onChange={(e) => setEdit({ ...edit, text: e.target.value, typed: true, hot: edit.col.free || !e.target.value ? -1 : 0 })} onKeyDown={onFieldKey} />
         ), editCell)}

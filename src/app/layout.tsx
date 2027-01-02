@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { NavProgress } from "@/components/layout/NavProgress";
 import { NumberWheelGuard } from "@/components/layout/NumberWheelGuard";
+import { NumbersOnlyGuard } from "@/components/layout/NumbersOnlyGuard";
 
 // Inter, shipped with the app (src/fonts) instead of fetched from Google at build time:
 // a Google Fonts hiccup used to fail the whole image build (deploy runs 606, 636, 696).
@@ -79,6 +80,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       >
         <NavProgress />
         <NumberWheelGuard />
+        <NumbersOnlyGuard />
         {children}
       </body>
     </html>

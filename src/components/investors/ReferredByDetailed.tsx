@@ -19,6 +19,7 @@ import { InvestorLookup } from "@/components/common/InvestorLookup";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
 import { relationChoices } from "@/lib/investors/referral-relations";
+import { PhoneField } from "@/components/ui/PhoneField";
 
 export type ReferredByDetails = { relation: string | null; pan: string | null; mobile: string | null };
 
@@ -155,7 +156,7 @@ export function ReferredByDetailed({
               {kind === "client" ? (
                 <input className={`${BOX} bg-secondary/40`} value={picked?.mobile ?? ""} readOnly placeholder="Filled from the client" />
               ) : (
-                <input className={BOX} value={mobile} maxLength={20} onChange={(e) => setMobile(e.target.value)} placeholder="+919XXXXXXXXX (optional)" />
+                <PhoneField value={mobile} onChange={setMobile} />
               )}
             </label>
             <label className="block">
