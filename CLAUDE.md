@@ -210,6 +210,10 @@ Filter AST as JSON in `?af=` (`src/lib/filter/url-ast.ts`).
   opens with those fields typed. In the catalog, never match an id with
   `COALESCE(…)` — under RLS Postgres then ignores the index; use `CASE`. On
   2026-12-11 that one lookup over 45,000 tasks took We Care's Tasks page down.
+- **A figure beside a list must never take the page down** (`runCapped`, `lib/capped-query.ts`): a count or a dropdown's
+  values runs under its own few seconds, and past that it is left out. MF Transactions counted by joining every
+  transaction to its client, for totals it no longer showed, and stopped opening for Ahpal (2027-01-02);
+  `lib/transactions/page-figures.ts` now counts from an index, less the rows of clients in Trash or merged away.
 - `?adv=` was an older, one-firm version; `legacyFilterHref` redirects saved
   links. Do not bring it back.
 

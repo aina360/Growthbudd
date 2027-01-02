@@ -16,6 +16,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { getCatalog, type FieldDef } from "./catalog";
 import { optionLabel } from "./option-label";
+import { runCapped } from "@/lib/capped-query";
 
 export type FilterOption = { value: string; label: string };
 export type FilterFieldOptions = Record<string, FilterOption[]>;
@@ -60,27 +61,6 @@ export function lookupParts(fieldSql: string, alias: string): { name: string; fr
   const refs = [...host.replace(/'[^']*'/g, "").matchAll(/\b(\w+)\.\w+/g)].map((x) => x[1]);
   if (!refs.length || refs.some((a) => a !== alias) || new RegExp(`\\b${alias}\\.`).test(`${name} ${from} ${key}`)) return null;
   return { name, from, key, host };
-}
-
-/**
- * Run one dropdown query under its own short time limit. Too slow, or failed:
- * null, and the page's transaction carries on as if it had never been asked.
- */
-async function runCapped(tx: any, subject: string, query: SQL): Promise<{ f: string; v: string; l: string | null }[] | null> {
-  const before = (await tx.execute(sql`SELECT current_setting('statement_timeout') AS v`)).rows[0]?.v ?? "30s";
-  await tx.execute(sql`SAVEPOINT filter_options`);
-  try {
-    await tx.execute(sql`SELECT set_config('statement_timeout', ${String(MAX_MS)}, true)`);
-    const res = await tx.execute(query);
-    await tx.execute(sql`SELECT set_config('statement_timeout', ${before}, true)`);
-    await tx.execute(sql`RELEASE SAVEPOINT filter_options`);
-    return res.rows;
-  } catch (err) {
-    // Also puts the time limit back.
-    await tx.execute(sql`ROLLBACK TO SAVEPOINT filter_options`);
-    console.error(`[filter-options] ${subject}: dropdown values not loaded`, (err as Error)?.message);
-    return null;
-  }
 }
 
 /**
@@ -165,7 +145,7 @@ export async function loadAdvancedFilterOptions(
 
   const found: Record<string, FilterOption[]> = {};
   for (const query of queries) {
-    for (const r of (await runCapped(tx, subject, query)) ?? []) {
+    for (const r of (await runCapped<{ f: string; v: string; l: string | null }>(tx, `${subject} dropdown values`, query, MAX_MS)) ?? []) {
       const label = r.l ? optionLabel(r.l) : r.v;
       (found[r.f] ??= []).push({ value: r.v, label });
     }

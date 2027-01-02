@@ -3,7 +3,7 @@ import { ExportButton } from "@/components/export/ExportButton";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { desc, eq, sql } from "drizzle-orm";
-import { Repeat, ArrowDownToLine, TrendingUp, AlertCircle, FileUp } from "lucide-react";
+import { Repeat, FileUp } from "lucide-react";
 import { withTenant } from "@/db/client";
 import { transactions, investors, users } from "@/db/schema";
 import { NO_DATE, TRANSACTIONS_PAGING_FLAG, pageOf, parseCursor } from "@/lib/transactions/page-cursor";
@@ -15,7 +15,8 @@ import { formatINR, formatDate } from "@/lib/utils";
 import { CompactFilterBar } from "@/components/common/CompactFilterBar";
 import { CustomViews } from "@/components/common/CustomViews";
 import { ColumnManager } from "@/components/common/ColumnManager";
-import { buildTransactionConditions, transactionClientCondition, transactionFiltersNeedInvestors } from "@/lib/transactions/list-filters";
+import { buildTransactionConditions, transactionClientCondition } from "@/lib/transactions/list-filters";
+import { countTransactions, loadAmcNames } from "@/lib/transactions/page-figures";
 import { EmptyState, InlineEmpty } from "@/components/common/EmptyState";
 import { EmailRecordButton } from "@/components/comms/EmailRecordButton";
 import { loadTenantLicense } from "@/lib/auth/license";
@@ -130,9 +131,6 @@ export default async function TransactionsPage({
   const extraAllowed = allowedTransactionExtraKeys(extraOptions);
   const extraKeys = colPrefs.extra.filter((k) => extraAllowed.has(k));
   const sp = await searchParams;
-  const q = (sp.q ?? "").trim();
-  const dateFrom = sp.date_from ?? "";
-  const dateTo = sp.date_to ?? "";
   const cursor = sp.cursor;
 
   // The Net business card and the money chart link here with the period
@@ -140,16 +138,13 @@ export default async function TransactionsPage({
   // client filters; transactionClientCondition applies those and the
   // live-client rule the figures are summed over, for this page and the export.
   // Shared filter conditions (search / type / status / date / RM / AMC / source)
-  // — identical to the KPI cards and the Excel export, so all three agree —
-  // plus the tenant (explicit: a superuser connection bypasses RLS) and the
-  // client filters above.
-  const baseConds = [
+  // — identical to the Excel export, so the two agree — plus the tenant
+  // (explicit: a superuser connection bypasses RLS) and the client filters above.
+  const conds = [
     eq(transactions.tenantId, session.tenantId),
     ...buildTransactionConditions(sp),
     transactionClientCondition(sp, session.tenantId),
   ];
-  const needsInvestors = transactionFiltersNeedInvestors(sp);
-  const conds = [...baseConds];
 
   // Both ways, to the microsecond (lib/transactions/page-cursor); else Next only, as before.
   const paging = license.featureFlags?.[TRANSACTIONS_PAGING_FLAG] === true;
@@ -169,11 +164,10 @@ export default async function TransactionsPage({
 
   const data = await withTenant(session.tenantId, async (tx) => {
     // Viewer scope under the data wall: only transactions of clients this
-    // viewer may see (the investors table is always joined —
-    // transactionFiltersNeedInvestors). Without it, every transaction, as before.
+    // viewer may see (the investors table is always joined). Without it, every
+    // transaction, as before.
     const walled = await dataWallApplies(tx, session);
     const scope = walled ? await visibleClientSql(tx, session, "investors") : sql`TRUE`;
-    baseConds.push(scope);
     conds.push(scope);
     // Advanced filter pick-lists: the viewer's transactions (tenant + data
     // wall), not narrowed by the filters currently applied.
@@ -183,30 +177,6 @@ export default async function TransactionsPage({
         ? sql`transactions.tenant_id = ${session.tenantId}::uuid AND transactions.investor_id IN (SELECT investors.id FROM investors WHERE ${scope})`
         : sql`transactions.tenant_id = ${session.tenantId}::uuid`,
     );
-    // KPI cards reflect the CURRENT filter selection (period-aware) — picking a
-    // date range / type / RM updates the headline totals too, and each card
-    // links into the rows behind it.
-    const statWhere = baseConds.length ? (sql.join(baseConds, sql` AND `) as any) : undefined;
-    const statSelect = {
-      inflowCount: sql<number>`COUNT(*) FILTER (WHERE ${transactions.direction}='inflow' AND ${transactions.status} IN ('successful','processed'))::int`,
-      inflowAmt: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.direction}='inflow' AND ${transactions.status} IN ('successful','processed') THEN ${transactions.amount}::numeric ELSE 0 END),0)`,
-      outflowAmt: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.direction}='outflow' AND ${transactions.status} IN ('successful','processed') THEN ${transactions.amount}::numeric ELSE 0 END),0)`,
-      rejectedCount: sql<number>`COUNT(*) FILTER (WHERE ${transactions.status} IN ('rejected','failed'))::int`,
-      total: sql<number>`COUNT(*)::int`,
-    };
-    // Join investors ONLY when a filter actually references it (search or RM).
-    // These aggregates read nothing from the client table, so on an unfiltered
-    // load the join was joining every transaction row to compute five numbers
-    // that ignore it — which is what pushed this page past the 30s statement
-    // timeout, and drained the pool, once one firm reached half a million rows.
-    const statRows = needsInvestors
-      ? await tx
-          .select(statSelect)
-          .from(transactions)
-          .leftJoin(investors, eq(investors.id, transactions.investorId))
-          .where(statWhere)
-      : await tx.select(statSelect).from(transactions).where(statWhere);
-    const s = statRows[0] as any;
 
     const baseQ = tx
       .select({
@@ -239,12 +209,12 @@ export default async function TransactionsPage({
       ? `${lastRow.tx.orderDate ?? "null"}:${lastRow.tx.createdAt.getTime()}:${lastRow.tx.id}`
       : "";
 
-    // RM roster + AMC list for the filter dropdowns.
+    // How many match, and the filter dropdowns. Each is capped: a firm with
+    // lakhs of rows opens without the figure, never with an error.
+    const total = await countTransactions(tx, sp, session.tenantId, walled ? scope : undefined);
+    const amcs = await loadAmcNames(tx, session.tenantId);
     const rmRows = await tx.execute(
       sql`SELECT id, name FROM users WHERE tenant_id = ${session.tenantId}::uuid AND status='active' ORDER BY name ASC`
-    );
-    const amcRows = await tx.execute(
-      sql`SELECT amc_name, count(*) AS c FROM transactions WHERE tenant_id = ${session.tenantId}::uuid AND amc_name IS NOT NULL AND amc_name <> '' GROUP BY amc_name ORDER BY c DESC LIMIT 60`
     );
 
     // Added fields: only for the rows on this page, in the same transaction.
@@ -252,37 +222,26 @@ export default async function TransactionsPage({
 
     return {
       extraValues,
-      inflowCount: Number(s.inflowCount),
-      inflowAmt: Number(s.inflowAmt),
-      outflowAmt: Number(s.outflowAmt),
-      rejectedCount: Number(s.rejectedCount),
-      total: Number(s.total),
+      total,
       displayRows,
       hasMore,
       nextCursor,
       prevCursor: page?.prev ?? "",
       rms: rmRows.rows as any[],
-      amcs: amcRows.rows as any[],
+      amcs,
       advancedOptions,
     };
   });
 
-  const netFlow = data.inflowAmt - data.outflowAmt;
   const pageAmt = data.displayRows.reduce((n, r) => n + (r.tx.amount != null ? Number(r.tx.amount) : 0), 0);
 
-  // Preserve the active filters when building card / export links.
+  // Carried by the page links.
   const filterEntries = Object.entries(sp).filter(
     ([k, v]) => typeof v === "string" && v && k !== "cursor"
   ) as [string, string][];
-  const carry = (extra: Record<string, string>) => {
-    const p = new URLSearchParams(filterEntries);
-    for (const [k, v] of Object.entries(extra)) p.set(k, v);
-    return `/dashboard/transactions?${p.toString()}`;
-  };
-  const periodLabel = dateFrom || dateTo ? `${dateFrom || "start"} → ${dateTo || "today"}` : "all dates";
 
   const rmOptions = (data.rms ?? []).map((r: any) => ({ value: String(r.id), label: r.name ?? "—" }));
-  const amcOptions = (data.amcs ?? []).map((r: any) => ({ value: String(r.amc_name), label: String(r.amc_name) }));
+  const amcOptions = data.amcs.map((v) => ({ value: v, label: v }));
   const sourceOptions = [
     { value: "cams", label: "CAMS" },
     { value: "kfintech", label: "KFintech" },
@@ -467,7 +426,7 @@ export default async function TransactionsPage({
         </div></>} />
 
       <CompactFilterBar
-        totalCount={data.total}
+        totalCount={data.total ?? undefined}
         filters={[
           { type: "search", key: "q", placeholder: "Search scheme, client, or folio…" },
           {
@@ -555,7 +514,7 @@ export default async function TransactionsPage({
                 <tfoot className="border-t bg-secondary/30 text-xs font-medium sticky bottom-0">
                   <tr>
                     <td data-col="date" className="px-4 py-2 text-muted-foreground" colSpan={Math.max(1, amountAt)}>
-                      {data.displayRows.length} on this page{data.total > data.displayRows.length ? ` of ${data.total} matching` : ""}
+                      {data.displayRows.length} on this page{data.total !== null && data.total > data.displayRows.length ? ` of ${data.total} matching` : ""}
                     </td>
                     <td data-col="amount" className="py-2 text-right tabular-nums">{formatINR(pageAmt)}</td>
                     {order.length - amountAt - 1 > 0 && <td colSpan={order.length - amountAt - 1} />}
@@ -563,7 +522,7 @@ export default async function TransactionsPage({
                 </tfoot>
               </table>
             </div>
-            {(data.hasMore || data.prevCursor || data.total > ROW_CHOICES[0]) && (
+            {(data.hasMore || data.prevCursor || data.displayRows.length > ROW_CHOICES[0] || (data.total ?? 0) > ROW_CHOICES[0]) && (
               <div className="p-4 border-t flex items-center justify-end gap-2">
                 <div className="mr-auto">
                   <RowsPerPage list="transactions" value={size} fallback={50} reset={["cursor"]} />
@@ -596,47 +555,4 @@ export default async function TransactionsPage({
       )}
     </div>
   );
-}
-
-function Stat({
-  label,
-  value,
-  sub,
-  tone,
-  icon: Icon,
-  href,
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  tone?: "rose" | "amber" | "emerald" | "muted";
-  icon?: any;
-  href?: string;
-}) {
-  const color =
-    tone === "rose"
-      ? "text-rose-600"
-      : tone === "amber"
-        ? "text-amber-600"
-        : tone === "emerald"
-          ? "text-emerald-600"
-          : "text-foreground";
-  const inner = (
-    <>
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-muted-foreground">{label}</span>
-        {Icon && <Icon className="size-3.5 text-muted-foreground" />}
-      </div>
-      <div className={`text-2xl font-bold mt-1 tabular-nums ${color}`}>{value}</div>
-      {sub && <div className="text-xs text-muted-foreground mt-1">{sub}</div>}
-    </>
-  );
-  if (href) {
-    return (
-      <Link href={href} className="card-surface p-4 block transition-colors hover:bg-secondary/40 hover:border-brand-cyan/40">
-        {inner}
-      </Link>
-    );
-  }
-  return <div className="card-surface p-4">{inner}</div>;
 }

@@ -106,6 +106,7 @@ export const transactions = pgTable(
     investorIdx: index("tx_investor_idx").on(t.tenantId, t.investorId, t.orderDate),
     statusIdx: index("tx_status_idx").on(t.tenantId, t.status),
     typeIdx: index("tx_type_idx").on(t.tenantId, t.type, t.orderDate),
+    amcIdx: index("transactions_tenant_amc_idx").on(t.tenantId, t.amcName),
     orderUnique: uniqueIndex("tx_tenant_order_unique").on(t.tenantId, t.orderId).where(sql`order_id IS NOT NULL`),
     dedupUnique: uniqueIndex("tx_tenant_dedup_unique").on(t.tenantId, t.dedupKey),
   })
