@@ -1,10 +1,9 @@
 import { handleApiError } from "@/lib/api/error-handler";
 /**
  * GET /api/birthdays — client birthdays bucketed into Past (last 7 days),
- * Today, and Tomorrow. Powers the header birthday widget (cake icon).
+ * Today, and Tomorrow. Who counts is lib/investors/birthdays. Powers the header birthday widget (cake icon).
  *
- * Year-agnostic match on MM-DD, computed entirely in SQL against current_date
- * (consistent with the other birthday surfaces). Firm-wide for owners/branch
+ * Year-agnostic match on MM-DD, computed in SQL against India's date. Firm-wide for owners/branch
  * heads/compliance; own-book only for everyone else.
  */
 
@@ -13,6 +12,8 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
+import { BIRTHDAY_PAST_DAYS, birthdayClient } from "@/lib/investors/birthdays";
+import { INDIA_TODAY } from "@/lib/metrics/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -30,13 +31,6 @@ function waPhone(raw: string | null | undefined): string | null {
   return digits;
 }
 
-function turning(dob: string): number | null {
-  const d = new Date(dob);
-  if (isNaN(d.getTime())) return null;
-  const age = new Date().getFullYear() - d.getFullYear();
-  return age > 0 && age < 130 ? age : null;
-}
-
 export async function GET() {
   try {
     const session = await requireSession();
@@ -45,36 +39,21 @@ export async function GET() {
     const rows = await withTenant(
       session.tenantId,
       async (tx) => {
+        // One row per day looked at: how far off it is, and the age reached on it (a December
+        // birthday read in January turned that age last year).
         const r = await tx.execute(sql`
-          WITH w AS (
-            SELECT to_char(current_date, 'MM-DD') AS today_md,
-                   to_char(current_date + 1, 'MM-DD') AS tom_md,
-                   array(SELECT to_char(current_date - g, 'MM-DD')
-                         FROM generate_series(1, 7) g) AS past_md
-          )
           SELECT i.id, i.name, i.dob,
                  COALESCE(NULLIF(i.whatsapp_phone, ''), i.phone) AS phone,
-            CASE
-              WHEN to_char(i.dob, 'MM-DD') = w.today_md THEN 'today'
-              WHEN to_char(i.dob, 'MM-DD') = w.tom_md THEN 'tomorrow'
-              ELSE 'past'
-            END AS bucket
-          FROM investors i, w
-          -- Active clients only — the same rule as the birthday automation and
-          -- the morning notification, so the cake and the bell agree (2026-12-05).
-          WHERE i.status = 'active'
-            AND i.merged_into_id IS NULL
-            AND i.deleted_at IS NULL
-            AND i.dob IS NOT NULL
-            AND (
-              to_char(i.dob, 'MM-DD') = w.today_md
-              OR to_char(i.dob, 'MM-DD') = w.tom_md
-              OR to_char(i.dob, 'MM-DD') = ANY(w.past_md)
-            )
+                 w.g AS days,
+                 (EXTRACT(YEAR FROM w.d) - EXTRACT(YEAR FROM i.dob))::int AS turning
+          FROM (SELECT g, ${INDIA_TODAY} + g AS d FROM generate_series(${-BIRTHDAY_PAST_DAYS}::int, 1) g) w
+          JOIN investors i ON to_char(i.dob, 'MM-DD') = to_char(w.d, 'MM-DD')
+          WHERE i.tenant_id = ${session.tenantId}::uuid
+            AND ${birthdayClient("i")}
             ${firmWide ? sql`` : sql` AND i.rm_id = ${session.userId}`}
-          ORDER BY to_char(i.dob, 'MM-DD') DESC
+          ORDER BY w.g DESC, i.name
         `);
-        return r.rows as Array<{ id: string; name: string; dob: string; phone: string | null; bucket: string }>;
+        return r.rows as Array<{ id: string; name: string; dob: string; phone: string | null; days: number; turning: number }>;
       },
       { userId: session.userId, branchId: session.branchId, roles: session.roles }
     );
@@ -83,9 +62,10 @@ export async function GET() {
     const tomorrow: Item[] = [];
     const past: Item[] = [];
     for (const row of rows) {
-      const item: Item = { id: row.id, name: row.name, dob: row.dob, turning: turning(row.dob), waPhone: waPhone(row.phone) };
-      if (row.bucket === "today") today.push(item);
-      else if (row.bucket === "tomorrow") tomorrow.push(item);
+      const age = Number(row.turning);
+      const item: Item = { id: row.id, name: row.name, dob: row.dob, turning: age > 0 && age < 130 ? age : null, waPhone: waPhone(row.phone) };
+      if (Number(row.days) === 0) today.push(item);
+      else if (Number(row.days) > 0) tomorrow.push(item);
       else past.push(item);
     }
 
@@ -94,6 +74,8 @@ export async function GET() {
       tomorrow,
       past,
       counts: { today: today.length, tomorrow: tomorrow.length, past: past.length },
+      // Own book only: "View all" then asks the list for the same.
+      ownOnly: !firmWide,
     });
   } catch (err: any) {
     return handleApiError(err);

@@ -275,6 +275,13 @@ The firm asked for Zoho CRM's Reports; what that became:
 
 ---
 
+## Birthday views — who is listed (2027-01-02, every firm)
+
+The header's cake, the bell's "birthdays today", the Clients chips and the lists they open use one rule,
+`lib/investors/birthdays.ts`: every current client, **Dormant ones too** (the firm's choice), never one who has left or
+died, on India's date; "Past" is 7 days, and a viewer who sees only their own in the cake is sent to `mine=1`. A new
+birthday screen uses it. Messages the CRM sends by itself (the daily scan and automations) stay **Active only**.
+
 ## Birthday report — one firm only (2026-12-31)
 
 Reports → **Birthday Report** (`/dashboard/reports/birthdays`), Investment Options: switch `birthdayReport` (group Reports;

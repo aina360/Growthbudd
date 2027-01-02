@@ -13,6 +13,8 @@ import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { can } from "@/lib/auth/rbac";
 import { notifications } from "@/db/schema";
+import { birthdayClient } from "@/lib/investors/birthdays";
+import { INDIA_TODAY } from "@/lib/metrics/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -52,14 +54,13 @@ export async function GET(req: NextRequest) {
       const bday = await tx.execute(sql`
         SELECT name FROM investors
         WHERE tenant_id = ${session.tenantId}::uuid
-          AND status = 'active'
-          AND deleted_at IS NULL
+          AND ${birthdayClient()}
           AND dob IS NOT NULL
           -- This runs on every notification poll. The tenant is named so the
           -- index is used (RLS alone reads every firm); month + day compare
           -- as numbers instead of formatting every row's date as text.
-          AND EXTRACT(MONTH FROM dob) = EXTRACT(MONTH FROM current_date)
-          AND EXTRACT(DAY FROM dob) = EXTRACT(DAY FROM current_date)
+          AND EXTRACT(MONTH FROM dob) = EXTRACT(MONTH FROM ${INDIA_TODAY})
+          AND EXTRACT(DAY FROM dob) = EXTRACT(DAY FROM ${INDIA_TODAY})
           ${firmWide ? sql`` : sql` AND rm_id = ${session.userId}`}
         ORDER BY name
         LIMIT 25
@@ -84,7 +85,7 @@ export async function GET(req: NextRequest) {
         kind: "birthday_today",
         title: `🎂 ${n} client birthday${n === 1 ? "" : "s"} today`,
         body: shown + more,
-        linkUrl: "/dashboard/investors?birthday_today=1",
+        linkUrl: `/dashboard/investors?birthday_today=1${firmWide ? "" : "&mine=1"}`,
         severity: "info",
         readAt: null,
         createdAt: new Date().toISOString(),

@@ -6,6 +6,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { investorScopeSql } from "@/lib/investors/access";
 import { needsNomineeSql } from "@/lib/investors/type-rules";
 import { reviewCountedSql } from "@/lib/investors/review-clients";
+import { birthdayBetween, birthdayClient } from "@/lib/investors/birthdays";
 
 /**
  * Quick-filter chip strip for the Investors list page.
@@ -68,13 +69,10 @@ export async function InvestorQuickFilters({
               AND (risk_profile_signed_at IS NULL OR ${riskExpiresOnSql("investors")} < CURRENT_DATE)
           )::int AS rp_stale,
           COUNT(*) FILTER (
-            WHERE status = 'active' AND dob IS NOT NULL
-              AND to_char(dob, 'MM-DD') BETWEEN to_char(current_date, 'MM-DD')
-                                            AND to_char(current_date + interval '7 days', 'MM-DD')
+            WHERE ${birthdayClient()} AND ${birthdayBetween(0, 7)}
           )::int AS birthday_week,
           COUNT(*) FILTER (
-            WHERE status = 'active' AND dob IS NOT NULL
-              AND to_char(dob, 'MM-DD') = to_char(current_date, 'MM-DD')
+            WHERE ${birthdayClient()} AND ${birthdayBetween(0, 0)}
           )::int AS birthday_today,
           COUNT(*) FILTER (
             WHERE status = 'active' AND segment_tag = 'HNI'

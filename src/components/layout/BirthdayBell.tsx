@@ -43,6 +43,8 @@ export function BirthdayBell() {
     today: [],
     tomorrow: [],
   });
+  // The counts are the viewer's own clients, so "View all" asks for those.
+  const [ownOnly, setOwnOnly] = useState(false);
   // Wished this session — the row confirms instead of offering the button again.
   const [wished, setWished] = useState<Set<string>>(new Set());
   const ref = useRef<HTMLDivElement>(null);
@@ -65,6 +67,7 @@ export function BirthdayBell() {
       if (!res.ok) return;
       const j = await res.json();
       setData({ past: j.past ?? [], today: j.today ?? [], tomorrow: j.tomorrow ?? [] });
+      setOwnOnly(j.ownOnly === true);
     } catch {}
   }
 
@@ -150,7 +153,7 @@ export function BirthdayBell() {
             <div className="px-4 py-10 text-center">
               <Cake className="size-9 text-muted-foreground/40 mx-auto mb-2" />
               <div className="text-sm text-muted-foreground">
-                No birthdays {tab === "today" ? "today" : tab === "tomorrow" ? "tomorrow" : "in the last 30 days"}.
+                No birthdays {tab === "today" ? "today" : tab === "tomorrow" ? "tomorrow" : "in the last 7 days"}.
               </div>
             </div>
           ) : (
@@ -211,7 +214,7 @@ export function BirthdayBell() {
                 : { href: "/dashboard/investors?birthday_today=1", label: "View all today's birthdays" };
             return (
               <Link
-                href={va.href}
+                href={ownOnly ? `${va.href}&mine=1` : va.href}
                 onClick={() => setOpen(false)}
                 className="block text-center px-4 py-2.5 text-xs font-medium text-brand-cyan-deep hover:underline border-t bg-card"
               >
