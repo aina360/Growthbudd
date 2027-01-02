@@ -77,7 +77,9 @@ const clientCell = (m: Row) => {
           <span className="shrink-0 text-2xs font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border bg-secondary text-muted-foreground border-border">Unlinked</span>
         )}
       </div>
-      {m.party_kind === "investor" && m.segment_tag ? (
+      {m.family_name ? (
+        <div className="text-2xs text-muted-foreground truncate">Family: {m.family_name}</div>
+      ) : m.party_kind === "investor" && m.segment_tag ? (
         <div className="text-2xs text-muted-foreground truncate">{m.segment_tag}</div>
       ) : null}
     </div>

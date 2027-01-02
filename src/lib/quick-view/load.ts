@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { attendeeIs } from "@/lib/review-meetings/attendees";
 import { taskIsAbout, taskLead } from "@/lib/dashboard/my/window";
+import { familyMeetingOfSql } from "@/lib/review-meetings/family";
 
 export type QuickViewMeeting = { id: string; at: string; title: string };
 export type QuickViewTask = { id: string; title: string; dueAt: string | null; assignee: string | null; overdue: boolean };
@@ -40,7 +41,7 @@ export async function loadQuickViewWork(
      WHERE t.tenant_id = ${tenantId}::uuid AND ${about} AND t.deleted_at IS NULL AND t.status NOT IN ('completed', 'cancelled')
      ORDER BY t.due_at ASC NULLS LAST, t.created_at DESC LIMIT 8`)).rows as Record<string, unknown>[];
 
-  const mine = subject.type === "investor" ? sql`m.investor_id = ${id}` : sql`m.lead_id = ${id}`;
+  const mine = subject.type === "investor" ? sql`(m.investor_id = ${id} OR ${familyMeetingOfSql(subject.id)})` : sql`m.lead_id = ${id}`;
   const meetings = (await tx.execute(sql`
     SELECT m.id, m.meeting_date, COALESCE(NULLIF(btrim(m.subject), ''), initcap(replace(m.meeting_type::text, '_', ' '))) AS title,
            (m.status IN ('scheduled', 'confirmed') AND m.meeting_date >= now()) AS ahead, m.status

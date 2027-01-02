@@ -37,6 +37,7 @@ import { isDateOnly, momentLabel } from "@/lib/tasks/due-label";
 import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import type { DashboardThresholds } from "@/lib/dashboard/thresholds";
 import { findAtRiskSips, type AtRiskSip } from "@/lib/finance/sip-defense";
+import { ownOrFamilyMeetingSql } from "@/lib/review-meetings/family";
 import { taskStaffMatch, myTasksHref,
   asInList, bookPerson, clientIds, clientsHref, clientsWhere, clientsWhereOn, FINANCIAL_TASK_TYPES,
   onboardedDateSql,
@@ -550,7 +551,7 @@ export async function loadWorklist(
       FROM investors i
      WHERE ${clientsWhereOn("i", w.scope)} AND i.next_review_at IS NOT NULL
        AND i.next_review_at::date <= ${day}::date AND ${reviewCountedSql("i")}
-       AND NOT EXISTS (SELECT 1 FROM review_meetings m WHERE m.investor_id = i.id
+       AND NOT EXISTS (SELECT 1 FROM review_meetings m WHERE ${ownOrFamilyMeetingSql()}
                         AND m.status IN (${UPCOMING}) AND m.meeting_date >= ${w.today}::date)
      ORDER BY i.next_review_at ASC LIMIT ${PER}
   `)).rows as Row[];

@@ -2279,6 +2279,20 @@ Anand 1 / 2 / 3) when they are on one, else their branch. All = that team, thems
 on. The list, Today's agenda, Kanban and the export follow it; the RM filter, the Advanced filter's people and Reassign RM
 offer the team alone. It only narrows: what they may see is still `meetingScopeSql`.
 
+## A meeting with a family — a per-firm switch (2027-01-02)
+
+Ahpal Financial Services. Firm switch `meetingWithFamily` (group Families; on for ARN-320014 by migration 0499). "Who is the
+meeting with?" offers **Family** (every other firm has Client / Lead / Other only): search a family, then **Client name who
+attended the meeting** (any member, head included; changeable on the meeting page). Stored as `family_id`, `investor_id` = the
+one who attended and `with_family` true, so reminders, events and RM behave as for that client.
+
+- **Every member's profile has it** (`lib/review-meetings/family.ts`): lists, counts, last / next meeting, client master,
+  mobile. A new per-client meeting query must add `familyMeetingOfSql` / `ownOrFamilyMeetingSql` beside its `investor_id` test.
+- **Completing it** is every member's review (the existing family propagation) and, unlike a one-person meeting, their
+  last contact too. It is still ONE meeting on dashboards and targets.
+- Membership is read as it stands: a member who leaves the family loses its meetings (unless they attended). Web only for
+  booking. A family meeting is not the older family page review that merely carries a `family_id`.
+
 ## Client review reminders — turned off
 
 The automatic "Portfolio review due — <client>" task and bell alert (the

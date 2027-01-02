@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, Loader2, Save, Users, Sparkles, PenLine, ChevronsUpDown, Video, AlertTriangle } from "lucide-react";
+import { Calendar, Loader2, Save, Users, UsersRound, Sparkles, PenLine, ChevronsUpDown, Video, AlertTriangle } from "lucide-react";
 import { RmSelector } from "@/components/common/RmSelector";
 import { TeamMultiSelect } from "@/components/common/TeamMultiSelect";
 import { SelectField } from "@/components/ui/SelectField";
@@ -16,6 +16,8 @@ import { meetingTypeChoices, NO_FOLLOW_UP_MEETING_FLAG, startMeetingType } from 
 import { MEETING_REMINDERS_FLAG } from "@/lib/review-meetings/reminders";
 import { ReminderFields } from "./ReminderFields";
 import type { MeetingClone } from "@/lib/review-meetings/clone";
+import { FAMILY_MEETING_FLAG } from "@/lib/review-meetings/family-flag";
+import { FamilyMeetingPicker } from "./FamilyMeetingPicker";
 
 /** 15-minute time slots across the day, labelled in 12-hour form. */
 const TIME_SLOTS: Array<{ value: string; label: string }> = (() => {
@@ -64,7 +66,7 @@ const investorOpt = (i: InvestorOpt): Opt => ({
 const leadOpt = (l: LeadOpt): Opt => ({ value: l.id, label: l.name, sub: `${l.phone ? l.phone + " · " : ""}${l.stage.replace(/_/g, " ")}` });
 type LeadOpt = { id: string; name: string; phone: string | null; stage: string };
 /** "other" = someone who is neither a client nor a lead: the name is typed. */
-type Kind = "client" | "lead" | "other";
+type Kind = "client" | "lead" | "family" | "other";
 type MeetingConflict = {
   id: string;
   subject: string | null;
@@ -77,8 +79,9 @@ type MeetingConflict = {
 /**
  * Schedule-meeting form. MFDs meet clients, pre-conversion leads and others —
  * a Client | Lead | Other toggle swaps the (searchable) subject picker, or a
- * text box for Other. There is no Family choice; the family page's "Schedule
- * family review" opens here with the head picked as the client.
+ * text box for Other. A firm with the meetingWithFamily switch also has Family:
+ * the family and the member who attended. Without it, the family page's
+ * "Schedule family review" opens here with the head picked as the client.
  */
 export function ScheduleMeetingForm({
   investors,
@@ -125,7 +128,14 @@ export function ScheduleMeetingForm({
   const teams = useTeamsLinks();
   const noFollowUp = useFirmFlag(NO_FOLLOW_UP_MEETING_FLAG);
   const picksReminders = useFirmFlag(MEETING_REMINDERS_FLAG);
-  const [subjectKind, setSubjectKind] = useState<Kind>(clone?.kind ?? (preselectedLeadId ? "lead" : "client"));
+  const withFamilies = useFirmFlag(FAMILY_MEETING_FLAG);
+  // The family page's "Schedule family review", or a copy of a family meeting.
+  const startFamily = withFamilies && (!!family || clone?.kind === "family");
+  const [subjectKind, setSubjectKind] = useState<Kind>(startFamily ? "family" : clone?.kind === "family" ? "client" : clone?.kind ?? (preselectedLeadId ? "lead" : "client"));
+  const [familyPick, setFamilyPick] = useState(() => ({
+    familyId: startFamily ? clone?.familyId ?? family?.id ?? "" : "",
+    memberId: startFamily ? clone?.investorId ?? family?.headId ?? "" : "",
+  }));
   const def = defaultDateTimeParts();
   // A follow-up cloned where follow-ups are not offered is a New Meeting, never a Review.
   const startCategory = startMeetingType(
@@ -217,12 +227,17 @@ export function ScheduleMeetingForm({
       };
       if (subjectKind === "client") body.investorId = form.investorId;
       else if (subjectKind === "lead") body.leadId = form.leadId;
+      else if (subjectKind === "family") {
+        body.familyId = familyPick.familyId;
+        body.investorId = familyPick.memberId;
+        body.withFamily = true;
+      }
       else if (subjectKind === "other") body.withName = form.withName.trim();
       if (clone) {
         // What the form does not show stays only while it is still about the same person.
         const same =
           subjectKind === clone.kind &&
-          { client: form.investorId === clone.investorId, lead: form.leadId === clone.leadId, other: form.withName === clone.withName }[subjectKind];
+          { client: form.investorId === clone.investorId, lead: form.leadId === clone.leadId, family: familyPick.familyId === clone.familyId, other: form.withName === clone.withName }[subjectKind];
         if (same) {
           if (subjectKind === "client" && clone.familyId) body.familyId = clone.familyId;
           if (subjectKind === "other" && clone.companyContactId) body.companyContactId = clone.companyContactId;
@@ -234,6 +249,7 @@ export function ScheduleMeetingForm({
         body.familyId = family.id;
         body.category = "review";
       }
+      if (family && subjectKind === "family") body.category = "review";
 
       const res = await fetch("/api/review-meetings", {
         method: "POST",
@@ -269,12 +285,13 @@ export function ScheduleMeetingForm({
 
   const canSave =
     !!form.meetingDay && !!form.meetingTime &&
-    !!{ client: form.investorId, lead: form.leadId, other: form.withName.trim() }[subjectKind];
+    !!{ client: form.investorId, lead: form.leadId, family: familyPick.familyId && familyPick.memberId, other: form.withName.trim() }[subjectKind];
   const subjectLocked = !!(preselectedInvestorId || preselectedLeadId || family);
 
   const TABS: Array<{ k: Kind; label: string; Icon: any }> = [
     { k: "client", label: "Client", Icon: Users },
     { k: "lead", label: "Lead", Icon: Sparkles },
+    ...(withFamilies ? [{ k: "family" as Kind, label: "Family", Icon: UsersRound }] : []),
     { k: "other", label: "Other", Icon: PenLine },
   ];
 
@@ -298,7 +315,7 @@ export function ScheduleMeetingForm({
         />
       </Field>
 
-      {/* Subject toggle — Client | Lead | Other */}
+      {/* Subject toggle — Client | Lead | (Family) | Other */}
       <div>
         <div className="text-xs font-semibold text-foreground/80 mb-1.5">Who is the meeting with?</div>
         <div className="inline-flex max-w-full flex-wrap rounded-lg border border-border bg-secondary/40 p-1 gap-1">
@@ -348,6 +365,14 @@ export function ScheduleMeetingForm({
           )}
         </Field>
       )}
+      {subjectKind === "family" && (
+        <FamilyMeetingPicker
+          familyId={familyPick.familyId}
+          memberId={familyPick.memberId}
+          onChange={setFamilyPick}
+          locked={!!family}
+        />
+      )}
       {subjectKind === "other" && (
         <Field label="Meeting with">
           <input
@@ -395,7 +420,7 @@ export function ScheduleMeetingForm({
           <RmSelector
             value={form.rmId || null}
             onChange={(id) => set("rmId", id ?? "")}
-            placeholder={subjectKind === "lead" ? "Use the lead's owner" : subjectKind === "other" ? "Yourself" : "Use the client's RM"}
+            placeholder={subjectKind === "lead" ? "Use the lead's owner" : subjectKind === "other" ? "Yourself" : subjectKind === "family" ? "Use the family member's RM" : "Use the client's RM"}
           />
         </Field>
       </div>
@@ -507,7 +532,7 @@ export function ScheduleMeetingForm({
       <p className="text-2xs text-muted-foreground leading-relaxed pt-2 border-t border-border flex items-start gap-1.5">
         <Calendar className="size-3.5 mt-0.5 flex-shrink-0" />
         A reminder task auto-fires the day before. After completion, action items become tasks
-        {subjectKind === "other" ? "." : ` and the ${subjectKind === "lead" ? "lead's last-contact date" : "client's next review date"} gets updated.`}
+        {subjectKind === "other" ? "." : ` and the ${subjectKind === "lead" ? "lead's last-contact date" : subjectKind === "family" ? "whole family's next review date" : "client's next review date"} gets updated.`}
       </p>
     </div>
   );
@@ -528,7 +553,7 @@ function SearchSelect({
   placeholder: string;
   /** Typing searches the whole book the viewer may see on the server (the first
    *  list is capped), instead of filtering only what was loaded. */
-  remote?: { kind: Exclude<Kind, "other">; map: (j: any) => Opt[] };
+  remote?: { kind: "client" | "lead"; map: (j: any) => Opt[] };
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");

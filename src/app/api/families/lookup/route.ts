@@ -2,6 +2,7 @@ import { handleApiError } from "@/lib/api/error-handler";
 /**
  * GET /api/families/lookup?investorId=…   — the household of one client
  * GET /api/families/lookup?q=…            — households matching a name, code or member
+ * GET /api/families/lookup?familyId=…     — one household with all its members
  *
  * For pickers (a policy's family panel). Read-only; members are the ones the
  * viewer may open (lib/families/lookup), so it needs the client-view rule, not
@@ -11,7 +12,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireInvestorView } from "@/lib/investors/access";
-import { familyOfClient, searchFamilies } from "@/lib/families/lookup";
+import { familyById, familyOfClient, searchFamilies } from "@/lib/families/lookup";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,12 @@ export async function GET(req: NextRequest) {
     if (investorId) {
       if (!UUID.test(investorId)) return NextResponse.json({ error: "invalid investorId" }, { status: 400 });
       const family = await withTenant(session.tenantId, (tx) => familyOfClient(tx as any, session, investorId), ctx);
+      return NextResponse.json({ family });
+    }
+    const familyId = req.nextUrl.searchParams.get("familyId") ?? "";
+    if (familyId) {
+      if (!UUID.test(familyId)) return NextResponse.json({ error: "invalid familyId" }, { status: 400 });
+      const family = await withTenant(session.tenantId, (tx) => familyById(tx as any, session, familyId, 100), ctx);
       return NextResponse.json({ family });
     }
     if (q.length < 2) return NextResponse.json({ families: [] });

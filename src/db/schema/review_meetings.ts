@@ -99,6 +99,8 @@ export const reviewMeetings = pgTable(
     companyContactId: uuid("company_contact_id"),
     /** Family-level review (when set, investorId points at the primary). */
     familyId: uuid("family_id"),
+    /** A meeting with the family: investorId is the member who attended, and every member's record lists it (lib/review-meetings/family, migration 0499). */
+    withFamily: boolean("with_family").notNull().default(false),
     rmId: uuid("rm_id"),
 
     /**

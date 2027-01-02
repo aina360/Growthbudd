@@ -10,6 +10,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { taskIsAbout } from "@/lib/dashboard/my/window";
+import { familyMeetingOfSql } from "@/lib/review-meetings/family";
 
 export type LastNext = {
   last: { kind: string; at: string } | null;
@@ -22,7 +23,8 @@ const OPEN_MEETING = sql`('scheduled','confirmed','in_progress','rescheduled')`;
 export async function loadLastNext(tx: Tx, tenantId: string, investorId: string): Promise<LastNext> {
   const t = sql`${tenantId}::uuid`;
   const i = sql`${investorId}::uuid`;
-  const aboutClient = sql`(m.investor_id = ${i} OR m.attendees @> jsonb_build_array(jsonb_build_object('kind', 'client', 'refId', ${investorId}::text)))`;
+  const aboutClient = sql`(m.investor_id = ${i} OR m.attendees @> jsonb_build_array(jsonb_build_object('kind', 'client', 'refId', ${investorId}::text))
+    OR ${familyMeetingOfSql(investorId)})`;
 
   const lastQ = tx.execute(sql`
     SELECT kind, at FROM (

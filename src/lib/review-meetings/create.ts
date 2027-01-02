@@ -22,6 +22,8 @@ import { autoAdvance } from "@/lib/blueprints/auto-advance";
 import { formatDate } from "@/lib/format";
 import { loadViewableInvestor } from "@/lib/investors/access";
 import { loadViewableLead } from "@/lib/leads/access";
+import { loadTenantLicense } from "@/lib/auth/license";
+import { FAMILY_MEETING_FLAG } from "./family-flag";
 import {
   reviewMeetings,
   investors,
@@ -51,6 +53,8 @@ export const MeetingCreateBody = z
     /** "Other" who is in the Company Master (lib/company-master): the name is then taken from the record. */
     companyContactId: z.string().uuid().optional(),
     familyId: z.string().uuid().optional(),
+    /** With the family: familyId is the family, investorId the member who attended (firm switch meetingWithFamily). */
+    withFamily: z.boolean().optional(),
     rmId: z.string().uuid().optional(),
     /** Colleagues on a joint meeting, besides the RM. Saved as attendees
      *  (kind "user") — the same shape the meeting page's attendee lookup
@@ -86,12 +90,24 @@ export const MeetingCreateBody = z
   .refine((b) => !(b.withName && b.familyId), {
     message: "A meeting with someone else has no family",
     path: ["familyId"],
+  })
+  .refine((b) => !b.withFamily || (!!b.familyId && !!b.investorId), {
+    message: "Choose the family and the member who attended",
+    path: ["familyId"],
   });
 
 
 export type CreateMeetingResult =
   | { id: string; rmId: string; reminderTaskId: string | null }
   | { conflicts: MeetingConflict[] };
+
+/** The member said to have attended is in that family. */
+export async function assertFamilyMember(tx: Tx, tenantId: string, familyId: string, investorId: string) {
+  const found = (await tx.execute(sql`SELECT 1 FROM investors
+    WHERE tenant_id = ${tenantId}::uuid AND id = ${investorId}::uuid AND family_id = ${familyId}::uuid
+      AND deleted_at IS NULL AND merged_into_id IS NULL`)).rows[0];
+  if (!found) throw Object.assign(new Error("Choose a member of that family as the one who attended"), { status: 400 });
+}
 
 /** The person chosen to run the meeting works here. */
 async function assertActiveMember(tx: Tx, tenantId: string, id: string) {
@@ -123,6 +139,11 @@ export async function createMeeting(
   // A meeting may only be booked with a client / lead the caller can see.
   if (body.investorId && !await loadViewableInvestor(tx, session, body.investorId)) throw Object.assign(new Error("Client not found"), { status: 404 });
   if (body.leadId && !await loadViewableLead(tx, session, body.leadId)) throw Object.assign(new Error("Lead not found"), { status: 404 });
+  if (body.withFamily) {
+    const license = await loadTenantLicense(session.tenantId, session.roles);
+    if (license.featureFlags?.[FAMILY_MEETING_FLAG] !== true) throw Object.assign(new Error("Meetings with a family are not switched on for this firm"), { status: 400 });
+    await assertFamilyMember(tx, session.tenantId, body.familyId!, body.investorId!);
+  }
   // Who it is with — investor, lead, or a typed name. Zod allowed exactly one.
   let subjectName = "";
   let subjectRmId: string | null = null;
@@ -213,6 +234,7 @@ export async function createMeeting(
     investorId: body.investorId ?? null,
     leadId: body.leadId ?? null,
     familyId: body.familyId ?? null,
+    withFamily: !!body.withFamily,
     withName: withName ?? null,
     companyContactId: person?.id ?? null,
     rmId,

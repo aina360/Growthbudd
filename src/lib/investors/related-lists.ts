@@ -21,6 +21,7 @@ import { COLUMNS, columnOf } from "@/lib/insurance/rfq/list-core";
 import { loadClientQuotations } from "@/lib/insurance/rfq/quotations";
 import { offered, QUOTATION_COLUMNS, quotationStatus } from "@/lib/insurance/rfq/quotations-core";
 import { istToday } from "@/lib/insurance/rfq/renewal-core";
+import { familyMeetingOfSql } from "@/lib/review-meetings/family";
 
 export type CellTone = "success" | "warning" | "danger" | "info" | "neutral";
 export type Cell = { text: string; tone?: CellTone; muted?: boolean };
@@ -476,11 +477,12 @@ const step = (columns: ReadonlyArray<{ key: string; label: string }>, key: strin
 
 async function meetings(c: Ctx, open: boolean): Promise<RelatedRow[]> {
   const st = sql.join(OPEN_MEETING_STATUSES.map((x) => sql`${x}`), sql`, `);
-  const r = await rows<{ id: string; subject: string | null; meeting_type: string | null; meeting_date: string; duration_minutes: number | null; meeting_mode: string | null; status: string; host: string | null }>(c, sql`
-    SELECT m.id, m.subject, m.meeting_type, m.meeting_date, m.duration_minutes, m.meeting_mode, m.status, u.name AS host
+  const r = await rows<{ id: string; subject: string | null; meeting_type: string | null; meeting_date: string; duration_minutes: number | null; meeting_mode: string | null; status: string; host: string | null; attended: string | null }>(c, sql`
+    SELECT m.id, m.subject, m.meeting_type, m.meeting_date, m.duration_minutes, m.meeting_mode, m.status, u.name AS host,
+           CASE WHEN m.with_family THEN (SELECT a.name FROM investors a WHERE a.id = m.investor_id) END AS attended
       FROM review_meetings m LEFT JOIN users u ON u.id = m.rm_id
      WHERE m.tenant_id = ${t(c)}
-       AND (m.investor_id = ${i(c)} OR m.attendees @> jsonb_build_array(jsonb_build_object('kind', 'client', 'refId', ${c.investorId}::text)))
+       AND (m.investor_id = ${i(c)} OR m.attendees @> jsonb_build_array(jsonb_build_object('kind', 'client', 'refId', ${c.investorId}::text)) OR ${familyMeetingOfSql(c.investorId)})
        AND ${open ? sql`m.status IN (${st})` : sql`m.status NOT IN (${st})`}
      ORDER BY m.meeting_date ${open ? sql`ASC` : sql`DESC`} ${page(c)}`);
   return r.map((x) => {
@@ -488,7 +490,7 @@ async function meetings(c: Ctx, open: boolean): Promise<RelatedRow[]> {
     return {
       id: x.id, href: `/dashboard/review-meetings/${x.id}`,
       cells: [
-        text(x.subject || (x.meeting_type ? humanise(x.meeting_type) : ""), "Meeting"),
+        text([x.subject || (x.meeting_type ? humanise(x.meeting_type) : "Meeting"), x.attended ? `Family meeting (attended by ${x.attended})` : ""].filter(Boolean).join(" · ")),
         { text: `${formatDate(x.meeting_date, "dateTime")}${end ? ` – ${formatDate(end, "time")}` : ""}` },
         text(x.meeting_mode ? humanise(x.meeting_mode) : ""),
         open ? text(x.host) : statusCell(x.status),

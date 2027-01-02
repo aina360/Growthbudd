@@ -31,6 +31,7 @@ import type { Tx } from "@/db/client";
 /** A raw SQL result row. Postgres hands numerics back as strings, so every
  *  field goes through num() / numOrNull() before it is used. */
 type Row = Record<string, unknown>;
+import { ownOrFamilyMeetingSql } from "@/lib/review-meetings/family";
 import {
   asInList, clientsHref, clientsWhere, clientsWhereOn, num, PROPOSAL_LIVE, staffMatch,
   type MyWindow,
@@ -184,7 +185,7 @@ export async function loadKeyClients(
            COALESCE(f.family_name, f.head_name) AS family, i.next_review_at, i.last_transaction_at,
            CASE WHEN ${reviewCountedSql("i")} THEN (${w.today}::date - i.next_review_at::date) END AS review_days_over,
            (SELECT MAX(m.meeting_date) FROM review_meetings m
-             WHERE m.investor_id = i.id AND m.status = 'completed')                  AS last_meeting,
+             WHERE ${ownOrFamilyMeetingSql()} AND m.status = 'completed')                  AS last_meeting,
            (SELECT COUNT(*)::int FROM service_requests sr
              WHERE sr.investor_id = i.id AND sr.status IN (${OPEN_SR}))              AS open_queries,
            (SELECT COUNT(*)::int FROM tasks t
@@ -273,7 +274,7 @@ export async function loadOpportunities(tx: Tx, w: MyWindow): Promise<Opportunit
            (i.family_id IS NOT NULL)                                                             AS has_family,
            (i.risk_profile IS NULL)                                                              AS risk_missing,
            (SELECT MAX(m.meeting_date) FROM review_meetings m
-             WHERE m.investor_id = i.id AND m.status = 'completed')                              AS last_meeting,
+             WHERE ${ownOrFamilyMeetingSql()} AND m.status = 'completed')                              AS last_meeting,
            EXISTS (SELECT 1 FROM transactions t WHERE t.investor_id = i.id AND t.status = 'rejected'
                     AND t.type IN ('sip','sip_topup') AND t.order_date >= (${w.today}::date - 90)) AS sip_rejected,
            EXISTS (SELECT 1 FROM service_requests sr WHERE sr.investor_id = i.id
@@ -712,7 +713,7 @@ export async function loadReviewDesk(tx: Tx, w: MyWindow): Promise<ReviewDesk> {
   const rows = (await tx.execute(sql`
     SELECT i.id, i.name, i.client_category, i.aum, i.last_review_at, i.next_review_at,
            (${w.today}::date - i.next_review_at::date) AS days_overdue, ru.name AS rm_name,
-           EXISTS (SELECT 1 FROM review_meetings bm WHERE bm.investor_id = i.id
+           EXISTS (SELECT 1 FROM review_meetings bm WHERE ${ownOrFamilyMeetingSql("bm")}
                     AND bm.status IN ('scheduled','confirmed') AND bm.meeting_date >= ${w.today}::date) AS booked
       FROM investors i
       LEFT JOIN users ru ON ru.id = i.rm_id

@@ -84,6 +84,9 @@ export async function applyMeetingCompleted(tx: Tx, args: {
   // actually with an investor. Lead-side meetings don't have a
   // review cycle (leads have a different lifecycle).
   let familyPropagation: FamilyPropagationResult | null = null;
+  // A meeting with the family counts for each member, even when the one who
+  // attended has a newer review of their own.
+  const withFamily = !!before.withFamily && !!before.familyId;
   if (before.investorId && isLatestReview) {
     await tx
       .update(investors)
@@ -98,18 +101,31 @@ export async function applyMeetingCompleted(tx: Tx, args: {
     // The stored health score reads these dates (the Clients list sorts and
     // filters on it): re-score now, as logging an activity does. Best-effort.
     await rescoreHealth(tx, tenantId, before.investorId);
+  }
 
-    // One sitting reviews the household. Without this, every other member
-    // of the family stayed "review overdue" and the RM's due list was
-    // full of people they had just sat with — clearable only by logging a
-    // fake meeting each. Contact dates are NOT propagated and each member
-    // keeps their own cadence; see lib/reviews/family-propagation.ts.
+  // One sitting reviews the household. Without this, every other member
+  // of the family stayed "review overdue" and the RM's due list was
+  // full of people they had just sat with — clearable only by logging a
+  // fake meeting each. Contact dates are NOT propagated (but see below) and each
+  // member keeps their own cadence; see lib/reviews/family-propagation.ts.
+  if (before.investorId && (isLatestReview || withFamily)) {
     familyPropagation = await propagateReviewToFamily(tx, {
       tenantId,
       investorId: before.investorId,
       reviewedAt: reviewed,
       explicitNextReview: args.explicitNextReview ?? null,
     });
+  }
+  // …and, unlike a meeting with one person, it is contact with every member.
+  if (withFamily) {
+    const members = (await tx.execute(sql`
+      UPDATE investors
+         SET last_contact_at = GREATEST(last_contact_at, ${reviewed.toISOString()}::timestamptz), updated_at = now()
+       WHERE tenant_id = ${tenantId}::uuid AND family_id = ${before.familyId}::uuid
+         AND deleted_at IS NULL AND merged_into_id IS NULL
+      RETURNING id::text AS id
+    `)).rows as Array<{ id: string }>;
+    for (const m of members) await rescoreHealth(tx, tenantId, m.id);
   }
 
   // …and the family's own review dates, so the family stops reading
@@ -248,6 +264,7 @@ export async function applyMeetingCompleted(tx: Tx, args: {
             tenantId,
             investorId: before.investorId,
             familyId: before.familyId ?? null,
+            withFamily: !!before.withFamily,
             rmId: before.rmId,
             category: "review",
             parentMeetingId: before.id,

@@ -136,7 +136,7 @@ export default async function ReviewMeetingsPage({
     if (team) filters.push(team.cond);
     if (q) {
       filters.push(
-        sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR m.with_name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`
+        sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR m.with_name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`} OR (m.with_family AND EXISTS (SELECT 1 FROM families f WHERE f.id = m.family_id AND f.family_name ILIKE ${`%${q}%`})))`
       );
     }
     if (categoryFilter.length) {
@@ -188,6 +188,7 @@ export default async function ReviewMeetingsPage({
                   WHEN l.id IS NOT NULL THEN 'lead'
                   WHEN m.with_name IS NOT NULL THEN 'other' END AS party_kind,
              i.pan AS investor_pan, i.segment_tag,
+             CASE WHEN m.with_family THEN (SELECT f.family_name FROM families f WHERE f.id = m.family_id) END AS family_name,
              u.name AS rm_name`;
     const joins = sql`
       FROM review_meetings m

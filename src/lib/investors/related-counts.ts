@@ -14,6 +14,7 @@
 import { sql } from "drizzle-orm";
 import type { Tx } from "@/db/client";
 import { taskIsAbout } from "@/lib/dashboard/my/window";
+import { familyMeetingOfSql } from "@/lib/review-meetings/family";
 
 
 export type RelatedCounts = {
@@ -132,9 +133,9 @@ export async function loadRelatedCounts(tx: Tx, tenantId: string, investorId: st
        + (SELECT count(*) FROM tasks t WHERE t.tenant_id = ${t} AND t.deleted_at IS NULL AND t.type = 'call'
          AND t.status NOT IN ('completed','cancelled') AND ${taskIsAbout("t", i)}))::int AS calls,
       (SELECT count(*) FROM review_meetings m WHERE m.tenant_id = ${t}
-         AND (m.investor_id = ${i} OR m.attendees @> jsonb_build_array(jsonb_build_object('kind', 'client', 'refId', ${investorId}::text))))::int AS meetings,
+         AND (m.investor_id = ${i} OR m.attendees @> jsonb_build_array(jsonb_build_object('kind', 'client', 'refId', ${investorId}::text)) OR ${familyMeetingOfSql(investorId)}))::int AS meetings,
       (SELECT count(*) FROM review_meetings m WHERE m.tenant_id = ${t}
-         AND (m.investor_id = ${i} OR m.attendees @> jsonb_build_array(jsonb_build_object('kind', 'client', 'refId', ${investorId}::text)))
+         AND (m.investor_id = ${i} OR m.attendees @> jsonb_build_array(jsonb_build_object('kind', 'client', 'refId', ${investorId}::text)) OR ${familyMeetingOfSql(investorId)})
          AND m.status IN ('scheduled','confirmed','in_progress','rescheduled'))::int AS open_meetings,
       (SELECT count(*) FROM tasks t WHERE t.tenant_id = ${t} AND t.deleted_at IS NULL AND ${taskIsAbout("t", i)}
          AND t.status NOT IN ('completed','cancelled') AND t.due_at IS NOT NULL AND t.due_at < now())::int AS late_tasks,

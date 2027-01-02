@@ -28,7 +28,7 @@ const GENDER: Record<string, string> = { M: "Male", F: "Female", O: "Other" };
 
 type Tx = { execute: (q: any) => Promise<{ rows: any[] }> };
 
-async function membersOf(tx: Tx, session: SessionUser, familyIds: string[]): Promise<Map<string, FamilyMemberLite[]>> {
+async function membersOf(tx: Tx, session: SessionUser, familyIds: string[], max = 15): Promise<Map<string, FamilyMemberLite[]>> {
   const out = new Map<string, FamilyMemberLite[]>();
   if (!familyIds.length) return out;
   const scope = await investorScopeSql(tx, session, "i");
@@ -44,7 +44,7 @@ async function membersOf(tx: Tx, session: SessionUser, familyIds: string[]): Pro
   `);
   for (const r of res.rows) {
     const list = out.get(String(r.family_id)) ?? [];
-    if (list.length >= 15) continue;
+    if (list.length >= max) continue;
     list.push({
       id: String(r.id), name: String(r.name), dob: r.dob ?? null, gender: r.gender ? GENDER[String(r.gender)] ?? null : null,
       familyRole: r.family_role ?? null, isMinor: !!r.is_minor, isHead: !!r.is_head,
@@ -92,13 +92,13 @@ export async function searchFamilies(tx: Tx, session: SessionUser, q: string): P
 }
 
 /** One household by id with the members the viewer may open, or null (unknown, or nobody in it visible). */
-export async function familyById(tx: Tx, session: SessionUser, familyId: string): Promise<FamilyLite | null> {
+export async function familyById(tx: Tx, session: SessionUser, familyId: string, max = 15): Promise<FamilyLite | null> {
   const r = await tx.execute(sql`
     SELECT f.id, f.family_name, f.head_name, f.family_code
       FROM families f WHERE f.id = ${familyId}::uuid AND f.tenant_id = ${session.tenantId}::uuid LIMIT 1
   `);
   const f = r.rows[0];
   if (!f) return null;
-  const members = (await membersOf(tx, session, [String(f.id)])).get(String(f.id)) ?? [];
+  const members = (await membersOf(tx, session, [String(f.id)], max)).get(String(f.id)) ?? [];
   return members.length ? { id: String(f.id), name: String(f.family_name ?? f.head_name ?? "Family"), code: f.family_code ?? null, members } : null;
 }

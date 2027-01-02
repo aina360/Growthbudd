@@ -17,6 +17,7 @@ import { useToast } from "@/components/ui/Toast";
 import { formatDate } from "@/lib/format";
 
 type Row = {
+    family_name?: string | null;
   id: string;
   investor_id: string | null;
   lead_id: string | null;
@@ -166,7 +167,7 @@ export function MeetingsKanban({ meetings }: { meetings: Row[] }) {
                       </span>
                     </div>
                     <div className="mt-1.5 text-xs text-muted-foreground truncate">
-                      {m.subject || TYPE_LABEL[m.meeting_type] || m.meeting_type}
+                      {m.family_name ? `${m.family_name} · ` : ""}{m.subject || TYPE_LABEL[m.meeting_type] || m.meeting_type}
                     </div>
                     <div className="mt-1.5 flex items-center justify-between text-2xs text-muted-foreground">
                       <span className="tabular-nums">

@@ -16,6 +16,7 @@ export type MeetingCloneSource = {
   withName?: string | null;
   companyContactId?: string | null;
   familyId?: string | null;
+  withFamily?: boolean | null;
   rmId?: string | null;
   category?: string | null;
   parentMeetingId?: string | null;
@@ -33,7 +34,7 @@ export type MeetingCloneSource = {
 };
 
 export type MeetingClone = {
-  kind: "client" | "lead" | "other";
+  kind: "client" | "lead" | "family" | "other";
   investorId: string;
   leadId: string;
   withName: string;
@@ -66,7 +67,7 @@ export function meetingClone(m: MeetingCloneSource, opts: { active: ReadonlySet<
   const attendees = Array.isArray(m.attendees) ? (m.attendees as Array<{ kind?: string; refId?: string } | null>) : [];
   const team = attendees.flatMap((a) => (a?.kind === "user" && a.refId && a.refId !== rmId && opts.active.has(a.refId) ? [a.refId] : []));
   return {
-    kind: m.investorId ? "client" : m.leadId ? "lead" : "other",
+    kind: m.withFamily && m.familyId ? "family" : m.investorId ? "client" : m.leadId ? "lead" : "other",
     investorId: m.investorId ?? "",
     leadId: m.leadId ?? "",
     withName: m.withName ?? "",

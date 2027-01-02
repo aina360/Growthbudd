@@ -27,6 +27,7 @@ import {
   investors, folios, sips, goals, transactions, communications, tasks,
   serviceRequests, consents, auditLog, users, families, reviewMeetings, riskProfileResponses,
 } from "@/db/schema";
+import { familyMeetingOfSql } from "@/lib/review-meetings/family";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -73,7 +74,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
             WHERE investor_id = ${id} AND type = 'lumpsum' AND status IN ('processed', 'successful')
           `).then((r) => Number((r.rows[0] as any)?.total ?? 0)),
           valueInvestor(tx as any, id),
-          tx.select().from(reviewMeetings).where(or(eq(reviewMeetings.investorId, id), attendeeIs("client", id, sql`${reviewMeetings.attendees}`))),
+          tx.select().from(reviewMeetings).where(or(eq(reviewMeetings.investorId, id), attendeeIs("client", id, sql`${reviewMeetings.attendees}`), familyMeetingOfSql(id, "review_meetings"))),
           tx.select().from(riskProfileResponses).where(eq(riskProfileResponses.investorId, id)).orderBy(desc(riskProfileResponses.signedAt)),
           tx.select().from(transactions).where(eq(transactions.investorId, id)).orderBy(sql`${transactions.orderDate} desc nulls last`, desc(transactions.createdAt)).limit(30),
           tx.execute(sql`SELECT count(*)::int AS c FROM transactions WHERE investor_id = ${id}`).then((r) => Number((r.rows[0] as any)?.c ?? 0)),

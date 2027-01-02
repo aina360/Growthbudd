@@ -13,6 +13,7 @@ import { sql } from "drizzle-orm";
 import { riskProfileLapsed } from "@/lib/risk-profile/expiry";
 import type { withTenant } from "@/db/client";
 import { asInList, num, PROPOSAL_LIVE, SR_CLOSED, TASK_DEAD, taskIsAbout } from "@/lib/dashboard/my/window";
+import { ownOrFamilyMeetingSql } from "@/lib/review-meetings/family";
 
 type Tx = Parameters<Parameters<typeof withTenant>[1]>[0];
 
@@ -54,7 +55,7 @@ export async function loadClientSummary(tx: Tx, tenantId: string, investorId: st
            i.risk_profile, i.risk_profile_signed_at, i.risk_profile_expires_on, i.risk_profile_expiry_for,
            COALESCE(i.risk_profile_provisional, false)                                 AS provisional,
            (SELECT MAX(m.meeting_date) FROM review_meetings m
-             WHERE m.investor_id = i.id AND m.status = 'completed')                    AS last_meeting,
+             WHERE ${ownOrFamilyMeetingSql()} AND m.status = 'completed')                    AS last_meeting,
            (SELECT COUNT(*)::int FROM tasks tk
              WHERE ${taskIsAbout("tk", sql`i.id`)} AND tk.deleted_at IS NULL
                AND tk.status NOT IN (${asInList(TASK_DEAD)}))                          AS open_tasks,

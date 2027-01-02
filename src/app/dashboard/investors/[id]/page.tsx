@@ -9,6 +9,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { attendeeIs } from "@/lib/review-meetings/attendees";
+import { familyMeetingOfSql } from "@/lib/review-meetings/family";
 import { Suspense } from "react";
 import {
   Phone, Mail, MessageCircle, MessagesSquare, MapPin, AlertTriangle, User2, ShieldCheck, ArrowRight, Wallet,
@@ -379,7 +380,7 @@ export default async function InvestorDetailPage({ params }: { params: Promise<{
       // Live portfolio valuation (units × latest AMFI NAV + XIRR).
       valueInvestor(tx, id),
       // Meetings about this client, and meetings they attended.
-      tx.select().from(reviewMeetings).where(or(eq(reviewMeetings.investorId, id), attendeeIs("client", id, sql`${reviewMeetings.attendees}`))).orderBy(desc(reviewMeetings.meetingDate)).limit(50),
+      tx.select().from(reviewMeetings).where(or(eq(reviewMeetings.investorId, id), attendeeIs("client", id, sql`${reviewMeetings.attendees}`), familyMeetingOfSql(id, "review_meetings"))).orderBy(desc(reviewMeetings.meetingDate)).limit(50),
       tx
         .select()
         .from(riskProfileResponses)

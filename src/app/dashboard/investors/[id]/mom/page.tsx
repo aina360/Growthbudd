@@ -23,6 +23,7 @@ import { requireSession } from "@/lib/auth/session";
 import { investors, reviewMeetings, users } from "@/db/schema";
 import { PrintButton } from "@/components/settings/PrintButton";
 import { formatDate } from "@/lib/format";
+import { familyMeetingOfSql } from "@/lib/review-meetings/family";
 
 export const dynamic = "force-dynamic";
 
@@ -95,7 +96,7 @@ export default async function InvestorMomPage({
       .where(
         and(
           eq(reviewMeetings.tenantId, session.tenantId),
-          or(eq(reviewMeetings.investorId, id), attendeeIs("client", id, sql`${reviewMeetings.attendees}`))
+          or(eq(reviewMeetings.investorId, id), attendeeIs("client", id, sql`${reviewMeetings.attendees}`), familyMeetingOfSql(id, "review_meetings"))
         )
       )
       .orderBy(desc(reviewMeetings.meetingDate));

@@ -37,6 +37,8 @@ import { ATTENDEE_KINDS, hasUserAttendee } from "@/lib/review-meetings/attendees
 import { cleanAttendees, notifyAddedTeam, syncActionItemTasks, type ActionItemIn } from "@/lib/review-meetings/sync";
 import { ReminderMinutes } from "@/lib/review-meetings/reminders";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
+import { assertFamilyMember } from "@/lib/review-meetings/create";
+import { loadViewableInvestor } from "@/lib/investors/access";
 import { applyMeetingCompleted, applyMeetingNoShow, cancelMeetingReminders, restampCorrectedReview, unwindMeetingReview } from "@/lib/review-meetings/complete";
 import {
   reviewMeetings,
@@ -169,6 +171,8 @@ const Patch = z.object({
   outcomeNotes: z.string().max(2000).optional(),
   /** Reason captured when the meeting date is moved. */
   rescheduleReason: z.string().max(500).optional(),
+  /** A meeting with the family: which member attended. */
+  attendedInvestorId: z.string().uuid().optional(),
 });
 
 /** The team members on a meeting, as one comparable value. */
@@ -190,7 +194,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const clientMeta = clientMetaFromHeaders(req.headers);
 
     const result = await withTenant(session.tenantId, async (tx) => {
-      const before = (await tx.select().from(reviewMeetings).where(and(eq(reviewMeetings.id, id), eq(reviewMeetings.tenantId, session.tenantId))).limit(1))[0];
+      let before = (await tx.select().from(reviewMeetings).where(and(eq(reviewMeetings.id, id), eq(reviewMeetings.tenantId, session.tenantId))).limit(1))[0];
       if (!before) return null;
       // Without manage.all: only meetings they own — or attend.
       if (!canAll && before.rmId !== session.userId && !hasUserAttendee(before.attendees, session.userId)) {
@@ -199,7 +203,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       // manage.all reaches only meetings whose client / lead is in scope.
       if (!(await canSeeMeeting(tx, session, id))) return null;
 
-      const patch: any = { ...body, updatedAt: new Date() };
+      const { attendedInvestorId, ...fields } = body;
+      const patch: any = { ...fields, updatedAt: new Date() };
+      // A family meeting: a different member attended. Everything below is then about them.
+      if (attendedInvestorId && attendedInvestorId !== before.investorId) {
+        if (!before.withFamily || !before.familyId) throw Object.assign(new Error("This is not a meeting with a family"), { status: 400 });
+        await assertFamilyMember(tx, session.tenantId, before.familyId, attendedInvestorId);
+        if (!(await loadViewableInvestor(tx, session, attendedInvestorId))) throw Object.assign(new Error("Client not found"), { status: 404 });
+        patch.investorId = attendedInvestorId;
+        if (before.reminderTaskId) {
+          await tx.update(tasks).set({ subjectId: attendedInvestorId, updatedAt: new Date() })
+            .where(and(eq(tasks.id, before.reminderTaskId), eq(tasks.tenantId, session.tenantId), eq(tasks.subjectType, "investor")));
+        }
+        before = { ...before, investorId: attendedInvestorId };
+      }
       const meetingLabel = (body.subject ?? before.subject) || "a meeting";
       // An emptied box is no value, so every screen falls back as for one never filled.
       for (const k of ["subject", "locationOrLink", "discussionPoints"] as const) if (patch[k] === "") patch[k] = null;

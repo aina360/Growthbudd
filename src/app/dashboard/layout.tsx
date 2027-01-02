@@ -98,6 +98,7 @@ import { MobileNav } from "@/components/layout/MobileNav";
 import { ProfileMenu } from "@/components/layout/ProfileMenu";
 import { ToastProvider } from "@/components/ui/Toast";
 import { REPORT_EVERYONE_FLAG } from "@/lib/reports/definition";
+import { FAMILY_MEETING_FLAG } from "@/lib/review-meetings/family-flag";
 import { FirmFlagsProvider } from "@/components/common/FirmFlags";
 import { ENTRY_STATUS_FLAG } from "@/lib/business/entry-options";
 import { TASK_TIMES_FLAG } from "@/lib/tasks/task-times";
@@ -891,6 +892,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       [TASK_ASSIGN_TO_FLAG]: license.featureFlags?.[TASK_ASSIGN_TO_FLAG] === true,
       [TASK_CLEAR_DESCRIPTION_FLAG]: license.featureFlags?.[TASK_CLEAR_DESCRIPTION_FLAG] === true,
       [MEETING_REMINDERS_FLAG]: license.featureFlags?.[MEETING_REMINDERS_FLAG] === true,
+      [FAMILY_MEETING_FLAG]: license.featureFlags?.[FAMILY_MEETING_FLAG] === true,
       [CLIENT_GSTIN_FLAG]: license.featureFlags?.[CLIENT_GSTIN_FLAG] === true,
       [NO_FOLLOW_UP_MEETING_FLAG]: license.featureFlags?.[NO_FOLLOW_UP_MEETING_FLAG] === true,
     }}>

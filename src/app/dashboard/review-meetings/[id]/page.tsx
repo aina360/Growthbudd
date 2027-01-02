@@ -17,6 +17,8 @@ import { MeetingTimelineButton } from "@/components/review-meetings/MeetingTimel
 import { DeleteMeetingButton } from "@/components/review-meetings/DeleteMeetingButton";
 import { RecordProvenance } from "@/components/common/RecordProvenance";
 import { canSeeMeeting } from "@/lib/review-meetings/scope";
+import { familyById } from "@/lib/families/lookup";
+import { familyMemberLabel } from "@/lib/review-meetings/family-label";
 import { dataWallApplies } from "@/lib/investors/access";
 import { formatDate as formatIst } from "@/lib/format";
 
@@ -76,13 +78,16 @@ export default async function ReviewMeetingDetailPage({
     const person = m.companyContactId && (await companyMasterEnabled(session))
       ? await findPerson(tx, session.tenantId, m.companyContactId)
       : null;
-    return { meeting: m, investor: inv, lead: ld, rm, prep, team, person };
+    // A meeting with the family: its name, and the members one of whom attended.
+    const family = m.withFamily && m.familyId ? await familyById(tx, session, m.familyId, 100) : null;
+    return { meeting: m, investor: inv, lead: ld, rm, prep, team, person, family };
   });
   if (!data) notFound();
   // "Other": neither a client nor a lead, so nothing to prepare from or open.
   const outsider = !data.meeting.investorId && !data.meeting.leadId;
   const subjectName = data.investor?.name ?? data.lead?.name ?? data.meeting.withName ?? "Subject";
-  const subjectKind = outsider ? "Other" : data.lead ? "Lead" : "Client";
+  const subjectKind = outsider ? "Other" : data.lead ? "Lead" : data.family ? "Family" : "Client";
+  const headline = data.family?.name ?? subjectName;
 
   return (
     <div className="max-w-4xl mx-auto space-y-4">
@@ -100,10 +105,15 @@ export default async function ReviewMeetingDetailPage({
         <div className="min-w-0 flex-1">
 <PageHeaderCard title={<>{data.meeting.subject
               ? data.meeting.subject
-              : `${subjectName} · ${data.meeting.meetingType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}`}</>} />
+              : `${headline} · ${data.meeting.meetingType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}`}</>} />
 {data.meeting.subject && (
             <div className="text-sm text-muted-foreground">
-              {subjectName} · {data.meeting.meetingType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+              {headline} · {data.meeting.meetingType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+            </div>
+          )}
+          {data.family && data.investor && (
+            <div className="text-sm text-muted-foreground">
+              Attended by <Link href={`/dashboard/investors/${data.investor.id}`} className="text-primary hover:underline">{data.investor.name}</Link>
             </div>
           )}
           <span className="inline-block mt-1 text-2xs uppercase tracking-wider px-1.5 py-0.5 rounded bg-secondary text-muted-foreground">
@@ -179,6 +189,7 @@ export default async function ReviewMeetingDetailPage({
         meeting={JSON.parse(JSON.stringify(data.meeting))}
         investorName={subjectName}
         team={data.team}
+        familyMembers={data.family?.members.map((m) => ({ value: m.id, label: familyMemberLabel(m) }))}
       />
     </div>
   );

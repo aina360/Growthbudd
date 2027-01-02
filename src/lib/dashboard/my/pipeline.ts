@@ -18,6 +18,7 @@ import { leadAmountSql } from "@/lib/leads/amount";
 /** A raw SQL result row. Postgres hands numerics back as strings, so every
  *  field goes through num() / numOrNull() before it is used. */
 type Row = Record<string, unknown>;
+import { ownOrFamilyMeetingSql } from "@/lib/review-meetings/family";
 import { taskStaffMatch,
   asInList, clientIds, clientsWhereOn, FINANCIAL_TASK_TYPES, LEAD_CLOSED_STAGES,
   LEAD_DEAD_STAGES, leadsMatch, num, numOrNull, PROPOSAL_LOST, PROPOSAL_WON,
@@ -84,7 +85,7 @@ export async function loadMeetingDesk(tx: Tx, w: MyWindow): Promise<MeetingDesk>
            COALESCE(i.name, l.name, m.with_name, 'Untitled') AS client, i.id AS client_id,
            upper(NULLIF(btrim(i.client_category), '')) AS client_category,
            (SELECT MAX(pm.meeting_date) FROM review_meetings pm
-             WHERE pm.investor_id = m.investor_id AND pm.status = 'completed'
+             WHERE ${ownOrFamilyMeetingSql("pm")} AND pm.status = 'completed'
                AND pm.meeting_date < m.meeting_date)                                      AS last_meeting,
            (m.discussion_points IS NOT NULL AND m.discussion_points::text NOT IN ('', 'null', '[]', '{}')) AS prepared
       FROM review_meetings m

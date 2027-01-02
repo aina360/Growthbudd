@@ -96,17 +96,21 @@ export function ReviewMeetingDetailEditor({
   meeting,
   investorName,
   team,
+  familyMembers,
 }: {
   meeting: any;
   investorName: string;
   /** Active team members — who an action item can be given to. */
   team: Array<{ id: string; name: string }>;
+  /** A meeting with a family: its members, to say which one attended. */
+  familyMembers?: Array<{ value: string; label: string }>;
 }) {
   const uid = useId();
   const router = useRouter();
   // "Other": no client or lead behind it, so no portfolio and no review cycle.
   const outsider = !meeting.investorId && !meeting.leadId;
   const [status, setStatus] = useState<string>(meeting.status);
+  const [attended, setAttended] = useState<string>(meeting.investorId ?? "");
   const [subject, setSubject] = useState<string>(meeting.subject ?? "");
   // Reschedule fields — moving the date/time/mode/location after creation.
   const initDT = splitLocal(meeting.meetingDate);
@@ -215,6 +219,7 @@ export function ReviewMeetingDetailEditor({
         attachments: atts.filter((a) => a.fileId || a.url.trim().length > 0),
         attendees: attendees.filter((a) => a.name.trim().length > 0),
         nextReviewDate: nextReview || undefined,
+        ...(familyMembers && attended && attended !== meeting.investorId ? { attendedInvestorId: attended } : {}),
         meetingMode: meetingMode || undefined,
         ...(picksReminders ? { reminderMinutes: remind.minutes, remindAttendees: remind.attendees } : {}),
         // Emptied: say so, or the old address stays (and no Teams link is made).
@@ -428,6 +433,13 @@ export function ReviewMeetingDetailEditor({
           </label>
         )}
       </div>
+
+      {familyMembers && (
+        <div className="card-surface p-5">
+          <label htmlFor={`${uid}-attended`} className="block text-xs font-semibold text-muted-foreground mb-1.5">Client name who attended the meeting</label>
+          <SelectField id={`${uid}-attended`} value={attended} onChange={(e) => setAttended(e.target.value)} options={familyMembers} placeholder="Select a family member" className="w-full max-w-sm" />
+        </div>
+      )}
 
       {/* Attendees — looked up from team, clients and leads */}
       <div className="card-surface p-5 space-y-3">

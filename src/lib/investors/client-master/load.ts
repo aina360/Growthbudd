@@ -36,6 +36,7 @@ import { valueInvestor } from "@/lib/finance/valuation";
 import { loadRecordNotes } from "@/lib/notes/record-notes";
 import { loadCategoryRows } from "@/lib/investors/client-categories-server";
 import { categoryLabels, categoryText } from "@/lib/investors/client-categories";
+import { familyMeetingOfSql } from "@/lib/review-meetings/family";
 import type { ClientMasterData, OptionalKey, PdfCell, PdfKv, PdfTable } from "./types";
 
 export * from "./types";
@@ -388,7 +389,7 @@ export async function loadClientMaster(
 
   /* ── Review details ── */
   const reviewMeetingRows = await tx.select().from(reviewMeetings)
-    .where(and(eq(reviewMeetings.tenantId, tenantId), eq(reviewMeetings.investorId, investorId), eq(reviewMeetings.category, "review")))
+    .where(and(eq(reviewMeetings.tenantId, tenantId), or(eq(reviewMeetings.investorId, investorId), familyMeetingOfSql(investorId, "review_meetings")), eq(reviewMeetings.category, "review")))
     .orderBy(desc(reviewMeetings.meetingDate)).limit(8);
   const lastDone = reviewMeetingRows.find((m) => m.status === "completed");
   const lastActions = lastDone?.actionItems ?? [];
@@ -425,7 +426,7 @@ export async function loadClientMaster(
   if (want("meetings")) {
     const rows = await tx.select({ m: reviewMeetings, rm: sql<string | null>`(SELECT name FROM users u WHERE u.id = ${reviewMeetings.rmId})` })
       .from(reviewMeetings)
-      .where(and(eq(reviewMeetings.tenantId, tenantId), eq(reviewMeetings.investorId, investorId)))
+      .where(and(eq(reviewMeetings.tenantId, tenantId), or(eq(reviewMeetings.investorId, investorId), familyMeetingOfSql(investorId, "review_meetings"))))
       .orderBy(desc(reviewMeetings.meetingDate)).limit(300);
     optional.meetings = {
       title: `Meetings (${rows.length})`,
