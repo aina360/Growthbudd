@@ -1,7 +1,7 @@
 /** WCA CRM → Aina: how a policy, a claim and a client are read (lib/imports/wca/map.ts), and the import itself on a database. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lineChips, lineOfType, parseLine } from "@/lib/insurance/line-filter";
-import { findWcaClients, mapWcaClaim, mapWcaPolicy, matchWcaClients, renewedIds, wcaInsurer, wcaPolicyType, type AinaClient, type WcaExport } from "@/lib/imports/wca/map";
+import { findOwnRecord, findWcaClients, mapWcaClaim, mapWcaPolicy, matchWcaClients, renewedIds, wcaInsurer, wcaPolicyType, type AinaClient, type WcaExport } from "@/lib/imports/wca/map";
 
 const TODAY = "2026-12-30";
 const policy = (o: Record<string, unknown> = {}) => ({
@@ -180,6 +180,23 @@ describe("a client in the Trash", () => {
   });
 });
 
+describe("a client marked as standing by themselves", () => {
+  const c = (o: Partial<AinaClient>): AinaClient => ({ id: "x", name: "Ravi Patel", pan: "ABCPR1234F", phone: null, email: null, dob: null, rm_id: null, branch_id: null, ...o });
+  const firm = { id: 1, client_name: "Ravi Engineers", pan_no: "ABCPR1234F", zoho_id: "900", mobile: "9825012345" };
+  it("is never the other one on the PAN", () => {
+    expect(findWcaClients([firm], [c({})], []).get("1")).toMatchObject({ client: { id: "x" }, how: "PAN" });
+    expect(findOwnRecord(firm, [c({ phone: "9825012345" })], [])).toEqual({ why: "not in Aina" });
+  });
+  it("is found again by the Zoho record, or by their own name", () => {
+    expect(findOwnRecord(firm, [c({}), c({ id: "z", name: "Ravi Engg", zoho: "900" })], [])).toMatchObject({ client: { id: "z" }, how: "Zoho record", trashed: false });
+    expect(findOwnRecord(firm, [c({})], [c({ id: "t", name: "RAVI ENGINEERS" })])).toMatchObject({ client: { id: "t" }, how: "PAN", trashed: true });
+    expect(findOwnRecord({ ...firm, pan_no: "", zoho_id: "" }, [c({ id: "m", name: "Ravi Engineers", pan: null, phone: "+91 98250 12345" })], [])).toMatchObject({ client: { id: "m" }, how: "name + mobile" });
+  });
+  it("is left for a person when two fit", () => {
+    expect(findOwnRecord(firm, [c({ id: "a", name: "Ravi Engineers" }), c({ id: "b", name: "Ravi Engineers" })], [])).toEqual({ why: "several clients fit" });
+  });
+});
+
 const TEST_DB = process.env.TEST_DATABASE_URL;
 describe.skipIf(!TEST_DB)("the import on a database", () => {
   const T = crypto.randomUUID(), U = crypto.randomUUID(), asha = crypto.randomUUID();
@@ -325,5 +342,36 @@ describe.skipIf(!TEST_DB)("the import on a database", () => {
     expect((await rows(`SELECT held_by FROM waiting_owners w JOIN insurance_policies p ON p.id = w.record_id WHERE p.tenant_id = '${T}' AND p.policy_number = 'P/70'`))[0].held_by).toBe(rmB);
     expect((await rows(`SELECT count(*)::int n FROM audit_log WHERE tenant_id = '${T}' AND action IN ('insurance.policy_client_corrected', 'insurance.claim_client_corrected')`))[0].n).toBe(3);
     expect((await run(false, d(71))).policies).toMatchObject({ created: 0, updated: 0, moved: 0, already: 1, keptAsEdited: 1 });
+  });
+
+  it("gives a firm its own record beside the owner on its PAN, and brings clients without insurance to who looks after them", async () => {
+    const owner = crypto.randomUUID(), gone = crypto.randomUUID(), rm = crypto.randomUUID();
+    await rows(`INSERT INTO users (id, tenant_id, email, name, status) VALUES ('${rm}', '${T}', 'desk@example.com', 'Desk Person', 'active')`);
+    await rows(`INSERT INTO investors (id, tenant_id, rm_id, name, pan) VALUES ('${owner}', '${T}', '${U}', 'Omkar Vyas', 'ABCPV1234F')`);
+    await rows(`INSERT INTO investors (id, tenant_id, rm_id, name, pan, deleted_at) VALUES ('${gone}', '${T}', '${U}', 'Gita Rao', 'ABCPG1234F', now())`);
+    const d = (own: boolean): WcaExport => ({ ...data,
+      clients: [{ id: 80, client_name: "Omkar Vyas", pan_no: "ABCPV1234F", owner: "Desk Person" },
+        { id: 81, client_name: "Vyas Traders", pan_no: "ABCPV1234F", owner: "Desk Person", zoho_id: "810", ...(own ? { own_record: "yes", client_type: "sole_proprietor" } : {}) },
+        ...(own ? [{ id: 82, client_name: "Gita Rao", pan_no: "ABCPG1234F", owner: "Desk Person", bring: "yes" }, { id: 83, client_name: "Hari Om", owner: "Desk Person", bring: "yes" }] : [])],
+      policies: [policy({ id: 80, client_id: 80, insured_name: "Omkar Vyas", policy_number: "P/80", assigned_to: "Desk Person" }), policy({ id: 81, client_id: 81, insured_name: "Vyas Traders", policy_number: "P/81", assigned_to: "Desk Person" })],
+      claims: [{ id: 81, client_id: 81, policy_id: 81, status: "Pending", claim_amount: 10, owner: "Desk Person" }] });
+    await run(false, d(false));
+    const held = () => rows(`SELECT p.policy_number AS no, i.name FROM insurance_policies p JOIN investors i ON i.id = p.investor_id WHERE p.tenant_id = '${T}' AND p.policy_number IN ('P/80', 'P/81') ORDER BY 1`);
+    expect(await held()).toEqual([{ no: "P/80", name: "Omkar Vyas" }, { no: "P/81", name: "Omkar Vyas" }]);
+
+    const preview = await run(true, d(true));
+    expect(preview.separated).toEqual([{ name: "Vyas Traders", from: "Omkar Vyas", policies: 1, claims: 1, isNew: true }]);
+    expect(preview.brought).toEqual([{ name: "Hari Om", as: "Hari Om", state: "new", rm: "Desk Person" }, { name: "Gita Rao", as: "Gita Rao", state: "trash", rm: "Desk Person" }]);
+    expect(preview.policies).toMatchObject({ created: 0, moved: 1 });
+    expect((await held())[1].name).toBe("Omkar Vyas");
+
+    await run(false, d(true));
+    expect(await held()).toEqual([{ no: "P/80", name: "Omkar Vyas" }, { no: "P/81", name: "Vyas Traders" }]);
+    const made = await rows(`SELECT name, rm_id AS rm, dedup_pan AS slot, investor_category AS type, custom_fields->>'cf_zoho_record_id' AS zoho, deleted_at IS NULL AS live FROM investors WHERE tenant_id = '${T}' AND name IN ('Vyas Traders', 'Gita Rao', 'Hari Om', 'Omkar Vyas') ORDER BY name`);
+    expect(made.map((m) => [m.name, m.rm, m.live])).toEqual([["Gita Rao", rm, true], ["Hari Om", rm, true], ["Omkar Vyas", U, true], ["Vyas Traders", rm, true]]);
+    expect(made[3]).toMatchObject({ slot: false, type: "sole_proprietor", zoho: "810" });
+    const again = await run(false, d(true));
+    expect(again).toMatchObject({ separated: [], clients: { created: 0, restored: 0 }, policies: { moved: 0, already: 2 }, claims: { moved: 0 } });
+    expect(again.brought.map((b) => b.state)).toEqual(["here", "here"]);
   });
 });
