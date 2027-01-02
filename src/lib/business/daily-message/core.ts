@@ -116,24 +116,47 @@ export function webhookBody(url: string, b: DayBusiness): Record<string, unknown
   ]);
 }
 
-// ── The birthday list: the words the firm's n8n flow used ──
+// ── The birthday list: every client, under their RM's name (We Care, 2027-01-02) ──
+
+export type Birthday = { name: string; rm: string | null };
 
 const BIRTHDAY_TITLE = "🎉 Today's Birthday List 🎉";
 const NO_BIRTHDAYS = "No birthdays today.";
+const NO_RM = "No RM";
 const numbered = (names: string[]) => names.map((n, i) => `${i + 1}. ${n}`);
 
-export const birthdayText = (names: string[]) => (names.length ? [BIRTHDAY_TITLE, "", ...numbered(names)].join("\n") : NO_BIRTHDAYS);
-
-export function birthdayBody(url: string, day: string, names: string[]): Record<string, unknown> {
-  if (!isTeamsWebhook(url)) {
-    const html = names.length ? ["🎉 <b>Today's Birthday List</b> 🎉", "", ...numbered(names).map(esc)].join("<br>") : NO_BIRTHDAYS;
-    return { date: day, title: BIRTHDAY_TITLE, text: birthdayText(names), html, names, count: names.length };
+/** One group per RM by name, clients without one last. */
+export function birthdaysByRm(list: Birthday[]): Array<{ rm: string; names: string[] }> {
+  const groups = new Map<string, string[]>();
+  for (const b of list) {
+    const rm = b.rm?.trim() || NO_RM;
+    groups.set(rm, [...(groups.get(rm) ?? []), b.name]);
   }
-  if (!names.length) return teamsCard([line(NO_BIRTHDAYS)]);
+  return [...groups].map(([rm, names]) => ({ rm, names }))
+    .sort((a, b) => Number(a.rm === NO_RM) - Number(b.rm === NO_RM) || a.rm.localeCompare(b.rm));
+}
+
+export function birthdayText(list: Birthday[]): string {
+  if (!list.length) return NO_BIRTHDAYS;
+  return [BIRTHDAY_TITLE, ...birthdaysByRm(list).flatMap((g) => ["", g.rm, ...numbered(g.names)])].join("\n");
+}
+
+export function birthdayBody(url: string, day: string, list: Birthday[]): Record<string, unknown> {
+  const groups = birthdaysByRm(list);
+  if (!isTeamsWebhook(url)) {
+    const html = list.length
+      ? ["🎉 <b>Today's Birthday List</b> 🎉", ...groups.flatMap((g) => ["", `<b>${esc(g.rm)}</b>`, ...numbered(g.names).map(esc)])].join("<br>")
+      : NO_BIRTHDAYS;
+    return { date: day, title: BIRTHDAY_TITLE, text: birthdayText(list), html, groups, count: list.length };
+  }
+  if (!list.length) return teamsCard([line(NO_BIRTHDAYS)]);
   // The dot is escaped so a card does not read the numbers as a list of its own.
   return teamsCard([
     line(BIRTHDAY_TITLE, { weight: "Bolder" }),
-    ...names.map((n, i) => line(`${i + 1}\\. ${plain(n)}`, i ? {} : { spacing: "Medium" })),
+    ...groups.flatMap((g) => [
+      line(plain(g.rm), { weight: "Bolder", spacing: "Medium" }),
+      ...g.names.map((n, i) => line(`${i + 1}\\. ${plain(n)}`)),
+    ]),
   ]);
 }
 

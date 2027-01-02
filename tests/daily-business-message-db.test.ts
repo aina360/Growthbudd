@@ -103,12 +103,12 @@ describe.skipIf(!TEST_DB)("Daily business message — database", () => {
   });
 
   it("posts the day's birthdays from live clients only, apart from the business message", async () => {
-    const person = async (tenant: string, name: string, dob: string | null, status = "active", gone = false) => {
+    const person = async (tenant: string, name: string, dob: string | null, status = "active", gone = false, rm: string | null = null) => {
       const id = randomUUID();
-      await q(sql`INSERT INTO investors (id, tenant_id, name, pan, dob, status, deleted_at)
-                  VALUES (${id}::uuid, ${tenant}::uuid, ${name}, ${"BD" + id.slice(0, 8)}, ${dob}::date, ${status}, ${gone ? "2026-12-01" : null}::timestamptz)`);
+      await q(sql`INSERT INTO investors (id, tenant_id, name, pan, dob, status, deleted_at, rm_id)
+                  VALUES (${id}::uuid, ${tenant}::uuid, ${name}, ${"BD" + id.slice(0, 8)}, ${dob}::date, ${status}, ${gone ? "2026-12-01" : null}::timestamptz, ${rm}::uuid)`);
     };
-    await person(on, "zoya", "1990-12-30");
+    await person(on, "zoya", "1990-12-30", "active", false, a);
     await person(on, "Arun", "2015-12-30", "dormant");
     await person(on, "Other day", "1990-12-31");
     await person(on, "Left", "1990-12-30", "exited");
@@ -122,7 +122,7 @@ describe.skipIf(!TEST_DB)("Daily business message — database", () => {
     const out = await Promise.all([1, 2].map(() => send.sendDueMessage(on, "birthday", at("09:01"))));
     expect(out.sort()).toEqual(["not_due", "sent"]);
     expect(http.calls).toHaveLength(1);
-    expect(http.calls[0]).toMatchObject({ url: "https://n8n.firm.in/b", body: { names: ["Arun", "zoya"], count: 2 } });
+    expect(http.calls[0]).toMatchObject({ url: "https://n8n.firm.in/b", body: { groups: [{ rm: "Asha", names: ["zoya"] }, { rm: "No RM", names: ["Arun"] }], count: 2 } });
     expect(await send.buildBirthdays(on, "2026-06-15")).toEqual([]);
   });
 

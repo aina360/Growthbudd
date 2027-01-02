@@ -37,15 +37,19 @@ describe("daily business message", () => {
     expect(JSON.stringify(webhookBody("https://x.logic.azure.com/a", b))).toContain("A\\\\_b\\\\*");
   });
 
-  it("lists birthdays as the firm's own flow did, and says so when there are none", () => {
+  it("lists birthdays under each RM, clients without one last, and says so when there are none", () => {
     const n8n = "https://n8n.firm.in/webhook/x";
-    expect(birthdayBody(n8n, "2027-01-02", ["Asha", "<b>Bina"])).toMatchObject({
-      date: "2027-01-02", count: 2, html: "🎉 <b>Today's Birthday List</b> 🎉<br><br>1. Asha<br>2. &lt;b&gt;Bina",
+    const list = [{ name: "Asha", rm: null }, { name: "<b>Bina", rm: "Tarun" }, { name: "Chirag", rm: "Nisha" }, { name: "Dev", rm: "Tarun" }];
+    expect(birthdayText(list)).toBe([
+      "🎉 Today's Birthday List 🎉", "", "Nisha", "1. Chirag", "", "Tarun", "1. <b>Bina", "2. Dev", "", "No RM", "1. Asha",
+    ].join("\n"));
+    expect(birthdayBody(n8n, "2027-01-02", list)).toMatchObject({
+      date: "2027-01-02", count: 4,
+      html: "🎉 <b>Today's Birthday List</b> 🎉<br><br><b>Nisha</b><br>1. Chirag<br><br><b>Tarun</b><br>1. &lt;b&gt;Bina<br>2. Dev<br><br><b>No RM</b><br>1. Asha",
     });
-    expect(birthdayText(["Asha", "Bina"])).toBe("🎉 Today's Birthday List 🎉\n\n1. Asha\n2. Bina");
     expect(birthdayBody(n8n, "2027-01-02", [])).toMatchObject({ html: "No birthdays today.", text: "No birthdays today.", count: 0 });
-    const card = birthdayBody("https://x.logic.azure.com/a", "2027-01-02", ["A_b"]) as any;
-    expect(card.attachments[0].content.body.map((l: any) => l.text)).toEqual(["🎉 Today's Birthday List 🎉", "1\\. A\\_b"]);
+    const card = birthdayBody("https://x.logic.azure.com/a", "2027-01-02", [{ name: "A_b", rm: "R*" }]) as any;
+    expect(card.attachments[0].content.body.map((l: any) => l.text)).toEqual(["🎉 Today's Birthday List 🎉", "R\\*", "1\\. A\\_b"]);
   });
 
   it("takes only a plain https address", () => {

@@ -2408,7 +2408,7 @@ n8n + Zoho message). Code: `lib/business/daily-message/`, worker
 - **The birthday list** (flag `dailyBirthdayMessage`, We Care, migration 0494)
   is the second message of the same code: every function takes a `kind`
   (`DAILY_MESSAGES` in core.ts), each with its own flag, saved address and
-  time. Names only, of every live client (`aliveClient`, so a dormant one too,
+  time. Under each RM's name, every live client (`aliveClient`, so a dormant one too,
   unlike the header cake); a day with none says "No birthdays today.". A third
   message = a row in `DAILY_MESSAGES`, a branch in `buildMessage`, its provider
   in `dailyMessagesSetUp` and a card.

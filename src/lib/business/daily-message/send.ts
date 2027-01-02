@@ -6,7 +6,7 @@ import { getDayMfBusiness } from "@/lib/metrics/entries";
 import { aliveClient } from "@/lib/metrics/scope";
 import { indiaDay } from "@/lib/tasks/daily-report/core";
 import { safeWorkflowHttp } from "@/lib/workflow/safe-http";
-import { birthdayBody, birthdayText, DAILY_KINDS, DAILY_MESSAGES, dayBusiness, isDue, messageText, webhookBody, type DailyKind, type DayBusiness } from "./core";
+import { birthdayBody, birthdayText, DAILY_KINDS, DAILY_MESSAGES, dayBusiness, isDue, messageText, webhookBody, type Birthday, type DailyKind, type DayBusiness } from "./core";
 import { loadDailyMessage, saveDailyMessage } from "./store";
 
 export async function dailyMessageOn(tenantId: string, kind: DailyKind): Promise<boolean> {
@@ -19,23 +19,24 @@ export function buildDay(tenantId: string, day: string): Promise<DayBusiness> {
 }
 
 /** Every live client whose birthday it is, a dormant one too: the firm's old list had them. */
-export function buildBirthdays(tenantId: string, day: string): Promise<string[]> {
+export function buildBirthdays(tenantId: string, day: string): Promise<Birthday[]> {
   return withTenant(tenantId, async (tx) => {
     const r = await tx.execute(sql`
-      SELECT i.name FROM investors i
+      SELECT i.name, u.name AS rm FROM investors i
+        LEFT JOIN users u ON u.id = i.rm_id AND u.tenant_id = i.tenant_id
        WHERE i.tenant_id = ${tenantId}::uuid AND ${aliveClient("i")}
          AND i.dob IS NOT NULL AND to_char(i.dob, 'MM-DD') = ${day.slice(5)}
        ORDER BY upper(i.name), i.id
     `);
-    return (r.rows as Array<{ name: string }>).map((x) => x.name.trim());
+    return (r.rows as Birthday[]).map((x) => ({ name: x.name.trim(), rm: x.rm }));
   });
 }
 
 /** The day's message: to read, and as the address takes it. */
 export async function buildMessage(tenantId: string, kind: DailyKind, day: string): Promise<{ text: string; body: (url: string) => Record<string, unknown> }> {
   if (kind === "birthday") {
-    const names = await buildBirthdays(tenantId, day);
-    return { text: birthdayText(names), body: (url) => birthdayBody(url, day, names) };
+    const list = await buildBirthdays(tenantId, day);
+    return { text: birthdayText(list), body: (url) => birthdayBody(url, day, list) };
   }
   const b = await buildDay(tenantId, day);
   return { text: messageText(b), body: (url) => webhookBody(url, b) };
