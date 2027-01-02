@@ -13,6 +13,7 @@
 
 import { and, ilike, inArray, or, sql } from "drizzle-orm";
 import { investors } from "@/db/schema";
+import { BIRTHDAY_PAST_DAYS, birthdayBetween, birthdayClient } from "@/lib/investors/birthdays";
 import { aliveClient, cleanIds, textList, uuidList } from "@/lib/metrics/scope";
 import { missingDataSql, reviewOverdueSql } from "@/lib/metrics/attention";
 import { reviewCountedSql } from "@/lib/investors/review-clients";
@@ -294,30 +295,14 @@ export function buildInvestorConditions(
       sql`(${investors.lastTransactionAt} IS NULL OR ${investors.lastTransactionAt} < now() - make_interval(days => COALESCE((SELECT dormancy_window_days FROM tenants WHERE id = ${investors.tenantId}), 180)))`
     );
   }
-  if (qf.birthday_week) {
-    conditions.push(sql`(
-      ${investors.dob} IS NOT NULL
-      AND to_char(${investors.dob}, 'MM-DD') BETWEEN to_char(current_date, 'MM-DD')
-                                                 AND to_char(current_date + interval '7 days', 'MM-DD')
-    )`);
-  }
-  if (qf.birthday_today) {
-    conditions.push(
-      sql`(${investors.dob} IS NOT NULL AND to_char(${investors.dob}, 'MM-DD') = to_char(current_date, 'MM-DD'))`
-    );
-  }
-  if (qf.birthday_tomorrow) {
-    conditions.push(
-      sql`(${investors.dob} IS NOT NULL AND to_char(${investors.dob}, 'MM-DD') = to_char(current_date + interval '1 day', 'MM-DD'))`
-    );
-  }
-  if (qf.birthday_past) {
-    // Birthdays in the last 30 days — day-of-year modular window so it stays
-    // correct across the year-end boundary (mirrors the birthday bell's "Past").
-    conditions.push(
-      sql`(${investors.dob} IS NOT NULL AND ((EXTRACT(DOY FROM current_date)::int - EXTRACT(DOY FROM ${investors.dob})::int + 366) % 366) BETWEEN 1 AND 30)`
-    );
-  }
+  // The birthday views (lib/investors/birthdays): the header's cake counts the same clients.
+  const birthdays = [
+    qf.birthday_week && birthdayBetween(0, 7),
+    qf.birthday_today && birthdayBetween(0, 0),
+    qf.birthday_tomorrow && birthdayBetween(1, 1),
+    qf.birthday_past && birthdayBetween(-BIRTHDAY_PAST_DAYS, -1),
+  ].filter((c) => !!c);
+  if (birthdays.length) conditions.push(birthdayClient(), ...birthdays);
   if (qf.cross_sell_opp) {
     // Any product marked held-elsewhere / interested / not-held = a wallet-share opportunity.
     conditions.push(sql`(
