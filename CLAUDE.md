@@ -260,6 +260,8 @@ The firm asked for Zoho CRM's Reports; what that became:
   A schedule may go to **everyone** in the team (`schedule.everyone`: each active member's email when it is sent; offered
   where the firm has `reportsToEveryone`, and We Care's "Daily Business Report" goes so at 6 PM, migration 0498). The
   scheduler ticks every five minutes and claims a report before sending it.
+  Report mail leaves from the firm's mailbox, else the platform's (never a bare `emailAdapter.send`: production has no
+  shared Resend key), and each send is recorded (`report.emailed`), shown on the report page as "Last emailed".
 - **Every report page uses the same access rule** (`lib/reports/access.ts`:
   `openReport` → scope + the URL's Period / RM / Branch, `reportFilterOptions`
   → the pickers). Never write `seesAll ? firm : rm_id = me` in a report again;

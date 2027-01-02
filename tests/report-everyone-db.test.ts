@@ -31,9 +31,9 @@ describe.skipIf(!TEST_DB)("a report emailed to everyone — database", () => {
     await q(sql`INSERT INTO users (id, tenant_id, email, name, roles, status)
                 VALUES (${randomUUID()}::uuid, ${tenant}::uuid, ${`desk${tag}@login.invalid`}, 'No email', '{rm}'::text[], 'active')`);
     await q(sql`INSERT INTO saved_reports (id, tenant_id, name, subject, created_at)
-                VALUES (${older}::uuid, ${tenant}::uuid, 'Daily Business Report', 'business_entry', now() - interval '2 days')`);
+                VALUES (${older}::uuid, ${tenant}::uuid, 'Daily Business Report', 'investor', now() - interval '2 days')`);
     await q(sql`INSERT INTO saved_reports (id, tenant_id, name, subject, chart_options, schedule)
-                VALUES (${today}::uuid, ${tenant}::uuid, 'Daily Business Report', 'business_entry', '{"openPeriod":"today"}'::jsonb,
+                VALUES (${today}::uuid, ${tenant}::uuid, 'Daily Business Report', 'investor', '{"openPeriod":"today"}'::jsonb,
                         '{"freq":"weekly","hour":9,"day":1,"emails":["ca@example.com"],"enabled":false}'::jsonb)`);
     const file = readFileSync("drizzle/migrations/0498_wecare_daily_business_report.sql", "utf8");
     await withSystem(async (tx) => { await tx.execute(sql.raw(file)); });
@@ -41,7 +41,7 @@ describe.skipIf(!TEST_DB)("a report emailed to everyone — database", () => {
 
   afterAll(async () => {
     if (!withSystem) return;
-    for (const t of ["saved_reports", "users"]) await q(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${tenant}::uuid`).catch(() => {});
+    for (const t of ["audit_log", "saved_reports", "users"]) await q(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${tenant}::uuid`).catch(() => {});
     await q(sql`DELETE FROM tenants WHERE id = ${tenant}::uuid`).catch(() => {});
   });
 
@@ -59,5 +59,16 @@ describe.skipIf(!TEST_DB)("a report emailed to everyone — database", () => {
       schedule: { freq: "daily", hour: 18, enabled: true, everyone: true, emails: ["ca@example.com"] },
     }));
     expect(to.sort()).toEqual(["ca@example.com", `owner-${tag}@example.com`, `rm-${tag}@example.com`]);
+  });
+
+  it("records how a send went, for the report page", async () => {
+    const { deliverReport, lastReportEmail } = await import("@/lib/reports/deliver");
+    const { savedReports } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const [report] = await withTenant(tenant, (tx) => tx.select().from(savedReports).where(eq(savedReports.id, today)));
+    const result = await deliverReport({ ...report!, schedule: { freq: "daily", hour: 18, enabled: true, attach: true, emails: ["ca@example.com"] } });
+    const last = await withTenant(tenant, (tx) => lastReportEmail(tx, tenant, today));
+    expect(last).toMatchObject({ sent: result.sent, failed: result.errors.length });
+    expect(last!.sent + last!.failed).toBe(1);
   });
 });

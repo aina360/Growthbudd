@@ -2,16 +2,20 @@
  * Scheduled-report delivery. Runs a saved report and emails an HTML summary to
  * its configured recipients. These are INTERNAL staff emails (the firm's own
  * team), so they go straight through the email adapter — no consent/compliance
- * gate (that gate is for client-facing sends). The renderer caps rows so a big
+ * gate (that gate is for client-facing sends). They leave from the firm's own
+ * mailbox, else the platform's; every send is recorded for the report page. The renderer caps rows so a big
  * report doesn't produce a monster email; recipients open the CRM for the full
  * set + Excel export.
  */
 import { withTenant } from "@/db/client";
 import { emailAdapter } from "@/lib/comms/adapters/resend";
+import { resolveEmailSender } from "@/lib/comms/sender";
+import { sendSystemEmail } from "@/lib/comms/system-email";
+import { recordAudit } from "@/lib/audit";
 import { loadTenant } from "@/lib/comms/pipeline";
 import { runDetailed, runMatrix, runSummary, type DetailedResult, type MatrixResult, type SummaryResult, type SummaryGroupNode } from "./run";
-import { users, type SavedReport } from "@/db/schema";
-import { and, eq, inArray } from "drizzle-orm";
+import { auditLog, users, type SavedReport } from "@/db/schema";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { CategoryColumn } from "./categories";
 import type { FilterAST } from "@/lib/filter/ast";
 import { openingFilter } from "./view";
@@ -155,36 +159,82 @@ export async function reportRecipients(
   return [...out];
 }
 
+/** The audit action holding how a report's last email went. */
+export const REPORT_EMAILED_ACTION = "report.emailed";
+
+export type LastReportEmail = { at: string; sent: number; failed: number; error: string | null };
+
+/** How the report's last email went (scheduled or "Send now"); null when none is on record. */
+export async function lastReportEmail(
+  tx: Parameters<typeof loadTenant>[0], tenantId: string, reportId: string,
+): Promise<LastReportEmail | null> {
+  const [row] = await tx
+    .select({ at: auditLog.at, after: auditLog.after })
+    .from(auditLog)
+    .where(and(eq(auditLog.tenantId, tenantId), eq(auditLog.entityType, "saved_report"), eq(auditLog.entityId, reportId), eq(auditLog.action, REPORT_EMAILED_ACTION)))
+    .orderBy(desc(auditLog.at))
+    .limit(1);
+  if (!row) return null;
+  const a = (row.after ?? {}) as Partial<LastReportEmail>;
+  return { at: new Date(row.at).toISOString(), sent: Number(a.sent ?? 0), failed: Number(a.failed ?? 0), error: a.error ?? null };
+}
+
 export async function deliverReport(report: SavedReport): Promise<{ sent: number; errors: string[] }> {
-  const { emails, subject, html, text, file } = await withTenant(report.tenantId, async (tx) => {
+  const { emails, subject, html, text, file, sender } = await withTenant(report.tenantId, async (tx) => {
     const emails = await reportRecipients(tx, report);
-    if (!emails.length) return { emails, subject: "", html: "", text: "", file: null };
+    if (!emails.length) return { emails, subject: "", html: "", text: "", file: null, sender: null };
     const rendered = await renderReportEmail(tx, report);
     // The Excel file is the full report (up to the file limit), not the email's first rows.
     const file = report.schedule?.attach
       ? { filename: `${fileSlug(report.name)}.xlsx`, content: sheetsToXlsx(await reportSheets(tx, report, { tenantId: report.tenantId, extraAst: openingFilter(report.subject, null, report.chartOptions?.openPeriod) })) }
       : null;
-    return { emails, ...rendered, file };
+    return { emails, ...rendered, file, sender: await resolveEmailSender(tx, report.tenantId, null) };
   });
   if (!emails.length) return { sent: 0, errors: ["no recipients"] };
 
+  // The firm's own mailbox (or its Resend key); a firm with neither goes out on the platform's.
+  const ownSender = !!(sender?.smtp || sender?.apiKey);
+  const attachments = file ? [file] : undefined;
   let sent = 0;
   const errors: string[] = [];
+  const reasons: string[] = [];
   for (const to of emails) {
     try {
-      await emailAdapter.send({
-        tenantId: report.tenantId,
-        tokens: {},
-        rendered: { subject, text, tokens: {} },
-        recipient: to,
-        category: "transactional",
-        inlineHtml: html,
-        attachments: file ? [file] : undefined,
-      });
+      if (ownSender) {
+        await emailAdapter.send({
+          tenantId: report.tenantId,
+          tokens: {},
+          rendered: { subject, text, tokens: {} },
+          recipient: to,
+          category: "transactional",
+          inlineHtml: html,
+          attachments,
+          smtp: sender?.smtp,
+          apiKey: sender?.apiKey,
+          fromOverride: sender?.fromEmail,
+          fromNameOverride: sender?.fromName,
+          replyTo: sender?.replyTo,
+        });
+      } else {
+        const r = await sendSystemEmail({ tenantId: report.tenantId, to, subject, html, text, attachments });
+        if (!r.sent) throw new Error(r.detail ?? "email is not set up");
+      }
       sent++;
     } catch (e: any) {
-      errors.push(`${to}: ${e?.message ?? e}`);
+      const why = String(e?.message ?? e);
+      errors.push(`${to}: ${why}`);
+      reasons.push(why);
     }
   }
+  await withTenant(report.tenantId, (tx) =>
+    recordAudit(tx, {
+      tenantId: report.tenantId,
+      actorType: "system",
+      action: REPORT_EMAILED_ACTION,
+      entityType: "saved_report",
+      entityId: report.id,
+      after: { sent, failed: errors.length, error: reasons[0]?.slice(0, 300) ?? null },
+    }),
+  );
   return { sent, errors };
 }

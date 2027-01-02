@@ -18,6 +18,7 @@ import { branchField, clientPickFields, deskField } from "@/lib/filter/catalog";
 import { FilterASTSchema } from "@/lib/filter/ast";
 import { assertValidReport } from "@/lib/reports/run";
 import { assertValidCategories, type CategoryColumn } from "@/lib/reports/categories";
+import { lastReportEmail } from "@/lib/reports/deliver";
 import { ChartOptionsSchema, ChartTypeSchema, MatrixSchema, ScheduleSchema, SummarySchema, categoryColumnsSchema } from "@/lib/reports/definition";
 import { canSeeSavedReport } from "@/lib/reports/visibility";
 import { zohoImportEnabled } from "@/lib/imports/zoho/access";
@@ -56,7 +57,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const session = await requireSession();
     requireCap(session.roles, "reports.manage", session.permissions);
-    const { row, branchNames, deskList } = await withTenant(session.tenantId, async (tx) => {
+    const { row, branchNames, deskList, lastEmail } = await withTenant(session.tenantId, async (tx) => {
       const row = (await tx.select().from(savedReports).where(and(eq(savedReports.id, id), eq(savedReports.tenantId, session.tenantId))).limit(1))[0];
       // The report page's Branch picker: the firm's branch names, when this subject can be filtered by branch.
       const branchNames = row && branchField(row.subject)
@@ -67,13 +68,15 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         ? (await tx.select({ name: desks.name, branch: branches.name }).from(desks).innerJoin(branches, eq(branches.id, desks.branchId)).where(eq(desks.tenantId, session.tenantId)))
             .sort((a, b) => a.name.localeCompare(b.name))
         : [];
-      return { row, branchNames, deskList };
+      const lastEmail = row ? await lastReportEmail(tx, session.tenantId, row.id) : null;
+      return { row, branchNames, deskList, lastEmail };
     });
     if (!row || !canSeeSavedReport(session, row)) return NextResponse.json({ error: "not found" }, { status: 404 });
     return NextResponse.json({
       ...row,
       branches: branchNames,
       desks: deskList,
+      lastEmail,
       // The bar's "Clients" picker: which of its options this subject supports.
       clientPick: { family: !!clientPickFields(row.subject).family, category: !!clientPickFields(row.subject).category },
       isMine: mayChange(session, row),

@@ -13,6 +13,7 @@
  * bar and Zoho's grouped summary layout (ReportFilterBar / GroupedSummaryTable).
  */
 
+import { formatIstDateTime } from "@/lib/dates/ist-input";
 import { PageHeaderCard } from "@/components/layout/PageHeaderCard";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { notify } from "@/components/ui/Toast";
@@ -54,6 +55,8 @@ type Meta = {
   ast?: Group | null;
   isMine?: boolean;
   starred?: boolean;
+  schedule?: { enabled?: boolean } | null;
+  lastEmail?: { at: string; sent: number; failed: number; error: string | null } | null;
 };
 
 const PAGE = 100;
@@ -254,6 +257,7 @@ export default function ReportViewPage() {
         }
       >
         {meta?.description && <p className="page-subtitle">{meta.description}</p>}
+        {meta && <EmailStatus meta={meta} />}
       </PageHeaderCard>
 
       {zohoParity && meta && zFilter && (
@@ -441,6 +445,21 @@ function MoreMenu({ id, canEdit, onClone }: { id: string; canEdit: boolean; onCl
         </div>
       )}
     </div>
+  );
+}
+
+/** Whether the report's last email went, and why not. */
+function EmailStatus({ meta }: { meta: Meta }) {
+  const last = meta.lastEmail;
+  if (!last) {
+    return meta.schedule?.enabled ? <p className="text-xs text-muted-foreground print:hidden">Not emailed yet.</p> : null;
+  }
+  const total = last.sent + last.failed;
+  return (
+    <p className={`text-xs print:hidden ${last.failed ? "text-destructive" : "text-muted-foreground"}`}>
+      Last emailed {formatIstDateTime(last.at)}: sent to {last.sent} of {total}
+      {last.failed && last.error ? `. Not sent: ${last.error}` : ""}
+    </p>
   );
 }
 
