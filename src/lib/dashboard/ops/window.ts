@@ -508,10 +508,9 @@ export function selfOnly(w: OpsWindow): string | null {
   return w.scope.kind === "self" ? w.scope.userId : null;
 }
 
-/** Link to the task list, narrowed as far as its own filters allow. */
+/** Link to the task list (everyone's), narrowed as far as its own filters allow. */
 export function tasksHref(extra: Record<string, string | undefined> = {}): string {
-  const q = new URLSearchParams();
+  const q = new URLSearchParams({ view: "all" });
   for (const [k, v] of Object.entries(extra)) if (v) q.set(k, v);
-  const s = q.toString();
-  return `/dashboard/tasks${s ? `?${s}` : ""}`;
+  return `/dashboard/tasks?${q}`;
 }

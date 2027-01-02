@@ -460,7 +460,7 @@ export function CommandPalette({ navItems }: { navItems: PaletteNavItem[] }) {
         }),
       },
       {
-        id: "tasks", label: "Tasks", noun: "tasks", icon: ListChecks, data: results.tasks, list: `/dashboard/tasks?q=${enc}`,
+        id: "tasks", label: "Tasks", noun: "tasks", icon: ListChecks, data: results.tasks, list: `/dashboard/tasks?view=all&q=${enc}`,
         row: (r) => ({
           key: `task:${r.id}`,
           href: `/dashboard/tasks?task=${r.id}`,

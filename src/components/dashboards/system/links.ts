@@ -124,7 +124,8 @@ export function leadsHref(ctx: WidgetCtx, extra: Record<string, Val> = {}, withP
 export function tasksHref(ctx: WidgetCtx, extra: Record<string, Val> = {}): string {
   const self = ctx.access.kind === "self";
   return `/dashboard/tasks${qs({
-    view: self ? "to_me" : undefined,
+    // "all": a firm whose Tasks open on "Assigned to me" must still show what was counted.
+    view: self ? "to_me" : "all",
     assignee: self ? undefined : ctx.scope.rmIds,
     branch: ctx.scope.branchIds,
     ...extra,
