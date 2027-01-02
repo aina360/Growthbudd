@@ -83,7 +83,11 @@ export function PhoneField({
           placeholder={placeholder ?? country.example ?? `${country.min === country.max ? country.min : `${country.min}–${country.max}`} digits`}
           aria-describedby={describedBy} aria-invalid={invalid || (left && !!problem) || undefined} aria-label={ariaLabel}
           onChange={(e) => type(e.target.value)}
-          onBlur={() => { setLeft(true); setCode(null); }}
+          onBlur={() => {
+            setCode(null);
+            // After the click that left the field: the message moves what is below it, and Save would slip from under the pointer.
+            setTimeout(() => setLeft(true), 250);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && onEnter) { e.preventDefault(); if (!problem) onEnter(); }
             if (e.key === "Escape" && onEscape) onEscape();
