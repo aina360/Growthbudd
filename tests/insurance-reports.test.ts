@@ -197,6 +197,12 @@ describe.skipIf(!TEST_DB)("insurance reports on a database", () => {
     const { groups } = await run("insurer-quotes");
     expect(groups.map((g) => [g.label, g.quoted, g.taken, g.win_rate, g.avg_premium]).sort()).toEqual([["Care", 4, 0, 0, 11000], ["Niva", 0, 0, null, null], ["Star", 4, 2, 50, 9000]]);
     expect((await records("insurer-quotes", { is: "Star", only: "taken" })).rows).toHaveLength(2);
+    // An answer with no reply date is still an answer; one not in yet is not.
+    const replies = async () => (await run("insurer-quotes")).groups.find((g) => g.label === "Star");
+    await db.withTenant(T, (tx) => tx.execute(sql`UPDATE insurance_rfq_quotes SET asked_at = now(), replied_at = NULL WHERE tenant_id = ${T}::uuid AND insurer = 'Star'`));
+    expect(await replies()).toMatchObject({ asked: 4, waiting: 0, reply_rate: 100, reply_days: null });
+    await db.withTenant(T, (tx) => tx.execute(sql`UPDATE insurance_rfq_quotes SET status = 'awaited', premium = NULL WHERE tenant_id = ${T}::uuid AND insurer = 'Star' AND rfq_id IN (SELECT id FROM insurance_rfqs WHERE rfq_no = 'CHOSEN-4')`));
+    expect(await replies()).toMatchObject({ asked: 4, waiting: 1, reply_rate: 75 });
     await db.withTenant(T, (tx) => tx.execute(sql`DELETE FROM client_opportunities WHERE tenant_id = ${T}::uuid AND id::text LIKE '00000000-0000-4000-8000-%'`));
   }, 30000);
 

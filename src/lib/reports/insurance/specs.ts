@@ -424,7 +424,8 @@ const insurerQuotes: InsuranceReport = {
     { key: "avg_premium", label: "Average premium", format: "inr", value: sql`ROUND(AVG(q.premium) FILTER (WHERE q.status = 'quoted'))` },
     count("declined", "Declined", sql`q.status = 'declined'`),
     count("waiting", "Waiting", sql`q.status = 'awaited' AND q.asked_at IS NOT NULL`),
-    rate("reply_rate", "Reply rate", sql`q.replied_at IS NOT NULL`, sql`q.asked_at IS NOT NULL`),
+    // By the answer, not its date: quotes brought over from another CRM have no reply date.
+    rate("reply_rate", "Reply rate", sql`q.asked_at IS NOT NULL AND q.status <> 'awaited'`, sql`q.asked_at IS NOT NULL`),
     { key: "reply_days", label: "Average days to reply", format: "number", value: sql`ROUND((AVG(EXTRACT(EPOCH FROM q.replied_at - q.asked_at)) FILTER (WHERE q.replied_at IS NOT NULL) / 86400)::numeric, 1)` },
   ],
   sort: "asked", chart: ["asked", "quoted", "taken"],
