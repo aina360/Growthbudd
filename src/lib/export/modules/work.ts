@@ -12,6 +12,7 @@ import { can } from "@/lib/auth/rbac";
 import { investorScopeSql } from "@/lib/investors/access";
 import { attendeeIsAnyUser } from "@/lib/review-meetings/attendees";
 import { meetingScopeSql } from "@/lib/review-meetings/scope";
+import { meetingTeam } from "@/lib/review-meetings/team";
 import { activityScopeSql } from "@/lib/activities/scope";
 import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
 import { hasStepValue, taskStatusMatchSql } from "@/lib/tasks/status-filter";
@@ -249,6 +250,9 @@ export const meetingsExport: ExportModule = {
     // attend; with review_meeting.manage.all, also those whose client / lead
     // I may see.
     const conds: SQL[] = [sql`m.tenant_id = ${session.tenantId}::uuid`, await meetingScopeSql(tx, session, "m")];
+    // A branch head's Team dropdown on the page (lib/review-meetings/team).
+    const team = await meetingTeam(tx, session, params.get("team"));
+    if (team) conds.push(team.cond);
     const q = (sp.q ?? "").trim();
     if (q) {
       conds.push(sql`(i.name ILIKE ${`%${q}%`} OR l.name ILIKE ${`%${q}%`} OR m.with_name ILIKE ${`%${q}%`} OR u.name ILIKE ${`%${q}%`} OR m.discussion_points ILIKE ${`%${q}%`} OR m.meeting_notes ILIKE ${`%${q}%`})`);
