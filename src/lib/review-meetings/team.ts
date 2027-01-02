@@ -1,7 +1,8 @@
 /**
  * Meetings → Team (We Care, 2027-01-02; flag `meetingTeamFilter`): a branch head picks one member of
- * their branch, or All, and the page shows those meetings. It only narrows what they may already see.
- * Every list of people on the page then offers the branch team alone.
+ * their team, or All, and the page shows those meetings. It only narrows what they may already see.
+ * The team is their desk (a sub-team inside a branch, e.g. Anand 2) when they are on one, else their
+ * branch. Every list of people on the page then offers that team alone.
  * A person's meetings are the ones they own and the ones they attend, as on the RM filter.
  */
 
@@ -22,7 +23,7 @@ export type MeetingTeam = {
   selected: string | null;
   /** The meetings to show, over `review_meetings m`. */
   cond: SQL;
-  /** The whole branch team's meetings, whoever is picked. */
+  /** The whole team's meetings, whoever is picked. */
   teamCond: SQL;
 };
 
@@ -36,17 +37,19 @@ export async function meetingTeam(tx: any, session: SessionUser, picked: string 
   const license = await loadTenantLicense(session.tenantId, session.roles);
   if (license.featureFlags?.[MEETING_TEAM_FLAG] !== true) return null;
   const r = await tx.execute(sql`
-    SELECT id::text AS id, name, status, roles FROM users
-     WHERE tenant_id = ${session.tenantId}::uuid AND branch_id = ${session.branchId}::uuid
+    SELECT u.id::text AS id, u.name, u.status, u.roles FROM users u
+      JOIN users me ON me.id = ${session.userId}::uuid AND me.tenant_id = u.tenant_id
+     WHERE u.tenant_id = ${session.tenantId}::uuid AND u.branch_id = ${session.branchId}::uuid
+       AND (me.desk_id IS NULL OR u.desk_id = me.desk_id)
   `);
   const people = r.rows as TeamPerson[];
-  // Anyone outside the branch in the address reads as All.
+  // Anyone outside the team in the address reads as All.
   const selected = picked && people.some((p) => p.id === picked) ? picked : null;
   const teamCond = ofPeople(people.map((p) => p.id));
   return { people, selected, cond: selected ? ofPeople([selected]) : teamCond, teamCond };
 }
 
-/** The Advanced filter's person lists, cut to the branch team (a meeting they attend may be another RM's). */
+/** The Advanced filter's person lists, cut to the team (a meeting they attend may be another RM's). */
 export function onlyTeamPeople(options: FilterFieldOptions, people: TeamPerson[]): FilterFieldOptions {
   const ids = new Set(people.map((p) => p.id));
   const names = new Set(people.map((p) => p.name));

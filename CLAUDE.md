@@ -2268,10 +2268,11 @@ task. The columns and the server's outcome → lead-journey logic are untouched.
 ## Meetings — a branch head's Team dropdown (2027-01-02, We Care)
 
 Switch `meetingTeamFilter` (migration 0497, ARN-249212), for a branch head (`isBranchScoped`) only: **Team** at the top of
-Meetings lists All and each member of their branch with their scheduled + confirmed meetings, owned or attended
-(`lib/review-meetings/team.ts`, `?team=`). All = the branch team, themself included, and is what the page opens on. The
-list, Today's agenda, Kanban and the export follow it; the RM filter, the Advanced filter's people and Reassign RM offer
-the branch team alone. It only narrows: what they may see is still `meetingScopeSql`.
+Meetings lists All and each member of their team with their scheduled + confirmed meetings, owned or attended
+(`lib/review-meetings/team.ts`, `?team=`). The team is the head's **desk** (`users.desk_id`, Settings → Desks; We Care's
+Anand 1 / 2 / 3) when they are on one, else their branch. All = that team, themself included, and is what the page opens
+on. The list, Today's agenda, Kanban and the export follow it; the RM filter, the Advanced filter's people and Reassign RM
+offer the team alone. It only narrows: what they may see is still `meetingScopeSql`.
 
 ## Client review reminders — turned off
 

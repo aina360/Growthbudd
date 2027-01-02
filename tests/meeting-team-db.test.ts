@@ -45,7 +45,7 @@ describe.skipIf(!TEST_DB)("meetings by team member — database", () => {
 
   afterAll(async () => {
     if (!withSystem) return;
-    for (const t of ["meeting_history", "review_meetings", "users", "branches"]) await q(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${tenant}::uuid`).catch(() => {});
+    for (const t of ["meeting_history", "review_meetings", "users", "desks", "branches"]) await q(sql`DELETE FROM ${sql.raw(t)} WHERE tenant_id = ${tenant}::uuid`).catch(() => {});
     await q(sql`DELETE FROM tenants WHERE id = ${tenant}::uuid`).catch(() => {});
   });
 
@@ -65,6 +65,24 @@ describe.skipIf(!TEST_DB)("meetings by team member — database", () => {
       meetingTeamOptions(tx, session(), (await meetingTeam(tx, session(), null))!, sql`TRUE`));
     expect(options.total).toBe(3);
     expect(options.members.map((p) => [p.name, p.count])).toEqual([["Member", 2], ["Head", 1]]);
+  });
+
+  it("a head on a desk sees that desk alone", async () => {
+    const { meetingTeam } = await import("@/lib/review-meetings/team");
+    const own = randomUUID(), next = randomUUID();
+    for (const [id, name] of [[own, "Anand 2"], [next, "Anand 1"]]) {
+      await q(sql`INSERT INTO desks (id, tenant_id, branch_id, name) VALUES (${id}::uuid, ${tenant}::uuid, ${branch}::uuid, ${name})`);
+    }
+    await q(sql`UPDATE users SET desk_id = ${own}::uuid WHERE id = ${head}::uuid`);
+    await q(sql`UPDATE users SET desk_id = ${next}::uuid WHERE id = ${member}::uuid`);
+    const people = async () => withTenant(tenant, async (tx) => {
+      const team = (await meetingTeam(tx, session(), member))!;
+      return { ids: team.people.map((p) => p.id).sort(), selected: team.selected };
+    });
+    // A colleague on another desk of the same branch is not in the list, nor pickable.
+    expect(await people()).toEqual({ ids: [head], selected: null });
+    await q(sql`UPDATE users SET desk_id = ${own}::uuid WHERE id = ${member}::uuid`);
+    expect(await people()).toEqual({ ids: [head, member].sort(), selected: member });
   });
 
   it("is a branch head's alone", async () => {
