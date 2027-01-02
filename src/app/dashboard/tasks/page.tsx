@@ -41,6 +41,7 @@ import { TASK_TODAY_START } from "@/lib/tasks/due-sql";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { collaboratorsOf } from "@/lib/tasks/collaborators";
 import { teamChips, teamStripEnabled, type TeamPerson } from "@/lib/tasks/team-strip";
+import { TASKS_DEFAULT_MINE_FLAG, tasksView } from "@/lib/tasks/default-view";
 import { taskClientPanShown, taskRowPan } from "@/lib/tasks/client-pan";
 import { taskTagConds, taskTagsInUseSql } from "@/lib/tasks/tags-filter";
 import { taskSearchSql } from "@/lib/tasks/search";
@@ -127,15 +128,15 @@ export default async function TasksPage({
   // Legacy `?view=kanban` links (bookmarks, saved views) still work: they map
   // to the all-tasks scope on the board layout.
   // Notifications link to `view=assigned_to_me` — the same tab as `to_me`.
-  // tasksDefaultMine: the page opens on "Assigned to me"; "All tasks" is
-  // then ?view=all (Investment Options, 2026-12-07).
+  // tasksDefaultMine: the page opens on "Assigned to me"; "All tasks" is then
+  // ?view=all (lib/tasks/default-view; Investment Options, We Care).
   const tenantFlags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
   // Daily task report (one firm): Owner / Admin with its download permission.
   const showDailyReport = await canDownloadDailyReport(session);
-  const mineDefault = tenantFlags.tasksDefaultMine === true;
+  const mineDefault = tenantFlags[TASKS_DEFAULT_MINE_FLAG] === true;
   /** Reports → Task MIS, and Type of task in the Advanced filter. */
   const taskMis = tenantFlags[TASK_MIS_FLAG] === true;
-  const rawView = sp.view === "assigned_to_me" ? "to_me" : sp.view === "all" ? "" : sp.view ?? (mineDefault ? "to_me" : "");
+  const rawView = tasksView(sp, mineDefault);
   const legacyKanban = rawView === "kanban";
   const view = legacyKanban ? "" : rawView;
   // Sheet view (a firm switch) needs its own permission, as on Clients; without it, the list.
