@@ -16,7 +16,7 @@ const TEST_DB = process.env.TEST_DATABASE_URL;
 
 const T = id(), OTHER = id(), BR = id(), RM = id();
 const F1 = id(), F2 = id(), F3 = id();
-// f: family. Every review fell due 40 days ago.
+// f: family. Every review fell due 40 days ago. A minute apart: the queue shows a few, and equal dates left which ones to chance.
 const C = [
   { id: id(), name: "Head", f: F1, st: "active" },
   { id: id(), name: "Member one", f: F1, st: "active" },
@@ -58,7 +58,7 @@ describe.skipIf(!TEST_DB)("who a review is counted for (DB)", () => {
       for (const f of [F1, F2, F3]) await tx.execute(sql`INSERT INTO families (id, tenant_id, family_name, head_name) VALUES (${f}::uuid, ${T}::uuid, 'Fam', 'Fam')`);
       for (const [k, c] of C.entries()) {
         await tx.execute(sql`INSERT INTO investors (id, tenant_id, name, pan, status, rm_id, branch_id, client_category, aum, family_id, household_type, onboarded_at, next_review_at)
-          VALUES (${c.id}::uuid, ${T}::uuid, ${c.name}, ${`RCTPL${1000 + k}A`}, ${c.st}, ${RM}::uuid, ${BR}::uuid, 'A', 100, ${c.f}::uuid, ${c.hh ?? null}, now() - ${c.on ?? null}::int * interval '1 day', now() - interval '40 days')`);
+          VALUES (${c.id}::uuid, ${T}::uuid, ${c.name}, ${`RCTPL${1000 + k}A`}, ${c.st}, ${RM}::uuid, ${BR}::uuid, 'A', 100, ${c.f}::uuid, ${c.hh ?? null}, now() - ${c.on ?? null}::int * interval '1 day', now() - interval '40 days' - ${C.length - k}::int * interval '1 minute')`);
       }
       await tx.execute(sql`UPDATE families SET primary_investor_id = ${C[0].id}::uuid WHERE id = ${F1}::uuid`);
       await tx.execute(sql`UPDATE families SET primary_investor_id = ${C[4].id}::uuid WHERE id = ${F3}::uuid`);

@@ -4,7 +4,10 @@
  * on the leads, tasks, meetings and activities lists). A tile that counted by
  * its own rule and opened the whole list read "0" above five leads.
  *
- * Every rule is the VIEWER'S OWN work on ONE India day.
+ * Tasks, leads and calls are the VIEWER'S OWN work on ONE India day. Meetings are
+ * the ones the person sees in the Meetings list (2027-01-02: an owner read "Meetings
+ * due 0" above a list with three overdue), and the overdue ones are the list's own
+ * Overdue chip: still open and already past, whichever day they were for.
  */
 
 import { sql, type SQL } from "drizzle-orm";
@@ -14,14 +17,15 @@ import { loadTenantLicense } from "@/lib/auth/license";
 import { WCFW_PIPELINE_STAGE_VALUES } from "@/lib/blueprints/wcfw-flow";
 import { leadFlowOf } from "@/lib/blueprints/wcfw-flow-server";
 import { LEAD_PIPELINE_STAGE_VALUES } from "@/lib/leads/stages";
-import { attendeeIs } from "@/lib/review-meetings/attendees";
+import { mobileMeetingScope } from "@/lib/mobile/access";
+import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { worksOnSql } from "@/lib/tasks/collaborators-sql";
 import { OWN_STEP_FLAG } from "@/lib/tasks/own-step";
 import { stepToMeSql } from "@/lib/tasks/own-step-server";
 
 export const DAY_TILES = [
   "tasks_completed", "tasks_pending", "tasks_overdue",
-  "meetings_scheduled", "meetings_completed", "meetings_due",
+  "meetings_scheduled", "meetings_completed", "meetings_due", "meetings_overdue",
   "leads_new", "leads_followups", "calls_logged",
 ] as const;
 export type DayTile = (typeof DAY_TILES)[number];
@@ -55,10 +59,13 @@ export async function dayTileSql(tx: Tx, session: SessionUser, tile: DayTile, da
     return sql`(${mine} AND ${open} AND ${on("due_at")})`;
   }
   if (tile.startsWith("meetings_")) {
-    const mine = sql`(${c("rm_id")} = ${uid}::uuid OR ${attendeeIs("user", uid, c("attendees"))}) AND ${on("meeting_date")}`;
-    if (tile === "meetings_completed") return sql`(${mine} AND ${c("status")} = 'completed')`;
-    if (tile === "meetings_due") return sql`(${mine} AND ${c("status")} NOT IN ('completed','cancelled'))`;
-    return sql`(${mine} AND ${c("status")} <> 'cancelled')`;
+    const seen = sql`${mobileMeetingScope(session, alias)} AND ${await meetingScopeSql(tx, session, alias)}`;
+    const toHold = sql`${c("status")} IN ('scheduled','confirmed','in_progress')`;
+    if (tile === "meetings_overdue") return sql`(${seen} AND ${toHold} AND ${c("meeting_date")} < now() AND ${c("meeting_date")} < ${end})`;
+    if (tile === "meetings_completed") return sql`(${seen} AND ${on("meeting_date")} AND ${c("status")} = 'completed')`;
+    // Today: what is still to come. One whose time has passed is overdue, and counted there.
+    if (tile === "meetings_due") return sql`(${seen} AND ${on("meeting_date")} AND ${toHold} AND (now() >= ${end} OR ${c("meeting_date")} >= now()))`;
+    return sql`(${seen} AND ${on("meeting_date")} AND ${c("status")} <> 'cancelled')`;
   }
   if (tile.startsWith("leads_")) {
     // Only what the Leads module shows, so the count is never of a lead its list leaves out.

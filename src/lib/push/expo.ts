@@ -8,6 +8,9 @@
  *   - chunk to Expo's 100-message limit
  *   - on a `DeviceNotRegistered` ticket, stamp `devices.disabled_at` so we stop
  *     sending to a token the OS has invalidated (uninstall / token rotation)
+ *   - ask for the RECEIPTS a minute later, and once more: "ok" on a ticket only
+ *     means Expo took the message. What Apple or Google said (a missing key, an app
+ *     that is gone) is in the receipt, and without it a silent phone gave no reason
  *
  * `sendPush` holds no database connection while it talks to Expo; the
  * `send_push` workflow action runs inside its run's tx (`sendPushToUsers`).
@@ -20,7 +23,10 @@ import { boundUuidArray } from "@/lib/sql/bound-array";
 import { withTenant, type Tx } from "@/db/client";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
+const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
 const CHUNK_SIZE = 100;
+/** When the receipts are asked for, after sending. */
+const RECEIPT_LOOKS_MS = [60_000, 15 * 60_000];
 
 export type PushPayload = {
   title: string;
@@ -105,10 +111,64 @@ function chunk<T>(arr: T[], size: number): T[][] {
 
 export type PushResult = { targeted: number; sent: number; disabled: number };
 
+type Ticket = { id: string; device: DeviceRow };
+type Receipt = { status?: string; message?: string; details?: { error?: string } };
+
+/** What Apple / Google answered, by ticket. One not ready yet is absent; null when Expo could not be asked. */
+async function receiptsFor(ids: string[]): Promise<Record<string, Receipt> | null> {
+  try {
+    const res = await fetch(EXPO_RECEIPTS_URL, {
+      method: "POST",
+      signal: AbortSignal.timeout(10000),
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    const json = (await res.json()) as { data?: Record<string, Receipt> };
+    return json?.data && typeof json.data === "object" ? json.data : null;
+  } catch {
+    return null;
+  }
+}
+const reasonOf = (r: Receipt) => r.details?.error ?? "Unknown";
+
+/** Reads the receipts once: says why in the log, stops sending to a phone that is gone. Returns those not ready. */
+export async function readReceipts(tenantId: string, tickets: Ticket[]): Promise<Ticket[]> {
+  const later: Ticket[] = [];
+  const dead = new Set<string>();
+  const refused = new Map<string, number>();
+  for (const group of chunk(tickets, 1000)) {
+    const got = await receiptsFor(group.map((t) => t.id));
+    for (const t of group) {
+      const r = got?.[t.id];
+      if (!r) { later.push(t); continue; }
+      if (r.status !== "error") continue;
+      const why = `${t.device.platform}: ${reasonOf(r)}`;
+      refused.set(why, (refused.get(why) ?? 0) + 1);
+      if (reasonOf(r) === "DeviceNotRegistered") dead.add(t.device.id);
+    }
+  }
+  for (const [why, n] of refused) console.warn(`[push] not delivered to ${n} ${why}`);
+  if (dead.size) await withTenant(tenantId, (tx) => disableDevices(tx, tenantId, [...dead]));
+  return later;
+}
+
+/** Best effort, in this process: a restart forgets the receipts still to be read. */
+function readReceiptsLater(tenantId: string, tickets: Ticket[], look = 0): void {
+  if (!tickets.length || look >= RECEIPT_LOOKS_MS.length) return;
+  const timer = setTimeout(() => {
+    readReceipts(tenantId, tickets)
+      .then((left) => readReceiptsLater(tenantId, left, look + 1))
+      .catch((e) => console.error("[push] receipts not read:", (e as Error).message));
+  }, RECEIPT_LOOKS_MS[look]);
+  timer.unref?.();
+}
+
 /** Hands the messages to Expo. Never throws: a dead token or a network blip is normal, not an error. */
-async function postToExpo(devices: DeviceRow[], payload: PushPayload): Promise<{ sent: number; dead: string[] }> {
+async function postToExpo(devices: DeviceRow[], payload: PushPayload): Promise<{ sent: number; dead: string[]; tickets: Ticket[]; refused: string | null }> {
   let sent = 0;
   const dead: string[] = [];
+  const accepted: Ticket[] = [];
+  let refused: string | null = null;
   for (const group of chunk(devices, CHUNK_SIZE)) {
     try {
       const res = await fetch(EXPO_PUSH_URL, {
@@ -122,23 +182,29 @@ async function postToExpo(devices: DeviceRow[], payload: PushPayload): Promise<{
       // Tickets come back in the same order as the messages we sent.
       group.forEach((device, i) => {
         const ticket = tickets[i];
-        if (ticket?.status === "ok") sent += 1;
-        else if (ticket?.details?.error === "DeviceNotRegistered") dead.push(device.id);
-        // Says why a phone stays silent (a missing Apple / Google key, say), without the token.
-        else if (ticket?.details?.error || json?.errors) console.warn(`[push] refused for ${device.platform}: ${ticket?.details?.error ?? json?.errors?.[0]?.code}`);
+        if (ticket?.status === "ok") {
+          sent += 1;
+          if (typeof ticket.id === "string") accepted.push({ id: ticket.id, device });
+          return;
+        }
+        refused = String(ticket?.details?.error ?? json?.errors?.[0]?.code ?? "Unknown");
+        if (refused === "DeviceNotRegistered") dead.push(device.id);
+        // Says why a phone stays silent, without the token.
+        else console.warn(`[push] refused for ${device.platform}: ${refused}`);
       });
     } catch {
       // Network blip — leave tokens alone.
     }
   }
-  return { sent, dead };
+  return { sent, dead, tickets: accepted, refused };
 }
 
 /** Deliver `payload` to every live phone of `userIds`, holding no transaction while sending. */
 export async function sendPush(tenantId: string, userIds: string[], payload: PushPayload): Promise<PushResult> {
   const devices = await withTenant(tenantId, (tx) => devicesForUsers(tx, tenantId, Array.from(new Set(userIds))));
   if (!devices.length) return { targeted: 0, sent: 0, disabled: 0 };
-  const { sent, dead } = await postToExpo(devices, payload);
+  const { sent, dead, tickets } = await postToExpo(devices, payload);
+  readReceiptsLater(tenantId, tickets);
   if (dead.length) await withTenant(tenantId, (tx) => disableDevices(tx, tenantId, dead));
   return { targeted: devices.length, sent, disabled: dead.length };
 }
@@ -147,7 +213,29 @@ export async function sendPush(tenantId: string, userIds: string[], payload: Pus
 export async function sendPushToUsers(tx: Tx, tenantId: string, userIds: string[], payload: PushPayload): Promise<PushResult> {
   const devices = await devicesForUsers(tx, tenantId, Array.from(new Set(userIds)));
   if (!devices.length) return { targeted: 0, sent: 0, disabled: 0 };
-  const { sent, dead } = await postToExpo(devices, payload);
+  const { sent, dead, tickets } = await postToExpo(devices, payload);
+  readReceiptsLater(tenantId, tickets);
   await disableDevices(tx, tenantId, dead);
   return { targeted: devices.length, sent, disabled: dead.length };
+}
+
+/** `delivered`: Apple / Google took it. `accepted`: no answer from them yet. Else why it was refused. */
+export type TestPush = { result: "delivered" | "accepted" | "refused" | "not_registered" | "unreachable"; reason?: string };
+
+/** One alert to one phone of this person, and what became of it: the app's "Send a test alert". */
+export async function testPush(tenantId: string, userId: string, expoPushToken: string, looksMs = [1_500, 2_000, 2_500, 3_000]): Promise<TestPush> {
+  const device = (await withTenant(tenantId, (tx) => devicesForUsers(tx, tenantId, [userId]))).find((d) => d.expo_push_token === expoPushToken);
+  if (!device) return { result: "not_registered" };
+  const { tickets, dead, refused } = await postToExpo([device], { title: "Test alert", body: "Phone alerts are working.", data: { test: true } });
+  if (dead.length) await withTenant(tenantId, (tx) => disableDevices(tx, tenantId, dead));
+  if (!tickets.length) return refused ? { result: "refused", reason: refused } : { result: "unreachable" };
+  for (const ms of looksMs) {
+    await new Promise((done) => setTimeout(done, ms));
+    const r = (await receiptsFor([tickets[0].id]))?.[tickets[0].id];
+    if (!r) continue;
+    if (r.status !== "error") return { result: "delivered" };
+    console.warn(`[push] test not delivered to ${device.platform}: ${reasonOf(r)}`);
+    return { result: "refused", reason: reasonOf(r) };
+  }
+  return { result: "accepted" };
 }

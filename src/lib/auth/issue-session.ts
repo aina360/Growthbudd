@@ -74,8 +74,12 @@ async function recordSession(sid: string, user: SessionUserInput): Promise<void>
  * different transport. Keeping both paths on this one signer means the session
  * shape never drifts between web and mobile.
  */
-export async function issueSessionToken(user: SessionUserInput): Promise<string> {
-  const sid = crypto.randomUUID();
+export async function issueSessionToken(
+  user: SessionUserInput,
+  /** Set by the app's fingerprint / Face ID sign-in only (device-key.ts). */
+  by?: { sid: string; authTime: number },
+): Promise<string> {
+  const sid = by?.sid ?? crypto.randomUUID();
   const token = await signSession({
     userId: user.userId,
     tenantId: user.tenantId,
@@ -85,7 +89,7 @@ export async function issueSessionToken(user: SessionUserInput): Promise<string>
     name: user.name,
     permissions: user.permissions ?? [],
     sid,
-    authTime: Math.floor(Date.now() / 1000),
+    authTime: by?.authTime ?? Math.floor(Date.now() / 1000),
   });
   await recordSession(sid, user);
   return token;
