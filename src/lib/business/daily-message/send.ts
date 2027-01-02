@@ -1,4 +1,4 @@
-/** Builds and posts a firm's daily messages (core.ts has the words and the rules). */
+/** Builds and posts a firm's daily messages (core.ts and meetings.ts have the words and the rules). */
 import { sql } from "drizzle-orm";
 import { withSystem, withTenant } from "@/db/client";
 import { loadTenantLicense } from "@/lib/auth/license";
@@ -6,7 +6,8 @@ import { getDayMfBusiness } from "@/lib/metrics/entries";
 import { aliveClient } from "@/lib/metrics/scope";
 import { indiaDay } from "@/lib/tasks/daily-report/core";
 import { safeWorkflowHttp } from "@/lib/workflow/safe-http";
-import { birthdayBody, birthdayText, DAILY_KINDS, DAILY_MESSAGES, dayBusiness, isDue, messageText, webhookBody, type Birthday, type DailyKind, type DayBusiness } from "./core";
+import { birthdayBody, birthdayText, DAILY_KINDS, DAILY_MESSAGES, dayBusiness, isDue, messageText, webhookBody, type DailyKind, type DayBusiness, type Named } from "./core";
+import { meetingsBody, meetingsText, type DayMeetings } from "./meetings";
 import { loadDailyMessage, saveDailyMessage } from "./store";
 
 export async function dailyMessageOn(tenantId: string, kind: DailyKind): Promise<boolean> {
@@ -19,7 +20,7 @@ export function buildDay(tenantId: string, day: string): Promise<DayBusiness> {
 }
 
 /** Every live client whose birthday it is, a dormant one too: the firm's old list had them. */
-export function buildBirthdays(tenantId: string, day: string): Promise<Birthday[]> {
+export function buildBirthdays(tenantId: string, day: string): Promise<Named[]> {
   return withTenant(tenantId, async (tx) => {
     const r = await tx.execute(sql`
       SELECT i.name, u.name AS rm FROM investors i
@@ -28,7 +29,45 @@ export function buildBirthdays(tenantId: string, day: string): Promise<Birthday[
          AND i.dob IS NOT NULL AND to_char(i.dob, 'MM-DD') = ${day.slice(5)}
        ORDER BY upper(i.name), i.id
     `);
-    return (r.rows as Birthday[]).map((x) => ({ name: x.name.trim(), rm: x.rm }));
+    return (r.rows as Named[]).map((x) => ({ name: x.name.trim(), rm: x.rm }));
+  });
+}
+
+/** Today's completed meetings and tomorrow's, and the RMs with clients who have none tomorrow (an attendee has one). */
+export function buildMeetings(tenantId: string, day: string): Promise<DayMeetings> {
+  return withTenant(tenantId, async (tx) => {
+    const start = sql`(${day}::date)::timestamp AT TIME ZONE 'Asia/Kolkata'`;
+    const r = await tx.execute(sql`
+      SELECT m.status = 'completed' AND m.meeting_date < ${start} + interval '1 day' AS done,
+             COALESCE(NULLIF(trim(m.subject), ''), initcap(replace(m.meeting_type, '_', ' ')))
+               || COALESCE(' with ' || COALESCE(i.name, l.name, m.with_name), '') AS name,
+             u.name AS rm
+        FROM review_meetings m
+        LEFT JOIN investors i ON i.id = m.investor_id AND i.tenant_id = m.tenant_id
+        LEFT JOIN leads l ON l.id = m.lead_id AND l.tenant_id = m.tenant_id
+        LEFT JOIN users u ON u.id = m.rm_id AND u.tenant_id = m.tenant_id
+       WHERE m.tenant_id = ${tenantId}::uuid
+         AND m.meeting_date >= ${start} AND m.meeting_date < ${start} + interval '2 days'
+         AND CASE WHEN m.meeting_date < ${start} + interval '1 day' THEN m.status = 'completed'
+                  ELSE m.status IN ('scheduled', 'confirmed', 'in_progress', 'rescheduled') END
+       ORDER BY m.meeting_date, m.id
+    `);
+    const free = await tx.execute(sql`
+      SELECT u.name FROM users u
+       WHERE u.tenant_id = ${tenantId}::uuid AND u.status = 'active' AND 'rm' = ANY(u.roles) AND NOT 'owner' = ANY(u.roles)
+         AND EXISTS (SELECT 1 FROM investors c WHERE c.tenant_id = u.tenant_id AND c.rm_id = u.id AND ${aliveClient("c")})
+         AND NOT EXISTS (
+           SELECT 1 FROM review_meetings m
+            WHERE m.tenant_id = u.tenant_id
+              AND m.meeting_date >= ${start} + interval '1 day' AND m.meeting_date < ${start} + interval '2 days'
+              AND m.status IN ('scheduled', 'confirmed', 'in_progress', 'rescheduled')
+              AND (m.rm_id = u.id
+                   OR COALESCE(m.attendees, '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('kind', 'user', 'refId', u.id::text))))
+       ORDER BY upper(u.name), u.id
+    `);
+    const rows = r.rows as Array<Named & { done: boolean }>;
+    const pick = (done: boolean) => rows.filter((x) => x.done === done).map(({ name, rm }) => ({ name, rm }));
+    return { day, done: pick(true), planned: pick(false), free: (free.rows as Array<{ name: string }>).map((x) => x.name) };
   });
 }
 
@@ -37,6 +76,10 @@ export async function buildMessage(tenantId: string, kind: DailyKind, day: strin
   if (kind === "birthday") {
     const list = await buildBirthdays(tenantId, day);
     return { text: birthdayText(list), body: (url) => birthdayBody(url, day, list) };
+  }
+  if (kind === "meetings") {
+    const m = await buildMeetings(tenantId, day);
+    return { text: meetingsText(m), body: (url) => meetingsBody(url, m) };
   }
   const b = await buildDay(tenantId, day);
   return { text: messageText(b), body: (url) => webhookBody(url, b) };
@@ -94,7 +137,7 @@ export async function sendDueMessage(tenantId: string, kind: DailyKind, now: Dat
 export async function dailyMessagesSetUp(): Promise<Array<{ tenantId: string; kind: DailyKind }>> {
   const r = await withSystem((tx) => tx.execute(sql`
     SELECT tenant_id::text AS id, provider FROM tenant_integrations
-     WHERE provider IN ('daily_business_message', 'daily_birthday_message') AND user_id IS NULL AND is_active
+     WHERE provider IN (${sql.join(DAILY_KINDS.map((k) => sql`${DAILY_MESSAGES[k].provider}`), sql`, `)}) AND user_id IS NULL AND is_active
   `));
   return (r.rows as Array<{ id: string; provider: string }>).flatMap((x) => {
     const kind = DAILY_KINDS.find((k) => DAILY_MESSAGES[k].provider === x.provider);

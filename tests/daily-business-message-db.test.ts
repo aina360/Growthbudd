@@ -40,7 +40,7 @@ describe.skipIf(!TEST_DB)("Daily business message — database", () => {
     for (const t of [on, off]) {
       await q(sql`INSERT INTO tenants (id, legal_name, display_name, arn) VALUES (${t}::uuid, 'Dm', 'Dm', ${"ARN-DM-" + t.slice(0, 6)})`);
       await q(sql`INSERT INTO subscriptions (tenant_id, package_id, package_key, status, feature_flags_override)
-                  VALUES (${t}::uuid, ${pkg}::uuid, 'dm', 'active', ${JSON.stringify(t === on ? { dailyBusinessMessage: true, dailyBirthdayMessage: true } : {})}::jsonb)`);
+                  VALUES (${t}::uuid, ${pkg}::uuid, 'dm', 'active', ${JSON.stringify(t === on ? { dailyBusinessMessage: true, dailyBirthdayMessage: true, dailyMeetingsMessage: true } : {})}::jsonb)`);
     }
     for (const [id, name, roles] of [[a, "Asha", "rm"], [b, "Bina", "rm"], [idle, "No clients", "rm"], [staff, "Staff", "back_office"]] as const)
       await q(sql`INSERT INTO users (id, tenant_id, email, name, roles, status) VALUES (${id}::uuid, ${on}::uuid, ${`${id}@firm.in`}, ${name}, ARRAY[${roles}]::text[], 'active')`);
@@ -124,6 +124,35 @@ describe.skipIf(!TEST_DB)("Daily business message — database", () => {
     expect(http.calls).toHaveLength(1);
     expect(http.calls[0]).toMatchObject({ url: "https://n8n.firm.in/b", body: { groups: [{ rm: "Asha", names: ["zoya"] }, { rm: "No RM", names: ["Arun"] }], count: 2 } });
     expect(await send.buildBirthdays(on, "2026-06-15")).toEqual([]);
+  });
+
+  it("posts today's completed and tomorrow's meetings, and the RMs with none tomorrow", async () => {
+    const meet = (when: string, status: string, rm: string | null, more: { subject?: string; client?: string; who?: string; with?: string; tenant?: string } = {}) =>
+      q(sql`INSERT INTO review_meetings (id, tenant_id, investor_id, with_name, rm_id, meeting_type, meeting_mode, subject, meeting_date, status, attendees)
+            VALUES (${randomUUID()}::uuid, ${more.tenant ?? on}::uuid, ${more.client ?? null}::uuid, ${more.client ? null : more.with ?? "Guest"}, ${rm}::uuid, 'portfolio_review', 'office',
+                    ${more.subject ?? null}, ${when}::timestamptz, ${status}, ${JSON.stringify(more.who ? [{ name: "x", kind: "user", refId: more.who }] : [])}::jsonb)`);
+    await meet(`${DAY}T00:05:00+05:30`, "completed", a, { subject: "Tax plan", client: ca });
+    await meet(`${DAY}T23:55:00+05:30`, "scheduled", a);                    // today, not completed
+    await meet("2026-12-29T23:55:00+05:30", "completed", a);                // yesterday
+    await meet("2026-12-31T23:30:00+05:30", "scheduled", a, { with: "Late" });
+    await meet("2026-12-31T00:05:00+05:30", "confirmed", a, { with: "Early" });
+    await meet("2026-12-31T11:00:00+05:30", "cancelled", b);
+    await meet("2027-01-01T00:05:00+05:30", "scheduled", b);                // the day after
+    await meet("2026-12-31T11:00:00+05:30", "scheduled", null, { tenant: off });
+    expect(await send.buildMeetings(on, DAY)).toEqual({
+      day: DAY,
+      done: [{ name: "Tax plan with C", rm: "Asha" }],
+      planned: [{ name: "Portfolio Review with Early", rm: "Asha" }, { name: "Portfolio Review with Late", rm: "Asha" }],
+      free: ["Bina"],
+    });
+    await meet("2026-12-31T12:00:00+05:30", "scheduled", null, { who: b });  // Bina attends
+    expect((await send.buildMeetings(on, DAY)).free).toEqual([]);
+    await db.withTenant(on, (tx) => store.saveDailyMessage(tx, on, "meetings", { url: "https://n8n.firm.in/m", sendAt: "21:00" }));
+    expect((await send.dailyMessagesSetUp()).filter((x) => x.tenantId === on).map((x) => x.kind)).toContain("meetings");
+    expect(await send.sendDueMessage(on, "meetings", at("20:59"))).toBe("not_due");
+    expect(await send.sendDueMessage(on, "meetings", at("21:01"))).toBe("sent");
+    expect(http.calls).toHaveLength(1);
+    expect(http.calls[0].body.text).toContain("Today Completed: 1 | Tomorrow Planned: 3 | Zero Planned: 0");
   });
 
   it("0441 takes hashes out of old audit rows and touches nothing else", async () => {

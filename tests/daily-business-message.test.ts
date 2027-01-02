@@ -1,4 +1,5 @@
 /** The evening MF summary to Teams: its words, its shape and when it goes (flag dailyBusinessMessage). */
+import { meetingsBody, meetingsText } from "@/lib/business/daily-message/meetings";
 import { describe, expect, it } from "vitest";
 import { birthdayBody, birthdayText, dayBusiness, isDue, isTeamsWebhook, isWebhookUrl, messageHtml, messageText, webhookBody, type BusinessRow } from "@/lib/business/daily-message/core";
 
@@ -50,6 +51,26 @@ describe("daily business message", () => {
     expect(birthdayBody(n8n, "2027-01-02", [])).toMatchObject({ html: "No birthdays today.", text: "No birthdays today.", count: 0 });
     const card = birthdayBody("https://x.logic.azure.com/a", "2027-01-02", [{ name: "A_b", rm: "R*" }]) as any;
     expect(card.attachments[0].content.body.map((l: any) => l.text)).toEqual(["🎉 Today's Birthday List 🎉", "R\\*", "1\\. A\\_b"]);
+  });
+
+  it("writes the meetings the way the firm's flow did", () => {
+    const m = { day: "2027-01-02", done: [], planned: [{ name: "Review with <A>", rm: "Nisha" }, { name: "Call", rm: null }], free: ["Tarun"] };
+    expect(meetingsText(m)).toBe([
+      "📌 Summary: Today Completed: 0 | Tomorrow Planned: 2 | Zero Planned: 1", "",
+      "✅ Today's Completed Meetings", "No meetings marked Completed for today.", "",
+      "🗓️ Tomorrow's Meetings", "👤 Nisha", "1. Review with <A>", "No RM", "1. Call", "",
+      "🔴 Zero planned meetings:", "1. Tarun",
+    ].join("\n"));
+    expect(meetingsBody("https://n8n.firm.in/webhook/x", m).html).toBe([
+      "<b>📌 Summary</b>: Today Completed: <b>0</b> | Tomorrow Planned: <b>2</b> | Zero Planned: <b>1</b>", "",
+      "<b>✅ Today's Completed Meetings</b>", "No meetings marked Completed for today.", "",
+      "<b>🗓️ Tomorrow's Meetings</b>", "<b>👤 Nisha</b>", "1. Review with &lt;A&gt;", "<b>No RM</b>", "1. Call", "",
+      "<b>🔴 Zero planned meetings:</b>", "1. Tarun",
+    ].join("<br>"));
+    const card = meetingsBody("https://x.logic.azure.com/a", { ...m, free: [] }) as any;
+    const lines = card.attachments[0].content.body.map((l: any) => l.text);
+    expect(lines).toContain("1\\. Call");
+    expect(lines.join()).not.toContain("Zero planned meetings");
   });
 
   it("takes only a plain https address", () => {

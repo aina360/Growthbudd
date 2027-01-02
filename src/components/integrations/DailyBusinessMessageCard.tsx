@@ -1,8 +1,8 @@
 "use client";
 
-/** Settings → Integrations → a daily message to Microsoft Teams: MF business (flag `dailyBusinessMessage`) or birthdays (`dailyBirthdayMessage`). */
+/** Settings → Integrations → a daily message to Microsoft Teams: MF business (flag `dailyBusinessMessage`), birthdays (`dailyBirthdayMessage`) or meetings (`dailyMeetingsMessage`). */
 import { useCallback, useEffect, useState } from "react";
-import { Cake, MessageSquareText } from "lucide-react";
+import { Cake, CalendarDays, MessageSquareText } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { confirmDialog } from "@/components/ui/ConfirmProvider";
@@ -17,6 +17,7 @@ const TITLE = "Daily message";
 const CARDS = {
   business: { api: "/api/integrations/daily-business-message", title: "Daily MF summary to Teams", icon: MessageSquareText, sendAt: "18:30" },
   birthday: { api: "/api/integrations/daily-business-message?kind=birthday", title: "Daily birthday list to Teams", icon: Cake, sendAt: "09:00" },
+  meetings: { api: "/api/integrations/daily-business-message?kind=meetings", title: "Tomorrow's meetings to Teams", icon: CalendarDays, sendAt: "21:00" },
 };
 
 export function DailyBusinessMessageCard({ kind = "business" }: { kind?: keyof typeof CARDS }) {

@@ -1,6 +1,7 @@
 /**
  * The daily messages to Microsoft Teams (Settings → Integrations). Owner only.
- * `?kind=birthday` is the morning birthday list; without it, the evening MF business.
+ * `?kind=birthday` is the morning birthday list, `?kind=meetings` the evening meetings;
+ * without it, the evening MF business.
  *
  *   GET   is it set up, when it goes, and today's message as it would read now
  *   POST  { action: "save", url?, sendAt } | { action: "send" } | { action: "remove" }
@@ -13,7 +14,7 @@ import { withTenant } from "@/db/client";
 import { handleApiError } from "@/lib/api/error-handler";
 import { clientMetaFromHeaders, recordAudit } from "@/lib/audit";
 import { requireSession } from "@/lib/auth/session";
-import { DAILY_MESSAGES, indiaClock, isClock, isTeamsWebhook, isWebhookUrl, type DailyKind } from "@/lib/business/daily-message/core";
+import { DAILY_KINDS, DAILY_MESSAGES, indiaClock, isClock, isTeamsWebhook, isWebhookUrl, type DailyKind } from "@/lib/business/daily-message/core";
 import { buildMessage, dailyMessageOn, postMessage } from "@/lib/business/daily-message/send";
 import { loadDailyMessage, removeDailyMessage, saveDailyMessage } from "@/lib/business/daily-message/store";
 import { indiaDay } from "@/lib/tasks/daily-report/core";
@@ -31,7 +32,7 @@ const Body = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove") }),
 ]);
 
-const kindOf = (req: NextRequest): DailyKind => (req.nextUrl.searchParams.get("kind") === "birthday" ? "birthday" : "business");
+const kindOf = (req: NextRequest): DailyKind => DAILY_KINDS.find((k) => k === req.nextUrl.searchParams.get("kind")) ?? "business";
 
 export async function GET(req: NextRequest) {
   try {

@@ -2409,9 +2409,12 @@ n8n + Zoho message). Code: `lib/business/daily-message/`, worker
   is the second message of the same code: every function takes a `kind`
   (`DAILY_MESSAGES` in core.ts), each with its own flag, saved address and
   time. Under each RM's name, every live client (`aliveClient`, so a dormant one too,
-  unlike the header cake); a day with none says "No birthdays today.". A third
-  message = a row in `DAILY_MESSAGES`, a branch in `buildMessage`, its provider
-  in `dailyMessagesSetUp` and a card.
+  unlike the header cake); a day with none says "No birthdays today.". Another
+  message = a row in `DAILY_MESSAGES`, a branch in `buildMessage` and a card.
+- **The meetings** (flag `dailyMeetingsMessage`, We Care, migration 0496, words
+  in `meetings.ts`), at 21:00: meetings completed today, those still to happen
+  tomorrow, each under its RM, and the active RMs with live clients who have
+  none tomorrow. A meeting somebody only attends counts as theirs there.
 
 ### Secrets never reach the audit log
 

@@ -4,7 +4,8 @@
  * their n8n flow made from Zoho CRM). Pure: the words, the time and the shape
  * sent are decided here; tested in tests/daily-business-message.test.ts.
  *
- * The morning birthday list (2027-01-01) goes the same way: its own address, time and switch.
+ * The morning birthday list (2027-01-01) and the evening meetings (meetings.ts, 2027-01-02)
+ * go the same way: each its own address, time and switch.
  */
 
 import { indiaDay } from "@/lib/tasks/daily-report/core";
@@ -13,6 +14,7 @@ import { indiaDay } from "@/lib/tasks/daily-report/core";
 export const DAILY_MESSAGES = {
   business: { flag: "dailyBusinessMessage", provider: "daily_business_message", sendAt: "18:30" },
   birthday: { flag: "dailyBirthdayMessage", provider: "daily_birthday_message", sendAt: "09:00" },
+  meetings: { flag: "dailyMeetingsMessage", provider: "daily_meetings_message", sendAt: "21:00" },
 } as const;
 export type DailyKind = keyof typeof DAILY_MESSAGES;
 export const DAILY_KINDS = Object.keys(DAILY_MESSAGES) as DailyKind[];
@@ -52,7 +54,7 @@ export function messageText(b: DayBusiness): string {
   ].join("\n");
 }
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export function messageHtml(b: DayBusiness): string {
   return [
@@ -81,11 +83,11 @@ export function isWebhookUrl(url: string): boolean {
 }
 
 // A name must not turn into formatting in a card's text.
-const plain = (s: string) => s.replace(/([\\*_[\]~`#])/g, "\\$1");
+export const plain = (s: string) => s.replace(/([\\*_[\]~`#])/g, "\\$1");
 
-const line = (text: string, more: Record<string, unknown> = {}) => ({ type: "TextBlock", text, wrap: true, spacing: "None", ...more });
+export const line = (text: string, more: Record<string, unknown> = {}) => ({ type: "TextBlock", text, wrap: true, spacing: "None", ...more });
 
-function teamsCard(body: unknown[]): Record<string, unknown> {
+export function teamsCard(body: unknown[]): Record<string, unknown> {
   return {
     type: "message",
     attachments: [{
@@ -118,15 +120,15 @@ export function webhookBody(url: string, b: DayBusiness): Record<string, unknown
 
 // ── The birthday list: every client, under their RM's name (We Care, 2027-01-02) ──
 
-export type Birthday = { name: string; rm: string | null };
+export type Named = { name: string; rm: string | null };
 
 const BIRTHDAY_TITLE = "🎉 Today's Birthday List 🎉";
 const NO_BIRTHDAYS = "No birthdays today.";
-const NO_RM = "No RM";
+export const NO_RM = "No RM";
 const numbered = (names: string[]) => names.map((n, i) => `${i + 1}. ${n}`);
 
-/** One group per RM by name, clients without one last. */
-export function birthdaysByRm(list: Birthday[]): Array<{ rm: string; names: string[] }> {
+/** One group per RM by name, what has no RM last. */
+export function byRm(list: Named[]): Array<{ rm: string; names: string[] }> {
   const groups = new Map<string, string[]>();
   for (const b of list) {
     const rm = b.rm?.trim() || NO_RM;
@@ -136,13 +138,13 @@ export function birthdaysByRm(list: Birthday[]): Array<{ rm: string; names: stri
     .sort((a, b) => Number(a.rm === NO_RM) - Number(b.rm === NO_RM) || a.rm.localeCompare(b.rm));
 }
 
-export function birthdayText(list: Birthday[]): string {
+export function birthdayText(list: Named[]): string {
   if (!list.length) return NO_BIRTHDAYS;
-  return [BIRTHDAY_TITLE, ...birthdaysByRm(list).flatMap((g) => ["", g.rm, ...numbered(g.names)])].join("\n");
+  return [BIRTHDAY_TITLE, ...byRm(list).flatMap((g) => ["", g.rm, ...numbered(g.names)])].join("\n");
 }
 
-export function birthdayBody(url: string, day: string, list: Birthday[]): Record<string, unknown> {
-  const groups = birthdaysByRm(list);
+export function birthdayBody(url: string, day: string, list: Named[]): Record<string, unknown> {
+  const groups = byRm(list);
   if (!isTeamsWebhook(url)) {
     const html = list.length
       ? ["🎉 <b>Today's Birthday List</b> 🎉", ...groups.flatMap((g) => ["", `<b>${esc(g.rm)}</b>`, ...numbered(g.names).map(esc)])].join("<br>")
