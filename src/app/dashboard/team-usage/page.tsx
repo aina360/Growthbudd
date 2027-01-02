@@ -61,7 +61,7 @@ export default async function TeamUsagePage({ searchParams }: { searchParams: Pr
         <Stat label="Team members" value={t.people} />
         <Stat label="Used the CRM today" value={t.usedToday} hint={t.people ? `of ${t.people}` : undefined} />
         <Stat label="Not in for 7+ days" value={t.idle7} tone={t.idle7 > 0 ? "bad" : "neutral"} />
-        <Stat label="Overdue tasks" value={t.overdue} tone={t.overdue > 0 ? "bad" : "neutral"} href="/dashboard/tasks?tab=overdue" />
+        <Stat label="Overdue tasks" value={t.overdue} tone={t.overdue > 0 ? "bad" : "neutral"} href="/dashboard/tasks?view=all&tab=overdue" />
         <Stat
           label="Client records incomplete"
           value={t.incomplete}

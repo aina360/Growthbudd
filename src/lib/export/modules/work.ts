@@ -15,6 +15,7 @@ import { meetingScopeSql } from "@/lib/review-meetings/scope";
 import { activityScopeSql } from "@/lib/activities/scope";
 import { notFeedbackSql, serviceRequestScopeSql, srClientVisibleSql } from "@/lib/service-requests/access";
 import { hasStepValue, taskStatusMatchSql } from "@/lib/tasks/status-filter";
+import { TASKS_DEFAULT_MINE_FLAG, tasksView } from "@/lib/tasks/default-view";
 import { taskClientVisibleSql, taskLeadVisibleSql, taskScopeSql } from "@/lib/tasks/scope";
 import { taskSearchSql } from "@/lib/tasks/search";
 import { dateRangeCond, timeRangeCond } from "@/lib/filters/date-range";
@@ -92,12 +93,9 @@ export const tasksExport: ExportModule = {
     const scope = await taskScopeSql(tx, session, "tasks");
     conds.push(canViewAll ? scope : sql`(${scope} OR tasks.meta->'infoRequest'->>'askedToId' = ${session.userId})`);
 
-    // Same default as the list page: tasksDefaultMine opens on "to me"
-    // (view=all is everyone's).
+    // Whose tasks: the list page's own rule.
     const firmFlags = (await loadTenantLicense(session.tenantId)).featureFlags ?? {};
-    const rawView = sp.view === "assigned_to_me" ? "to_me"
-      : sp.view === "all" ? ""
-      : sp.view ?? (firmFlags.tasksDefaultMine === true ? "to_me" : "");
+    const rawView = tasksView(sp, firmFlags[TASKS_DEFAULT_MINE_FLAG] === true);
     const isKanban = rawView === "kanban" || sp.layout === "kanban";
     const view = rawView === "kanban" ? "" : rawView;
     if (view === "to_me") conds.push(sql`(${worksOnSql(session.userId)} OR ${stepToMeSql(firmFlags[OWN_STEP_FLAG] === true, sql`tasks.meta`, sql`tasks.status`, session.userId)})`);

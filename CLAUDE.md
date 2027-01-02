@@ -2056,6 +2056,13 @@ We Care, 2026-12-31. Firm switches `taskListStatus` and `taskSheetView` (on for 
   bulk write: each row is the task's own PATCH, with `expected` compared under the row lock (409 `conflict`).
 - Columns, cells and the body are `lib/sheet/tasks.ts`. A date-only due shows no time and stays date-only.
 
+## Tasks — opening on "Assigned to me" (two firms)
+
+Firm switch `tasksDefaultMine` (Investment Options, 0317; We Care, 2027-01-02, migration 0495). Whose tasks the list shows is one rule,
+`tasksView` in `lib/tasks/default-view.ts`, for the page, its export and saved-filter counts: with no `view`, the viewer's own, unless the
+address is about somebody else's work (assignee, assigned_by, branch, approval, …). **A link that counts everyone's tasks must send
+`view=all`**, or it opens on the viewer's own in these firms.
+
 ## Tasks — one status, outside and inside (one firm only)
 
 We Care, 2027-01-01, the firm's rule. Firm switch `taskRowStatusSync` (ARN-249212, migration 0493; needs `taskFinancialWorkStatus`

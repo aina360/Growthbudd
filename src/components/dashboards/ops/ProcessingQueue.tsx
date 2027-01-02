@@ -85,7 +85,7 @@ export function ProcessingQueue({
             className={buttonClass("secondary", "sm")} ariaLabel="Export the pending queue as CSV">
             <Download className="size-3.5" aria-hidden /> Export
           </DownloadButton>
-          <Link href="/dashboard/tasks" className="inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline">All tasks ↗</Link>
+          <Link href="/dashboard/tasks?view=all" className="inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline">All tasks ↗</Link>
         </div>
       </div>
 

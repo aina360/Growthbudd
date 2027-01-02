@@ -730,7 +730,7 @@ export async function loadAttention(
     item("ab_reviews_due", "A/B reviews overdue", "attention",
       abReviews.filter((r) => num(r.d) < t.reviewSevereOverdueDays), "/dashboard/investors?sort=review&dir=asc",
       { value: true, age: "max", ageLabel: "worst" }),
-    item("tasks_overdue", "Tasks overdue", "critical", lateTasks, `/dashboard/tasks?due=overdue`,
+    item("tasks_overdue", "Tasks overdue", "critical", lateTasks, `/dashboard/tasks?view=all&due=overdue`,
       { age: "max", ageLabel: "oldest" }),
     item("renewals_past_due", "Insurance renewals past due", "critical", renewalsPastDue, "/dashboard/insurance?due=1",
       { value: true, age: "max", ageLabel: "most overdue" }),
