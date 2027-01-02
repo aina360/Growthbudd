@@ -16,6 +16,7 @@ import { businessEntries, businessEntryLines, eventsOutbox, investors } from "@/
 import { recordAudit } from "@/lib/audit";
 import { EntryInput, type EntryInputT } from "@/lib/business/entry-input";
 import { entryEventSnapshot, insertBusinessEntry, replaceEntryLines } from "@/lib/business/create-entry";
+import { autoBusinessEntryOn } from "@/lib/business/auto-entry";
 import { txnAsksBank } from "@/lib/investors/bank-choice";
 import { istToday } from "@/lib/dashboard/ops/params";
 import { REQUEST_TYPE_BY_KEY, type RequestRow } from "./request-types";
@@ -33,7 +34,7 @@ export const recurringFrequency = (typeLabel: string | undefined, chosen: string
 
 export type BookOutcome =
   | { booked: true; entryId: string }
-  | { booked: false; reason: "not_business" | "no_rows" | "no_client" | "not_allowed" };
+  | { booked: false; reason: "not_business" | "no_rows" | "no_client" | "not_allowed" | "off" };
 
 export async function bookBusinessFromTask(
   tx: Tx,
@@ -45,6 +46,7 @@ export async function bookBusinessFromTask(
   const rows = (t.rows ?? []).filter((r) => r.schemeName?.trim());
   if (!rows.length) return { booked: false, reason: "no_rows" };
   if (!t.investorId) return { booked: false, reason: "no_client" };
+  if (!(await autoBusinessEntryOn(tx, ctx.tenantId))) return { booked: false, reason: "off" };
   if (!canBookBusiness(ctx.roles)) return { booked: false, reason: "not_allowed" };
 
   const [inv] = await tx
@@ -193,6 +195,7 @@ export async function bookBusinessFromLines(
   t: { taskId: string; title: string; lines: RequestLine[] },
 ): Promise<{ entryIds: string[]; reason?: "not_allowed" }> {
   if (!t.lines.some(bookingKeyOf)) return { entryIds: [] };
+  if (!(await autoBusinessEntryOn(tx, ctx.tenantId))) return { entryIds: [] };
   if (!canBookBusiness(ctx.roles)) return { entryIds: [], reason: "not_allowed" };
   const drafts = entryDraftsOf(t, await clientsOf(tx, ctx.tenantId, t.lines), { userId: ctx.userId, today: istToday(new Date()) });
   const entryIds: string[] = [];
@@ -232,6 +235,9 @@ export function lineMark(l: {
  *  - An entry already confirmed, or edited by hand in Business Entries, is never
  *    overwritten, and rows that were left unbooked before are not booked now.
  *
+ * With the firm's automatic entries off (lib/business/auto-entry), the entries the task has
+ * still follow it, and no new one is made — except for `fresh` rows.
+ *
  * `fresh` (flag taskEntryOnStatus): the rows of `after` that were just set to
  * "Business Entry". Where their entry cannot take them, they get one of their own.
  *
@@ -243,6 +249,8 @@ export async function rebookBusinessFromLines(
   t: { taskId: string; title: string; entryIds: string[]; before: TableLine[]; after: TableLine[]; fresh?: TableLine[] },
 ): Promise<{ entryIds: string[]; updated: number; added: number; cancelled: number; left: number; leftKeys: string[] }> {
   const out = { entryIds: [...t.entryIds], updated: 0, added: 0, cancelled: 0, left: 0, leftKeys: [] as string[] };
+  const mayAdd = t.fresh !== undefined || (await autoBusinessEntryOn(tx, ctx.tenantId));
+  if (!mayAdd && !t.entryIds.length) return out;
   const clients = await clientsOf(tx, ctx.tenantId, [...t.before, ...t.after]);
   const by = { userId: ctx.userId, today: istToday(new Date()) };
   const was = entryDraftsOf({ title: t.title, lines: t.before }, clients, by);
@@ -261,7 +269,10 @@ export async function rebookBusinessFromLines(
   for (const k of changed) {
     const next = now.get(k);
     const old = was.get(k);
+    // Off: a client or product the task never had an entry for gets none, and nothing is left to look at.
+    if (!mayAdd && !entries.some((e) => `${e.investorId}|${e.productType}` === k)) continue;
     if (next && !old) {
+      if (!mayAdd) continue;
       const { entryId } = await insertBusinessEntry(tx, ctx, next, { registerSips: false, source: { taskId: t.taskId } });
       out.entryIds.push(entryId);
       out.added++;

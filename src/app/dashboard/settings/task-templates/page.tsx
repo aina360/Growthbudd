@@ -11,6 +11,9 @@ import { sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { requireAny } from "@/lib/auth/rbac";
+import { autoBusinessEntryOn } from "@/lib/business/auto-entry";
+import { ENTRY_ON_STATUS_FLAG } from "@/lib/business/entry-on-status";
+import { loadTenantLicense } from "@/lib/auth/license";
 import {
   TaskTemplatesManager,
   type TaskTemplateRow,
@@ -27,9 +30,12 @@ export default async function TaskTemplatesPage() {
   // (edit-all) or firm admins (user-management cap), not gated behind user mgmt.
   requireAny(session.roles, ["task.view.all", "task.edit.all", "settings.users"], session.permissions);
 
+  // A firm that books only from a row's status has nothing automatic to switch.
+  const onStatus = (await loadTenantLicense(session.tenantId)).featureFlags?.[ENTRY_ON_STATUS_FLAG] === true;
   const auto = await withTenant(session.tenantId, async (tx) => ({
     on: await autoTasksOn(tx, session.tenantId),
     nextReview: await autoNextReviewOn(tx, session.tenantId),
+    ...(onStatus ? {} : { businessEntry: await autoBusinessEntryOn(tx, session.tenantId) }),
   }));
   const templates = await withTenant(
     session.tenantId,

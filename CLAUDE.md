@@ -3481,6 +3481,14 @@ A mutual fund line's Type also offers **COB**: units the client already holds mo
 a lumpsum (the firm's choice) and reads "COB" wherever a line's own label is shown. The RTA matcher marks it
 `not_applicable` (as it does Zoho's "Broker Code Change in Our Code", which the Zoho write-back also sends for a COB).
 
+## Automatic business entries — a firm's own switch
+
+Settings → Task templates → **Automatic business entries** (owner; `tenants.feature_flags.autoBusinessEntry`,
+`lib/business/auto-entry.ts`; absent = on). Off, a Financial task makes no new Business entry (create, clone, edit of
+requests); an entry the task already has still follows it. A row set to "Business Entry" (`taskEntryOnStatus`) is a
+person's choice and still books, so the switch is not shown to those firms. A new path that books from a task goes
+through `lib/tasks/book-business`, which asks.
+
 ## Booked business vs the RTA
 
 Operations does the work the day an RM asks and books it as a **business

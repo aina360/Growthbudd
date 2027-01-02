@@ -1,22 +1,24 @@
 "use client";
 
 /**
- * What the CRM does by itself, one switch each: tasks (lib/tasks/auto.ts) and
- * the next review meeting (lib/review-meetings/auto-next.ts). Owner only;
- * everyone else sees the state.
+ * What the CRM does by itself, one switch each: tasks (lib/tasks/auto.ts), the
+ * next review meeting (lib/review-meetings/auto-next.ts) and a Financial task's
+ * Business entry (lib/business/auto-entry.ts). Owner only; everyone else sees
+ * the state.
  */
 
 import { useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { notify } from "@/components/ui/Toast";
 
-type Key = "on" | "nextReview";
+type Key = "on" | "nextReview" | "businessEntry";
 const ROWS: Array<{ key: Key; label: string; note: string }> = [
   { key: "on", label: "Automatic tasks", note: "Follow-ups and reminders the CRM creates by itself. Tasks your team creates are not affected." },
   { key: "nextReview", label: "Automatic next review meeting", note: "Books the client's next review when one is completed. The review due date is kept either way." },
+  { key: "businessEntry", label: "Automatic business entries", note: "A Financial task adds a draft to Business Entries. Off, your team adds them; entries already made still follow their task." },
 ];
 
-export function AutoTasksSwitch({ initial, canEdit }: { initial: Record<Key, boolean>; canEdit: boolean }) {
+export function AutoTasksSwitch({ initial, canEdit }: { initial: Partial<Record<Key, boolean>>; canEdit: boolean }) {
   const [state, setState] = useState(initial);
   const [saving, setSaving] = useState(false);
 
@@ -42,7 +44,7 @@ export function AutoTasksSwitch({ initial, canEdit }: { initial: Record<Key, boo
 
   return (
     <Card className="space-y-3 p-4">
-      {ROWS.map((r) => (
+      {ROWS.filter((r) => state[r.key] !== undefined).map((r) => (
         <label key={r.key} className="flex items-start gap-3">
           <input
             type="checkbox"
