@@ -4,11 +4,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { withTenant } from "@/db/client";
 import { requireSession } from "@/lib/auth/session";
 import { userSessions } from "@/db/schema";
 import { clearDeviceSessionCache } from "@/lib/auth/revocation";
+import { keyRowOf } from "@/lib/auth/device-key";
 import { handleApiError } from "@/lib/api/error-handler";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,12 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
         .update(userSessions)
         .set({ revokedAt: new Date(), updatedAt: new Date() } as any)
         .where(and(eq(userSessions.id, id), eq(userSessions.userId, session.userId)));
+      // A phone that signs in by fingerprint / Face ID: its session and its key end together.
+      const key = keyRowOf(row.sessionId);
+      await tx.execute(sql`
+        UPDATE user_sessions SET revoked_at = now(), updated_at = now()
+         WHERE user_id = ${session.userId}::uuid AND revoked_at IS NULL
+           AND (id::text = ${key} OR session_id LIKE ${`${key ?? id}:%`})`);
       return row.sessionId;
     });
     if (!sid) return NextResponse.json({ error: "device not found" }, { status: 404 });

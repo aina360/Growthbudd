@@ -1,6 +1,7 @@
 /**
  * Against the database: each "My day" tile in the app counts exactly the rows
- * its list opens (?my_day=<tile>:<date>), for the India day, the viewer's own.
+ * its list opens (?my_day=<tile>:<date>), for the India day: the viewer's own, and
+ * for meetings the ones their Meetings list shows.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -35,7 +36,7 @@ describe.skipIf(!TEST_DB)("My day tiles and their lists", () => {
     const r = await (await GET(new NextRequest(`http://localhost/api/mobile/day-summary?date=${date}`))).json();
     return {
       tasks_completed: r.tasks.completed, tasks_pending: r.tasks.pending, tasks_overdue: r.tasks.overdue,
-      meetings_scheduled: r.meetings.scheduled, meetings_completed: r.meetings.completed, meetings_due: r.meetings.due,
+      meetings_scheduled: r.meetings.scheduled, meetings_completed: r.meetings.completed, meetings_due: r.meetings.due, meetings_overdue: r.meetings.overdue,
       leads_new: r.leads.new, leads_followups: r.leads.followups, calls_logged: r.calls.logged,
     } as Record<string, number | null>;
   };
@@ -86,11 +87,15 @@ describe.skipIf(!TEST_DB)("My day tiles and their lists", () => {
     const meeting = (subject: string, who: string, status: string, when: string, attendees: unknown[] = []) => q(sql`
       INSERT INTO review_meetings (id, tenant_id, with_name, subject, rm_id, meeting_type, meeting_mode, meeting_date, status, attendees)
       VALUES (gen_random_uuid(), ${tenant}::uuid, 'Someone', ${subject}, ${who}::uuid, 'discovery_call', 'phone', ${when}::timestamptz, ${status}, ${JSON.stringify(attendees)}::jsonb)`);
-    await meeting("Mine", me, "scheduled", at("01:00"));
-    await meeting("Attending", other, "scheduled", at("15:00"), [{ kind: "user", refId: me, name: "Me" }]);
+    await meeting("Mine", me, "scheduled", at("23:59"));
+    await meeting("Attending", other, "confirmed", at("23:59"), [{ kind: "user", refId: me, name: "Me" }]);
+    await meeting("Missed this morning", me, "scheduled", at("00:00"));
+    await meeting("Missed last week", me, "in_progress", at("11:00", -7));
+    await meeting("Colleague missed", other, "scheduled", at("11:00", -1));
+    await meeting("Did not come", me, "no_show", at("00:00"));
     await meeting("Held", me, "completed", at("09:00"));
     await meeting("Cancelled", me, "cancelled", at("09:00"));
-    await meeting("Not mine", other, "scheduled", at("15:00"));
+    await meeting("Not mine", other, "scheduled", at("23:59"));
     await meeting("Next day", me, "scheduled", at("15:00", 1));
     const activity = (subject: string, who: string, kind: string, when: string) => q(sql`
       INSERT INTO activities (id, tenant_id, subject_type, subject_id, subject_name, kind, subject, occurred_at, owner_user_id)
@@ -109,18 +114,33 @@ describe.skipIf(!TEST_DB)("My day tiles and their lists", () => {
   it("opens exactly what it counted, whether the person sees the firm or only their own", async () => {
     const want: Record<string, string[]> = {
       tasks_completed: ["Done today"], tasks_pending: ["Blocked today", "Due today"], tasks_overdue: ["Overdue"],
-      meetings_scheduled: ["Attending", "Held", "Mine"], meetings_completed: ["Held"], meetings_due: ["Attending", "Mine"],
+      meetings_scheduled: ["Attending", "Did not come", "Held", "Mine", "Missed this morning"], meetings_completed: ["Held"], meetings_due: ["Attending", "Mine"],
+      meetings_overdue: ["Missed last week", "Missed this morning"],
       leads_new: ["New today"], leads_followups: ["Early today", "Late today"], calls_logged: ["My call"],
     };
+    // The owner's Meetings list is the firm's.
+    const firm: Record<string, string[]> = { meetings_scheduled: ["Not mine"], meetings_due: ["Not mine"], meetings_overdue: ["Colleague missed"] };
     for (const role of ["owner", "rm"]) {
       state.session = { userId: me, tenantId: tenant, branchId: null, roles: [role], permissions: null, mobile: true };
       const counts = await summary();
       for (const tile of DAY_TILES) {
-        expect([role, tile, await list(tile)]).toEqual([role, tile, want[tile]]);
-        expect([role, tile, counts[tile]]).toEqual([role, tile, want[tile].length]);
+        const rows = [...want[tile], ...(role === "owner" ? firm[tile] ?? [] : [])].sort();
+        expect([role, tile, await list(tile)]).toEqual([role, tile, rows]);
+        expect([role, tile, counts[tile]]).toEqual([role, tile, rows.length]);
       }
     }
   }, 90_000);
+
+  it("says what yesterday left open, and the overdue figure is the Meetings list's own", async () => {
+    for (const [role, left, late] of [["owner", ["Colleague missed"], 3], ["rm", [], 2]] as const) {
+      state.session = { userId: me, tenantId: tenant, branchId: null, roles: [role], permissions: null, mobile: true };
+      expect(await list("meetings_due", day(-1))).toEqual(left);
+      expect((await summary(day(-1)))).toMatchObject({ meetings_due: left.length, meetings_overdue: null });
+      const { GET } = await import("@/app/api/review-meetings/route");
+      const all = await (await GET(new NextRequest("http://localhost/api/review-meetings"))).json();
+      expect([all.stats.overdue, (await summary()).meetings_overdue]).toEqual([late, late]);
+    }
+  }, 60_000);
 
   it("counts a day with no follow-ups as 0 and opens an empty list, not every lead", async () => {
     state.session = { userId: me, tenantId: tenant, branchId: null, roles: ["owner"], permissions: null, mobile: true };

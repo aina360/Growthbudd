@@ -6,13 +6,15 @@ import { handleApiError } from "@/lib/api/error-handler";
  * tomorrow — any date is accepted) of the VIEWER'S OWN work, for every role —
  * the same rule as /api/dashboard/my-day (2026-12-05), so the card agrees with
  * the plan and with the Tasks tab's To me. The team's day is Team today.
+ * Meetings are the ones the person sees in the Meetings list (2027-01-02).
  *
  *   tasks.completed     tasks completed that day (completed_at)
  *   tasks.pending       open tasks due that day
  *   tasks.overdue       open tasks due before that day (today only; else null)
  *   meetings.scheduled  meetings set for that day, not cancelled
  *   meetings.completed  of those, completed
- *   meetings.due        of those, still open (not completed / cancelled)
+ *   meetings.due        of those, still to be held (today: still to come)
+ *   meetings.overdue    still open and already past, any day (today only; else null)
  *   leads.new           leads created that day
  *   leads.followups     open leads whose next follow-up falls that day
  *   calls.logged        calls logged that day
@@ -58,15 +60,15 @@ export async function GET(req: NextRequest) {
             return null;
           }
         };
-        const [tasksCompleted, tasksPending, tasksOverdue, mScheduled, mCompleted, mDue, leadsNew, leadsFollowups, calls] = await Promise.all([
+        const [tasksCompleted, tasksPending, tasksOverdue, mScheduled, mCompleted, mDue, mOverdue, leadsNew, leadsFollowups, calls] = await Promise.all([
           count("tasks_completed"), count("tasks_pending"), isToday ? count("tasks_overdue") : null,
-          count("meetings_scheduled"), count("meetings_completed"), count("meetings_due"),
+          count("meetings_scheduled"), count("meetings_completed"), count("meetings_due"), isToday ? count("meetings_overdue") : null,
           count("leads_new"), count("leads_followups"), count("calls_logged"),
         ]);
 
         return {
           tasks: { completed: tasksCompleted, pending: tasksPending, overdue: tasksOverdue },
-          meetings: { scheduled: mScheduled, completed: mCompleted, due: mDue },
+          meetings: { scheduled: mScheduled, completed: mCompleted, due: mDue, overdue: mOverdue },
           leads: { new: leadsNew, followups: leadsFollowups },
           calls: { logged: calls },
         };
