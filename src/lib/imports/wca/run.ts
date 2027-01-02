@@ -12,6 +12,10 @@
  *
  * A client in the Trash who has insurance in WCA is restored, not added again
  * (2026-12-30). Only once: someone moved to the Trash after an import stays there.
+ *
+ * Two marks on a client row (2027-01-02): `own_record` = this client stands by
+ * itself though another carries the same PAN, and its policies move to it
+ * (findOwnRecord); `bring` = comes across with no insurance too, as its owner's.
  */
 
 import { sql } from "drizzle-orm";
@@ -25,7 +29,7 @@ import { lineOfType, parseLine } from "@/lib/insurance/line-filter";
 import { healthFields } from "@/lib/investors/health";
 import { giveWaitingWork, ownerKey, waitForOwners, type WaitingOwner } from "../waiting-owners";
 import { nameKey } from "../zoho/values";
-import { cleanPan, personKey, mapWcaClaim, mapWcaPolicy, findWcaClients, renewedIds, wcaPolicyType, wcaPremium, type AinaClient, type WcaExport, type WcaRow } from "./map";
+import { cleanPan, personKey, mapWcaClaim, mapWcaPolicy, findOwnRecord, findWcaClients, renewedIds, wcaPolicyType, wcaPremium, type AinaClient, type WcaExport, type WcaRow } from "./map";
 
 export type WcaActor = { tenantId: string; userId: string; branchId: string | null; roles: string[] };
 /** `moved`: already here, now under the client the file names. */
@@ -40,6 +44,10 @@ export type WcaResult = {
   restored: Array<{ name: string; how: string; policies: number; claims: number }>;
   /** Clients no Aina client could be found for with certainty, and why. */
   unmatched: Array<{ name: string; why: string; policies: number; claims: number; created: boolean }>;
+  /** Clients marked as standing by themselves, and whose record held their insurance until now. */
+  separated: Array<{ name: string; from: string; policies: number; claims: number; isNew: boolean }>;
+  /** Clients marked to come across without insurance, and what becomes of them. */
+  brought: Array<{ name: string; as: string; state: "new" | "trash" | "here"; rm: string | null }>;
   agencies: Line;
   policies: Line & { premium: { wca: number; aina: number; skipped: number }; byStatus: Array<{ label: string; count: number }>; byType: Array<{ label: string; count: number }> };
   /** Personal Lines / Commercial Lines (lib/insurance/book.ts), as they will stand in Aina. */
@@ -106,8 +114,22 @@ export async function importWca(
     const unmatched: WcaResult["unmatched"] = [];
     const newClients: Array<typeof investors.$inferInsert> = [];
     const waiting: WaitingOwner[] = [];
+    const yes = (v: unknown) => str(v).toLowerCase() === "yes";
+    const nameOf = new Map(everyone.map((c) => [c.id, c.name]));
+    const rmName = new Map(users.map((u) => [u.id, u.name]));
+    const trashedOnes = everyone.filter((c) => c.trashed);
+    const ownIds = new Map<string, { name: string; isNew: boolean }>();
+    const brought: WcaResult["brought"] = [];
+    const ownerOfBrought: Array<{ id: string; rm: string }> = [];
     for (const w of data.clients) {
-      const id = str(w.id), m = matches.get(id)!;
+      const id = str(w.id), own = yes(w.own_record), bring = yes(w.bring);
+      const m = own ? findOwnRecord(w, aina, trashedOnes) : matches.get(id)!;
+      if (own && "client" in m) ownIds.set(m.client.id, { name: m.client.name, isNew: false });
+      if (bring && "client" in m) {
+        const rm = m.trashed ? userByName.get(ownerKey(w.owner))?.id : undefined;
+        brought.push({ name: str(w.client_name), as: m.client.name, state: m.trashed ? "trash" : "here", rm: rmName.get(rm ?? m.client.rm_id ?? "") ?? null });
+        if (rm && rm !== m.client.rm_id) ownerOfBrought.push({ id: m.client.id, rm });
+      }
       if ("client" in m && !m.trashed) {
         clientOf.set(id, m.client);
         bump(how, m.how);
@@ -115,7 +137,7 @@ export async function importWca(
       }
       const policies = held(data.policies, id), claims = held(data.claims, id);
       if ("client" in m) {
-        const stays = importedBefore.has(m.client.id) ? "moved to the Trash after an import" : policies + claims ? null : "in the Trash, no insurance";
+        const stays = importedBefore.has(m.client.id) ? "moved to the Trash after an import" : policies + claims || bring ? null : "in the Trash, no insurance";
         if (stays) {
           unmatched.push({ name: str(w.client_name) || `Client ${id}`, why: stays, policies, claims, created: false });
           whyLeft.set(id, stays);
@@ -128,7 +150,7 @@ export async function importWca(
         continue;
       }
       // Someone with nothing in insurance has no reason to come across.
-      const create = opts.createClients && m.why === "not in Aina" && policies + claims > 0;
+      const create = opts.createClients && m.why === "not in Aina" && (bring || policies + claims > 0);
       unmatched.push({ name: str(w.client_name) || `Client ${id}`, why: m.why, policies, claims, created: create });
       if (!create) { whyLeft.set(id, m.why); continue; }
       const owner = userByName.get(ownerKey(w.owner));
@@ -139,6 +161,9 @@ export async function importWca(
       };
       clientOf.set(id, made);
       clientOfNew.set(made.id, made);
+      if (own) ownIds.set(made.id, { name: made.name, isNew: true });
+      if (bring) brought.push({ name: made.name, as: made.name, state: "new", rm: rmName.get(made.rm_id ?? "") ?? null });
+      const type = str(w.client_type) || (pan && CATEGORY[pan[3]]) || null, zoho = str(w.zoho_id);
       waiting.push({ type: "client", id: made.id, owner: str(w.owner), heldBy: made.rm_id });
       newClients.push({
         id: made.id, tenantId: T, branchId: made.branch_id, rmId: made.rm_id, name: made.name,
@@ -149,8 +174,10 @@ export async function importWca(
         address: str(w.address) || str(w.city)
           ? { line1: str(w.address) || undefined, city: str(w.city) || undefined, state: str(w.state) || undefined, pincode: str(w.pincode) || undefined, country: str(w.country) || "India" }
           : null,
-        ...(pan && CATEGORY[pan[3]] ? { investorCategory: CATEGORY[pan[3]] } : {}),
-        notes: "Client brought in from WCA CRM (insurance).",
+        ...(type ? { investorCategory: type as typeof investors.$inferInsert["investorCategory"] } : {}),
+        // What a later Zoho or WCA import knows them by.
+        ...(zoho ? { customFields: { cf_zoho_record_id: zoho } } : {}),
+        notes: ["Client brought in from WCA CRM (insurance).", str(w.note)].filter(Boolean).join(" "),
         kycStatus: "pending", status: "active",
         ...healthFields({ status: "active", kycStatus: "pending" }, now),
       });
@@ -166,8 +193,14 @@ export async function importWca(
       `);
       await tx.insert(auditLog).values(ids.map((id) => ({
         id: uuid(), tenantId: T, actorUserId: actor.userId, actorType: "user" as const, action: "investor.restore", entityType: "investor", entityId: id,
-        after: { name: back.get(id)!.client.name, reason: "insurance_in_wca", matchedBy: back.get(id)!.how },
+        after: { name: back.get(id)!.client.name, reason: back.get(id)!.policies + back.get(id)!.claims ? "insurance_in_wca" : "insurance_team_client", matchedBy: back.get(id)!.how },
       })));
+    }
+
+    // Back with no insurance: only their RM sees them, so they come to the person who looks after them.
+    for (const b of ownerOfBrought) {
+      await tx.execute(sql`UPDATE investors SET rm_id = ${b.rm}::uuid, updated_at = now() WHERE id = ${b.id}::uuid AND tenant_id = ${T}::uuid`);
+      await recordAudit(tx, { tenantId: T, actorUserId: actor.userId, action: "investor.update", entityType: "investor", entityId: b.id, before: { rmId: everyone.find((c) => c.id === b.id)?.rm_id ?? null }, after: { rmId: b.rm, reason: "insurance_team_client" } });
     }
 
     // WCA left some policies and claims without a client: the insured's name decides, when only one client has it.
@@ -366,6 +399,16 @@ export async function importWca(
     await waitForOwners(tx, T, waiting);
     await giveWaitingWork(tx, T);
 
+    const apart = new Map<string, WcaResult["separated"][number]>();
+    for (const [kind, list] of [["policies", moves.insurance_policies], ["claims", moves.insurance_claims]] as const) {
+      for (const m of list) {
+        const mine = ownIds.get(m.to.id);
+        if (!mine) continue;
+        const key = `${m.to.id}|${m.from}`;
+        (apart.get(key) ?? apart.set(key, { name: mine.name, from: nameOf.get(m.from ?? "") ?? "No client", policies: 0, claims: 0, isNew: mine.isNew }).get(key)!)[kind]++;
+      }
+    }
+
     const notes: string[] = [];
     if (policies.moved + claims.moved) notes.push(`${policies.moved} policies and ${claims.moved} claims already here stand under another client. They move to the client this file names.`);
     if (back.size) notes.push(`${back.size} clients are in the Trash. They come back with their insurance, under the RM they had.`);
@@ -381,6 +424,8 @@ export async function importWca(
       clients: { total: data.clients.length, matched: [...how.values()].reduce((a, b) => a + b, 0), restored: restoredRows, created: newClients.length, left: unmatched.length - newClients.length, how: tallyList(how) },
       restored: [...back.values()].map((b) => ({ name: b.client.name, how: b.how, policies: b.policies, claims: b.claims })).sort((a, b) => b.policies - a.policies),
       unmatched: unmatched.sort((a, b) => b.policies + b.claims - a.policies - a.claims),
+      separated: [...apart.values()].sort((a, b) => b.policies - a.policies || a.name.localeCompare(b.name)),
+      brought: brought.sort((a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name)),
       agencies,
       policies: { ...policies, premium: { wca: money(premium.wca), aina: money(premium.aina), skipped: money(premium.skipped) }, byStatus: tallyList(pStatus), byType: tallyList(pType) },
       claims: { ...claims, claimed: { wca: money(claimed.wca), aina: money(claimed.aina), skipped: money(claimed.skipped) }, settled: { wca: money(settled.wca), aina: money(settled.aina), skipped: money(settled.skipped) }, byStatus: tallyList(cStatus), unclear, noClient },
@@ -391,7 +436,7 @@ export async function importWca(
     if (opts.dryRun) throw new Rollback(result);
     await recordAudit(tx, {
       tenantId: T, actorUserId: actor.userId, action: "insurance.wca_import", entityType: "tenant", entityId: T,
-      after: { exportedAt: data.exportedAt, clientsCreated: newClients.length, clientsRestored: back.size, policies, claims, agencies },
+      after: { exportedAt: data.exportedAt, clientsCreated: newClients.length, clientsRestored: back.size, clientsSeparated: ownIds.size, policies, claims, agencies },
     });
     return result;
   };

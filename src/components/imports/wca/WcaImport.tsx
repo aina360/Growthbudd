@@ -150,6 +150,8 @@ function Report({ r }: { r: WcaResult }) {
       <Rows title="Policies left out" head={["Policy", "Insured", "Why"]} rows={r.skipped.map((s) => [s.ref, s.who || "—", s.why])} />
       <Rows title="Clients to check" head={["Client", "Policies", "Why"]} rows={waiting.map((u) => [u.name, n(u.policies), u.why])} />
       <Rows title="Back from the Trash" head={["Client", "Policies", "Claims", "Recognised by"]} rows={r.restored.map((c) => [c.name, n(c.policies), n(c.claims), c.how])} />
+      <Rows title="Given their own record" head={["Client", "Policies", "Claims", "Until now under"]} rows={r.separated.map((c) => [c.name, n(c.policies), n(c.claims), c.from])} />
+      <Rows title="Clients without insurance" head={["Client", "In Aina", "RM"]} rows={r.brought.map((c) => [c.name, c.state === "here" ? `Already here as ${c.as}` : c.state === "trash" ? "Back from the Trash" : "New", c.rm ?? "—"])} />
       <Rows title="New clients" head={["Client", "Policies", "Claims"]} rows={added.map((u) => [u.name, n(u.policies), n(u.claims)])} />
       <Rows title="Whose policies" head={["In WCA", "Aina user", "Policies"]} rows={r.owners.map((o) => [o.name, o.user ?? "Client's RM until they log in", n(o.policies)])} />
     </div>

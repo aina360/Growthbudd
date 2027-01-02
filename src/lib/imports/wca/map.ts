@@ -515,3 +515,26 @@ export function findWcaClients(wca: WcaRow[], live: AinaClient[], trashed: AinaC
   }
   return out;
 }
+
+/**
+ * A file row marked `own_record: "yes"` is a client of its own although someone
+ * else carries the same PAN: a firm and its owner, or two people a wrong PAN
+ * had made one. So the PAN alone never finds it, only its Zoho record, or its
+ * own name with the PAN or the mobile. "not in Aina" means it gets a record.
+ */
+export function findOwnRecord(w: WcaRow, live: AinaClient[], trashed: AinaClient[]): ClientFind {
+  const zoho = txt(w.zoho_id), key = personKey(w.client_name), pan = cleanPan(w.pan_no), mobile = last10(w.mobile);
+  const steps: Array<["Zoho record" | "PAN" | "name + mobile", (c: AinaClient) => boolean]> = [
+    ["Zoho record", (c) => !!zoho && c.zoho === zoho],
+    ["PAN", (c) => !!pan && cleanPan(c.pan) === pan && personKey(c.name) === key],
+    ["name + mobile", (c) => mobile.length === 10 && last10(c.phone) === mobile && personKey(c.name) === key && !(pan && cleanPan(c.pan) && cleanPan(c.pan) !== pan)],
+  ];
+  for (const [how, fits] of steps) {
+    for (const [list, inTrash] of [[live, false], [trashed, true]] as const) {
+      const hits = list.filter(fits);
+      if (hits.length === 1) return { client: hits[0], how, trashed: inTrash };
+      if (hits.length > 1) return { why: "several clients fit" };
+    }
+  }
+  return { why: "not in Aina" };
+}
