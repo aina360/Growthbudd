@@ -19,6 +19,7 @@ export const trainingsExport: ExportModule = {
   key: "trainings",
   label: "Team trainings",
   fileName: "team-trainings",
+  recordId: sql`team_trainings.id`,
   canView: canManageTrainings,
   piiGated: false,
   from: sql`team_trainings

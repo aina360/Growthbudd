@@ -3496,6 +3496,12 @@ requests); an entry the task already has still follows it. A row set to "Busines
 person's choice and still books, so the switch is not shown to those firms. A new path that books from a task goes
 through `lib/tasks/book-business`, which asks.
 
+## Every export starts with Record ID (2027-01-02)
+
+The Export button's Excel and CSV files carry the record's database id as the first column, whatever fields were picked
+(`recordId` on each `lib/export/modules` definition, added by `runExport`; not on PDF reports). A new export module
+must name it. The sheet imports ignore the column.
+
 ## Booked business vs the RTA
 
 Operations does the work the day an RM asks and books it as a **business

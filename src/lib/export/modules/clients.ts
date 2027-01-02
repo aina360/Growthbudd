@@ -19,6 +19,7 @@ export const clientsExport: ExportModule = {
   key: "clients",
   label: "Clients",
   fileName: "clients",
+  recordId: sql`investors.id`,
   piiSubject: "investor",
   exportCapability: "investor.bulk_export",
   canView: (s) => can(s.roles, "investor.view.all", s.permissions) || can(s.roles, "investor.view.assigned", s.permissions),

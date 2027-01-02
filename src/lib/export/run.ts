@@ -7,6 +7,7 @@
  *      firm's licence hides is never offered and never exported.
  *   3. Rows — the module's `where`: tenant, the viewer's access scope, and the
  *      list page's current filters, so the file matches the screen.
+ *      An Excel or CSV file starts with "Record ID" whatever was picked; a PDF report does not.
  *   4. A file too big to be complete is refused, never cut short.
  *   5. Every export is written to the audit trail (DPDP: who took which
  *      fields of how many records, under what filter).
@@ -117,6 +118,8 @@ export async function runExport(
   if (fields.some((f) => !byKey.has(f))) throw new ExportError("One of the chosen fields can't be exported.", 403);
   const pdf = format === "pdf" ? mod.pdf : undefined;
   if (format === "pdf" && !pdf) throw new ExportError("This list can't be exported as PDF.");
+  // A spreadsheet always carries the record's id first; a printed report does not.
+  const inFile: ExportColumn[] = pdf ? picked : [{ key: "record_id", label: "Record ID", sql: mod.recordId }, ...picked];
   // The report reads a few extra values beside the picked ones: the record's id and the total's type.
   const selected: ExportColumn[] = pdf
     ? [
@@ -124,7 +127,7 @@ export async function runExport(
         { key: "_record", label: "", sql: pdf.record.id },
         ...(pdf.breakdown ? [{ key: "_by", label: "", sql: pdf.breakdown.by }] : []),
       ]
-    : picked;
+    : inFile;
 
   const { found: rows, brand } = await withTenant(session.tenantId, async (tx) => {
     const found = await selectExportRows(tx, session, mod, selected, params);
@@ -183,10 +186,10 @@ export async function runExport(
     return { body, fileName: `${mod.fileName}-${stamp}.pdf`, contentType: "application/pdf", rows: rows.length };
   }
 
-  const data = rows.map((row) => Object.fromEntries(picked.map((c, i) => [c.label, cell(row[`c${i}`], c.kind)])));
-  const sheet = XLSX.utils.json_to_sheet(data, { header: picked.map((c) => c.label) });
+  const data = rows.map((row) => Object.fromEntries(inFile.map((c, i) => [c.label, cell(row[`c${i}`], c.kind)])));
+  const sheet = XLSX.utils.json_to_sheet(data, { header: inFile.map((c) => c.label) });
   // Sensible column widths: the heading or the longest of the first 200 values.
-  sheet["!cols"] = picked.map((c) => ({
+  sheet["!cols"] = inFile.map((c) => ({
     wch: Math.min(48, Math.max(c.label.length, ...data.slice(0, 200).map((r) => String(r[c.label] ?? "").length)) + 2),
   }));
 

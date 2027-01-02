@@ -72,6 +72,7 @@ export const tasksExport: ExportModule = {
   key: "tasks",
   label: "Tasks",
   fileName: "tasks",
+  recordId: sql`tasks.id`,
   piiSubject: "investor",
   canView: (s) => can(s.roles, "task.view.all", s.permissions) || can(s.roles, "task.view.assigned", s.permissions),
   from: sql`tasks
@@ -234,6 +235,7 @@ export const meetingsExport: ExportModule = {
   key: "meetings",
   label: "Meetings",
   fileName: "meetings",
+  recordId: sql`m.id`,
   piiSubject: "investor",
   canView: (s) =>
     can(s.roles, "review_meeting.manage.all", s.permissions) || can(s.roles, "review_meeting.manage.assigned", s.permissions),
@@ -327,6 +329,7 @@ export const serviceRequestsExport: ExportModule = {
   key: "service-requests",
   label: "Service Requests",
   fileName: "service-requests",
+  recordId: sql`sr.id`,
   piiSubject: "investor",
   canView: (x) =>
     can(x.roles, "service_request.view.all", x.permissions) || can(x.roles, "service_request.view.assigned", x.permissions),
@@ -429,6 +432,7 @@ export const activitiesExport: ExportModule = {
   key: "activities",
   label: "Activity Log",
   fileName: "activity-log",
+  recordId: sql`a.id`,
   piiSubject: "investor",
   // The page has no capability of its own: everyone sees what they logged, and
   // the firm's activity needs the owner-dashboard view (below, in `where`).
@@ -479,6 +483,7 @@ export const expectedInflowsExport: ExportModule = {
   key: "expected-inflows",
   label: "Expected Inflows",
   fileName: "expected-inflows",
+  recordId: sql`ei.id`,
   piiSubject: "investor",
   canView: (x) => can(x.roles, "investor.view.all", x.permissions) || can(x.roles, "investor.view.assigned", x.permissions),
   from: sql`expected_inflows ei JOIN investors i ON i.id = ei.investor_id`,

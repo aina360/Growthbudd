@@ -17,6 +17,7 @@ export const agenciesExport: ExportModule = {
   key: "agencies",
   label: "Agencies",
   fileName: "agencies",
+  recordId: sql`insurance_agencies.id`,
   canView: canViewAgencies,
   // An agency's contact is not a client's, whose fields the licence can hide.
   piiGated: false,

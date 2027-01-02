@@ -15,6 +15,7 @@ export const visitorsExport: ExportModule = {
   key: "visitors",
   label: "Visitor Register",
   fileName: "visitors",
+  recordId: sql`visitor_entries.id`,
   enabled: visitorRegisterEnabled,
   // The register is the whole team's to read; exporting it needs "Export data" (checked by the engine).
   canView: () => true,

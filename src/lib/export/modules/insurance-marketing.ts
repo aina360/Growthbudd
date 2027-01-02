@@ -134,6 +134,7 @@ export const insurancePoliciesExport: ExportModule = {
   key: "insurance",
   label: "Insurance",
   fileName: "insurance-policies",
+  recordId: sql`p.id`,
   piiSubject: "investor",
   canView: (s) => can(s.roles, "insurance.view", s.permissions),
   from: POLICY_FROM,
@@ -253,6 +254,7 @@ export const insuranceRenewalsExport: ExportModule = {
   key: "insurance-renewals",
   label: "Insurance Renewals",
   fileName: "insurance-renewals",
+  recordId: sql`p.id`,
   piiSubject: "investor",
   canView: (s) => can(s.roles, "insurance.view", s.permissions),
   from: POLICY_FROM,
@@ -296,6 +298,7 @@ export const insuranceClaimsExport: ExportModule = {
   key: "insurance-claims",
   label: "Insurance Claims",
   fileName: "insurance-claims",
+  recordId: sql`c.id`,
   piiSubject: "investor",
   canView: (s) => can(s.roles, "insurance.claims.view", s.permissions),
   from: sql`insurance_claims c
@@ -395,6 +398,7 @@ export const campaignsExport: ExportModule = {
   key: "campaigns",
   label: "Marketing Campaigns",
   fileName: "campaigns",
+  recordId: sql`c.id`,
   canView: (s) => can(s.roles, "campaign.send", s.permissions),
   from: sql`campaigns c LEFT JOIN segments s ON s.id = c.segment_id`,
   // Mirrors /dashboard/campaigns: firm-wide for campaign.send.
@@ -468,6 +472,7 @@ export const templatesExport: ExportModule = {
   key: "templates",
   label: "Message Templates",
   fileName: "message-templates",
+  recordId: sql`t.id`,
   // Same rule as GET /api/templates.
   canView: (s) => (["template.view", "template.edit", "communication.send", "workflow.edit"] as const).some((c) => can(s.roles, c, s.permissions)),
   from: sql`templates t LEFT JOIN template_versions v ON v.id = t.current_version_id`,
@@ -530,6 +535,7 @@ export const documentsExport: ExportModule = {
   key: "documents",
   label: "Documents",
   fileName: "documents",
+  recordId: sql`compliance_documents.id`,
   canView: (s: SessionUser) => canOpenVault(s),
   // Unaliased: vaultScopeFragment refers to the vault's columns by bare name.
   from: sql`compliance_documents`,

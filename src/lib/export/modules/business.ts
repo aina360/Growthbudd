@@ -65,6 +65,7 @@ export const sipBookExport: ExportModule = {
   key: "sips",
   label: "SIP Book",
   fileName: "sip-book",
+  recordId: sql`sips.id`,
   piiSubject: "investor",
   canView: (s) => can(s.roles, "transactions.view", s.permissions),
   from: sql`sips JOIN investors ON investors.id = sips.investor_id`,
@@ -141,6 +142,7 @@ export const sipRejectionsExport: ExportModule = {
   key: "sip-rejections",
   label: "SIP Rejections",
   fileName: "sip-rejections",
+  recordId: sql`r.id`,
   piiSubject: "investor",
   // The SIP module's view (the tab's parent page) plus a client view, which
   // the client scope below needs.
@@ -203,6 +205,7 @@ export const transactionsExport: ExportModule = {
   key: "transactions",
   label: "MF Transactions",
   fileName: "transactions",
+  recordId: sql`transactions.id`,
   piiSubject: "investor",
   canView: (s) => can(s.roles, "transactions.view", s.permissions) && canInvestorView(s),
   // Unaliased tables: the shared list filters reference "transactions" and "investors".
@@ -290,6 +293,7 @@ export const businessEntriesExport: ExportModule = {
   key: "business-entries",
   label: "Business Entries",
   fileName: "business-entries",
+  recordId: sql`be.id`,
   canView: (s) => s.roles.some((r) => BE_MANAGE_ROLES.includes(r)),
   from: sql`business_entries be LEFT JOIN business_entry_lines bl ON bl.entry_id = be.id`,
   async where(tx, session, params) {
@@ -394,6 +398,7 @@ export const fixedDepositsExport: ExportModule = {
   key: "fixed-deposits",
   label: "Fixed Deposits",
   fileName: "fixed-deposits",
+  recordId: sql`f.id`,
   piiSubject: "investor",
   canView: canInvestorView,
   from: sql`fixed_deposits f JOIN investors i ON i.id = f.investor_id`,
@@ -467,6 +472,7 @@ export const goalsExport: ExportModule = {
   key: "goals",
   label: "Goals",
   fileName: "goals",
+  recordId: sql`g.id`,
   canView: canInvestorView,
   from: sql`goals g LEFT JOIN investors i ON i.id = g.investor_id`,
   async where(tx, session, params) {
@@ -519,6 +525,7 @@ export const financialPlansExport: ExportModule = {
   key: "financial-plans",
   label: "Financial Health Checks",
   fileName: "financial-plans",
+  recordId: sql`fp.id`,
   canView: (s) => can(s.roles, "financial_plan.view", s.permissions),
   from: sql`financial_plans fp LEFT JOIN investors i ON i.id = fp.investor_id LEFT JOIN leads l ON l.id = fp.lead_id`,
   async where(tx, session, params) {
@@ -591,6 +598,7 @@ export const proposalsExport: ExportModule = {
   key: "proposals",
   label: "Proposals",
   fileName: "proposals",
+  recordId: sql`p.id`,
   piiSubject: "investor",
   canView: (s) => can(s.roles, "proposal.view", s.permissions),
   from: sql`proposals p`,

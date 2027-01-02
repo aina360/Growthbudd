@@ -90,6 +90,8 @@ export type ExportModule = {
   exportCapability?: "data.export" | "investor.bulk_export";
   /** FROM (and JOINs) — aliases the columns and `where` refer to. */
   from: SQL;
+  /** The record's own id over `from`: the first column, "Record ID", of every Excel and CSV file. */
+  recordId: SQL;
   /**
    * Every condition: the tenant, the viewer's access scope, and the list
    * page's own filters read from its URL (`params`). Return the list; the

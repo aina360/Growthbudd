@@ -59,6 +59,7 @@ export const teamMembersExport: ExportModule = {
   key: "team-members",
   label: "Team Members",
   fileName: "team-members",
+  recordId: sql`u.id`,
   piiSubject: "user",
   // The list page has no capability of its own; the sidebar shows it to owners
   // and branch heads, user management is settings.users, and compliance keeps
@@ -141,6 +142,7 @@ export const attendanceExport: ExportModule = {
   key: "attendance",
   label: "Attendance",
   fileName: "attendance",
+  recordId: sql`a.id`,
   piiSubject: "user",
   // Managers only — the same rule as the payroll CSV (/api/attendance/export)
   // and the page's Settings / Monthly grid links.
@@ -211,6 +213,7 @@ export const leaveExport: ExportModule = {
   key: "leave",
   label: "Leave",
   fileName: "leave",
+  recordId: sql`la.id`,
   piiSubject: "user",
   // Managers (the people who approve leave on this page), as for attendance.
   canView: (s) => hasRole(s, ["owner", "branch_head"]),
@@ -280,6 +283,7 @@ export const subDistributorsExport: ExportModule = {
   key: "sub-distributors",
   label: "Sub-Distributors",
   fileName: "sub-distributors",
+  recordId: sql`sd.id`,
   piiSubject: "user",
   canView: (s) => can(s.roles, "compliance.edit", s.permissions),
   from: sql`sub_distributors sd`,
@@ -356,6 +360,7 @@ export const legalRegistrationsExport: ExportModule = {
   key: "legal-registrations",
   label: "Legal Registrations",
   fileName: "legal-registrations",
+  recordId: sql`lr.id`,
   canView: (s) => can(s.roles, "compliance.edit", s.permissions),
   from: sql`legal_registrations lr`,
   async where(_tx, session, params) {
@@ -401,6 +406,7 @@ export const schemeMasterExport: ExportModule = {
   key: "schemes",
   label: "Scheme Master",
   fileName: "scheme-master",
+  recordId: sql`s.id`,
   // Firm reference data: the page is open to every signed-in member (scheme
   // pickers across the CRM send people to it). The export permission still applies.
   canView: () => true,
@@ -467,6 +473,7 @@ export const amcEmpanelmentsExport: ExportModule = {
   key: "amc-empanelments",
   label: "AMC Empanelments",
   fileName: "amc-empanelments",
+  recordId: sql`ae.id`,
   piiSubject: "user",
   canView: (s) =>
     can(s.roles, "compliance.view", s.permissions) ||
@@ -538,6 +545,7 @@ export const productOfferingsExport: ExportModule = {
   key: "product-offerings",
   label: "Products & Services",
   fileName: "products-and-services",
+  recordId: sql`po.id`,
   // Viewing is open to every team member (the page's own rule).
   canView: () => true,
   from: sql`product_offerings po`,

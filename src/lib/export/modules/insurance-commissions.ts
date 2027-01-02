@@ -15,6 +15,7 @@ export const insuranceCommissionsExport: ExportModule = {
   key: "insurance-commissions",
   label: "Insurance commission",
   fileName: "insurance-commission",
+  recordId: sql`c.id`,
   piiSubject: "investor",
   canView: (s) => can(s.roles, "insurance.commission.view", s.permissions),
   from: COMMISSION_FROM,

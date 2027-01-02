@@ -35,6 +35,7 @@ export const couriersExport: ExportModule = {
   key: "couriers",
   label: "Couriers",
   fileName: "couriers",
+  recordId: sql`courier_entries.id`,
   enabled: couriersEnabled,
   // The list is the whole team's to read; exporting it needs "Export data" (checked by the engine).
   canView: () => true,

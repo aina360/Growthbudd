@@ -168,7 +168,7 @@ function ExportDialog({ module, extra, onClose }: { module: string; extra?: Reco
           <DialogHeader>
             <DialogTitle>Export {title || "data"}</DialogTitle>
             <DialogDescription>
-              Choose the fields to include. {filtered ? "The file has the filters applied on this page." : "The file has every record you can see in this list."}
+              Choose the fields to include. {filtered ? "The file has the filters applied on this page." : "The file has every record you can see in this list."}{format !== "pdf" && " Record ID is always the first column."}
             </DialogDescription>
           </DialogHeader>
 
